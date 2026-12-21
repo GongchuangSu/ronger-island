@@ -19,6 +19,7 @@ import {
 } from '../data/mathData';
 import { useApp } from '../store/AppContext';
 import { RongrongGuide } from '../components/RongrongGuide';
+import { PinyinText } from '../components/PinyinText';
 import { playCelebration, playSuccess, playTap, playTryAgain } from '../utils/sound';
 import { speakZh } from '../utils/speech';
 
@@ -615,14 +616,14 @@ export const MathIsland: React.FC = () => {
 
             {balHintOpen && !balSolved && (
               <p className="text-center text-[17px] font-bold text-[#B85408] bg-[#FFF4E4] px-5 py-3 rounded-2xl">
-                💡 {balProblem.hint}
+                💡 <PinyinText text={balProblem.hint} />
               </p>
             )}
 
             {balFeedback && balSolved && (
               <div className="w-full text-center space-y-4 animate-pop-in">
                 <p className="text-[17px] font-extrabold text-[#1C754D] bg-[#ECF9F2] px-5 py-3.5 rounded-2xl">
-                  🎉 {balFeedback}
+                  🎉 <PinyinText text={balFeedback} />
                 </p>
                 <button
                   type="button"
@@ -744,14 +745,14 @@ export const MathIsland: React.FC = () => {
           <div className="mt-6 flex flex-col items-center gap-3">
             {patHintOpen && !patSolved && (
               <p className="text-center text-[17px] font-bold text-[#B85408] bg-[#FFF4E4] px-5 py-3 rounded-2xl">
-                💡 {patProblem.hint}
+                💡 <PinyinText text={patProblem.hint} />
               </p>
             )}
 
             {patFeedback && patSolved && (
               <div className="w-full text-center space-y-4 animate-pop-in">
                 <p className="text-[17px] font-extrabold text-[#1C754D] bg-[#ECF9F2] px-5 py-3.5 rounded-2xl">
-                  🚂 {patFeedback}
+                  🚂 <PinyinText text={patFeedback} />
                 </p>
                 <button
                   type="button"
@@ -809,7 +810,9 @@ export const MathIsland: React.FC = () => {
             </button>
           </div>
 
-          <p className="text-xl font-bold text-[#1F2D3A] leading-relaxed">{logProblem.story}</p>
+          <p className="text-xl font-bold text-[#1F2D3A]">
+            <PinyinText text={logProblem.story} />
+          </p>
 
           {/* Visualized Scene Diagram */}
           <div className="mt-5 bg-[#FFF9EB] rounded-3xl p-5 sm:p-6 border border-[#F3D7B6] text-center space-y-2.5">
@@ -839,7 +842,7 @@ export const MathIsland: React.FC = () => {
                       : 'bg-[#FFFDF7] border-[#E6DFD1] text-[#1F2D3A] hover:border-[#248F5F]'
                   }`}
                 >
-                  {opt.label}
+                  <PinyinText text={opt.label} />
                 </button>
               );
             })}
@@ -863,7 +866,7 @@ export const MathIsland: React.FC = () => {
 
             {logHintOpen && !logSolved && (
               <p className="text-center text-[17px] font-bold text-[#B85408] bg-[#FFF4E4] px-5 py-3 rounded-2xl">
-                💡 {logProblem.hint}
+                💡 <PinyinText text={logProblem.hint} />
               </p>
             )}
 
@@ -871,7 +874,7 @@ export const MathIsland: React.FC = () => {
               <div className="w-full text-center space-y-4 animate-pop-in">
                 <p className="text-[17px] font-extrabold text-[#1C754D] bg-[#ECF9F2] px-5 py-3.5 rounded-2xl">
                   <Sparkles className="w-5 h-5 inline mr-1.5 -mt-0.5" />
-                  {logFeedback}
+                  <PinyinText text={logFeedback} />
                 </p>
                 <button
                   type="button"

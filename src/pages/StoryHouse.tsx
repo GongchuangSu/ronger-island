@@ -16,6 +16,7 @@ import { BUILTIN_STORIES } from '../data/storyData';
 import { HANZI_MAP } from '../data/hanziData';
 import { useApp } from '../store/AppContext';
 import type { HanziItem, StoryBook, StoryChoice } from '../types';
+import { getPinyinTokens, PinyinText } from '../components/PinyinText';
 import { generateAiStory } from '../utils/aiStory';
 import { playCelebration, playPageFlip, playSuccess, playTap, playTryAgain } from '../utils/sound';
 import { speakZh, stopSpeaking } from '../utils/speech';
@@ -304,7 +305,9 @@ export const StoryHouse: React.FC = () => {
             <p className="text-sm font-bold text-[#248F5F] tabular-nums">
               故事小问答 {quizIdx + 1} / {activeStory.quiz.length}
             </p>
-            <h2 className="mt-2 text-2xl font-extrabold text-[#1F2D3A]">{activeQuiz.question}</h2>
+            <h2 className="mt-2 text-2xl font-extrabold text-[#1F2D3A]">
+              <PinyinText text={activeQuiz.question} />
+            </h2>
 
             <button
               type="button"
@@ -324,7 +327,9 @@ export const StoryHouse: React.FC = () => {
                   className="btn-tactile p-6 rounded-3xl bg-[#FFFDF7] hover:bg-[#ECF9F2] border-2 border-[#E6DFD1] hover:border-[#248F5F] flex flex-col items-center gap-3 cursor-pointer"
                 >
                   <span className="text-5xl">{opt.emoji}</span>
-                  <span className="text-xl font-extrabold text-[#1F2D3A]">{opt.label}</span>
+                  <span className="text-xl font-extrabold text-[#1F2D3A]">
+                    <PinyinText text={opt.label} />
+                  </span>
                 </button>
               ))}
             </div>
@@ -359,14 +364,18 @@ export const StoryHouse: React.FC = () => {
             </div>
 
             <div className="p-6 sm:p-8">
-              {/* Clickable Story Text with Highlighted Vocabulary Characters */}
-              <div className="text-2xl sm:text-[1.7rem] leading-[1.9] font-semibold text-[#1F2D3A] tracking-wide select-none">
-                {Array.from(currentPage.text).map((ch, idx) => {
+              {/* Clickable Story Text with Highlighted Vocabulary Characters & Toggleable Ruby Pinyin */}
+              <div
+                className={`text-2xl sm:text-[1.75rem] font-semibold text-[#1F2D3A] tracking-wide select-none ${
+                  state.settings.showPinyin ? 'leading-[2.45]' : 'leading-[1.9]'
+                }`}
+              >
+                {getPinyinTokens(currentPage.text).map((tok, idx) => {
+                  const ch = tok.origin;
                   const isKnownHanzi = Boolean(HANZI_MAP[ch]);
                   const isTarget = activeStory.targetChars.includes(ch);
-                  const isCjk = /[\u4e00-\u9fa5]/.test(ch);
 
-                  if (!isCjk) {
+                  if (!tok.isZh) {
                     return <span key={idx}>{ch}</span>;
                   }
 
@@ -375,7 +384,7 @@ export const StoryHouse: React.FC = () => {
                       key={idx}
                       type="button"
                       onClick={() => handleCharClick(ch)}
-                      className={`inline-block rounded-lg px-0.5 mx-[1px] cursor-pointer transition-colors duration-150 ${
+                      className={`inline-block rounded-lg px-0.5 mx-[2px] cursor-pointer transition-colors duration-150 ${
                         isTarget
                           ? 'text-[#C45B0B] bg-[#FFF4E4] hover:bg-[#FDE4BF] font-extrabold underline decoration-[#F5B971] decoration-2 underline-offset-4'
                           : isKnownHanzi
@@ -384,7 +393,16 @@ export const StoryHouse: React.FC = () => {
                       }`}
                       title={isKnownHanzi ? `点击查看「${ch}」的读音与图解` : `点击朗读「${ch}」`}
                     >
-                      {ch}
+                      {state.settings.showPinyin && tok.pinyin ? (
+                        <ruby className={`pinyin-ruby ${isTarget ? 'pinyin-accent' : ''}`}>
+                          {ch}
+                          <rp>(</rp>
+                          <rt>{tok.pinyin}</rt>
+                          <rp>)</rp>
+                        </ruby>
+                      ) : (
+                        ch
+                      )}
                     </button>
                   );
                 })}
@@ -428,12 +446,12 @@ export const StoryHouse: React.FC = () => {
               <div className="mt-7 pt-6 border-t border-[#EFEAE0]">
                 {choiceFeedback ? (
                   <div className="p-4 rounded-2xl bg-[#ECF9F2] text-[#1C754D] font-extrabold text-[17px] text-center animate-pop-in">
-                    🐰 绒绒说：{choiceFeedback}
+                    🐰 绒绒说：<PinyinText text={choiceFeedback} />
                   </div>
                 ) : currentPage.choices && currentPage.choices.length > 0 ? (
                   <div>
                     <p className="text-[17px] font-extrabold text-[#1F2D3A] mb-3">
-                      你来帮绒绒选一选，故事接下来怎么发展？
+                      <PinyinText text="你来帮绒绒选一选，故事接下来怎么发展？" />
                     </p>
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
                       {currentPage.choices.map((ch) => (
@@ -444,7 +462,9 @@ export const StoryHouse: React.FC = () => {
                           className="btn-tactile p-5 rounded-2xl bg-[#ECF9F2] hover:bg-[#D5F2E3] border-2 border-[#BFE6D0] text-left flex items-center gap-3.5 cursor-pointer"
                         >
                           <span className="text-4xl shrink-0">{ch.emoji}</span>
-                          <span className="text-[17px] font-extrabold text-[#1F2D3A]">{ch.label}</span>
+                          <span className="text-[17px] font-extrabold text-[#1F2D3A]">
+                            <PinyinText text={ch.label} />
+                          </span>
                         </button>
                       ))}
                     </div>

@@ -5,6 +5,7 @@ import { useApp } from '../store/AppContext';
 import type { HanziItem } from '../types';
 import { HanziStrokeCanvas } from '../components/HanziStrokeCanvas';
 import { RongrongGuide } from '../components/RongrongGuide';
+import { PinyinText } from '../components/PinyinText';
 import { playCelebration, playSuccess, playTap, playTryAgain } from '../utils/sound';
 import { speakZh } from '../utils/speech';
 
@@ -316,11 +317,15 @@ export const HanziIsland: React.FC = () => {
                     </div>
                   </div>
 
-                  <p className="text-[17px] text-[#334656] leading-relaxed">{activeChar.visualHint}</p>
+                  <p className="text-[17px] text-[#334656]">
+                    <PinyinText text={activeChar.visualHint} />
+                  </p>
 
                   <div className="p-4 rounded-2xl bg-[#FFF4E6] border border-[#F5D3A0]">
                     <p className="text-sm font-bold text-[#B85408]">趣味顺口溜</p>
-                    <p className="mt-1 text-[17px] font-bold text-[#1F2D3A]">{activeChar.rhyme}</p>
+                    <p className="mt-1 text-[17px] font-bold text-[#1F2D3A]">
+                      <PinyinText text={activeChar.rhyme} />
+                    </p>
                   </div>
 
                   <div>
@@ -336,8 +341,8 @@ export const HanziIsland: React.FC = () => {
                           }}
                           className="btn-tactile inline-flex items-center gap-1.5 px-4 py-2 rounded-full bg-[#ECF9F2] hover:bg-[#D5F2E3] text-[#1C754D] font-bold text-[17px] cursor-pointer"
                         >
-                          <Volume2 className="w-4 h-4" />
-                          <span>{w}</span>
+                          <Volume2 className="w-4 h-4 shrink-0" />
+                          <PinyinText text={w} />
                         </button>
                       ))}
                     </div>
@@ -352,7 +357,9 @@ export const HanziIsland: React.FC = () => {
                   className="btn-tactile text-left inline-flex items-center gap-2.5 text-[17px] font-semibold text-[#334656] hover:text-[#248F5F] cursor-pointer"
                 >
                   <Volume2 className="w-5 h-5 text-[#248F5F] shrink-0" />
-                  <span>例句：{activeChar.sentence}</span>
+                  <span>
+                    例句：<PinyinText text={activeChar.sentence} />
+                  </span>
                 </button>
 
                 <button
@@ -454,8 +461,12 @@ export const HanziIsland: React.FC = () => {
                       }`}
                     >
                       <span className="text-6xl">{opt.visualEmoji}</span>
-                      <span className="text-[17px] font-extrabold text-[#1F2D3A]">{opt.meaning}</span>
-                      <span className="text-sm font-semibold text-[#526475]">{opt.words[0]}</span>
+                      <span className="text-[17px] font-extrabold text-[#1F2D3A]">
+                        <PinyinText text={opt.meaning} />
+                      </span>
+                      <span className="text-sm font-semibold text-[#526475]">
+                        <PinyinText text={opt.words[0]} />
+                      </span>
                     </button>
                   );
                 })}

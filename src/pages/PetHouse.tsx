@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { Award, Heart, Sparkles, Star } from 'lucide-react';
 import { PET_ACCESSORIES, PET_SNACKS, STICKERS } from '../data/petData';
 import { useApp } from '../store/AppContext';
+import { PinyinText } from '../components/PinyinText';
 import { playCelebration, playSuccess, playTap, playTryAgain } from '../utils/sound';
 import { speakZh } from '../utils/speech';
 
@@ -125,7 +126,7 @@ export const PetHouse: React.FC = () => {
           </button>
 
           <div className="mt-6 p-4 rounded-2xl bg-[#FFF4E6] border border-[#F5D3A0] text-[#1F2D3A] text-[17px] font-bold">
-            “{petMessage}”
+            “<PinyinText text={petMessage} />”
           </div>
           <p className="mt-2.5 text-sm text-[#526475]">点点绒绒的头像可以摸摸长耳朵互动哦</p>
         </div>

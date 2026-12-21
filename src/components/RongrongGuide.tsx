@@ -1,5 +1,6 @@
 import React from 'react';
 import { Volume2 } from 'lucide-react';
+import { PinyinText } from './PinyinText';
 import { playTap } from '../utils/sound';
 import { speakZh } from '../utils/speech';
 
@@ -42,7 +43,9 @@ export const RongrongGuide: React.FC<RongrongGuideProps> = ({
           className="w-full h-full object-cover"
         />
       </div>
-      <p className="flex-1 text-base font-bold text-[#1F2D3A] leading-snug">{message}</p>
+      <p className="flex-1 text-base font-bold text-[#1F2D3A]">
+        <PinyinText text={message} />
+      </p>
       <span className="w-9 h-9 rounded-full bg-white/90 border border-[#E6DFD1] flex items-center justify-center text-[#248F5F] shrink-0">
         <Volume2 className="w-4 h-4" />
       </span>

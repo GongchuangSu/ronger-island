@@ -248,6 +248,16 @@ export const ParentCenter: React.FC = () => {
               <span>开启轻柔八音盒背景音乐</span>
             </label>
 
+            <label className="inline-flex items-center gap-2 text-sm font-bold text-[#1F2D3A] cursor-pointer">
+              <input
+                type="checkbox"
+                checked={state.settings.showPinyin}
+                onChange={(e) => updateSettings({ showPinyin: e.target.checked })}
+                className="w-5 h-5 accent-[#248F5F]"
+              />
+              <span>显示汉字拼音标注（绘本与思维题）</span>
+            </label>
+
             <div className="inline-flex bg-[#F3EFE6] p-1 rounded-xl">
               {[
                 { label: '慢速启蒙', value: 0.78 },

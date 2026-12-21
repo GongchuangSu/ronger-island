@@ -129,6 +129,7 @@ export interface AppSettings {
   speechRate: number; // 0.75 (slow) | 0.92 (normal)
   soundEnabled: boolean;
   bgmEnabled: boolean;
+  showPinyin: boolean;
   eyeCareMinutes: number; // 0 (off) | 15 | 20 | 30
   childName: string;
   ai: AiConfig;

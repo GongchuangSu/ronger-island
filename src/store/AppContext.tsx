@@ -43,6 +43,7 @@ const DEFAULT_STATE: PersistedState = {
     speechRate: 0.9,
     soundEnabled: true,
     bgmEnabled: false,
+    showPinyin: true,
     eyeCareMinutes: 20,
     childName: '小探险家',
     ai: {

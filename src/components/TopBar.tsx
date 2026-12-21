@@ -57,6 +57,11 @@ export const TopBar: React.FC = () => {
     updateSettings({ bgmEnabled: !state.settings.bgmEnabled });
   };
 
+  const togglePinyin = () => {
+    playTap();
+    updateSettings({ showPinyin: !state.settings.showPinyin });
+  };
+
   const toggleFullscreen = () => {
     playTap();
     if (document.fullscreenElement) {
@@ -124,8 +129,23 @@ export const TopBar: React.FC = () => {
             </nav>
           )}
 
-          {/* Right controls: BGM + Fullscreen Focus + Star balance + Parent */}
+          {/* Right controls: Pinyin + BGM + Fullscreen Focus + Star balance + Parent */}
           <div className="flex items-center gap-1.5 sm:gap-2">
+            <button
+              type="button"
+              onClick={togglePinyin}
+              title={state.settings.showPinyin ? '关闭汉字拼音标注' : '开启汉字拼音标注'}
+              aria-label="切换汉字拼音显示"
+              className={`btn-tactile flex items-center gap-1 px-2.5 sm:px-3 h-9 sm:h-10 rounded-full border text-xs sm:text-sm font-extrabold cursor-pointer ${
+                state.settings.showPinyin
+                  ? 'bg-[#FFF4E4] text-[#B85408] border-[#F5D3A0]'
+                  : 'bg-white/90 text-[#526475] border-[#E6DFD1] hover:border-[#248F5F]'
+              }`}
+            >
+              <span>拼</span>
+              <span className="hidden sm:inline">{state.settings.showPinyin ? '开' : '关'}</span>
+            </button>
+
             <button
               type="button"
               onClick={toggleBgm}
