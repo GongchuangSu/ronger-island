@@ -18,6 +18,7 @@ import {
   type SudokuPuzzle,
 } from '../data/mathData';
 import { useApp } from '../store/AppContext';
+import { RongrongGuide } from '../components/RongrongGuide';
 import { playCelebration, playSuccess, playTap, playTryAgain } from '../utils/sound';
 import { speakZh } from '../utils/speech';
 
@@ -481,14 +482,13 @@ export const MathIsland: React.FC = () => {
               )}
             </div>
 
-            {/* Status / Cheer message */}
-            <p
-              className={`mt-5 text-center text-[17px] font-bold min-h-[28px] ${
-                sudokuSolved ? 'text-[#248F5F]' : 'text-[#334656]'
-              }`}
-            >
-              {sudokuMsg}
-            </p>
+            {/* Interactive Rongrong Companion Cheer Bar */}
+            <div className="mt-5 w-full max-w-md">
+              <RongrongGuide
+                mood={sudokuSolved ? 'cheer' : conflicts.size > 0 ? 'encourage' : 'idle'}
+                message={sudokuMsg}
+              />
+            </div>
 
             {/* Tactile Picker Pad */}
             {!sudokuSolved ? (

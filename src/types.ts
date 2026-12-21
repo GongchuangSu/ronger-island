@@ -128,9 +128,18 @@ export interface AiConfig {
 export interface AppSettings {
   speechRate: number; // 0.75 (slow) | 0.92 (normal)
   soundEnabled: boolean;
+  bgmEnabled: boolean;
   eyeCareMinutes: number; // 0 (off) | 15 | 20 | 30
   childName: string;
   ai: AiConfig;
+}
+
+export interface DailyQuestState {
+  date: string; // YYYY-MM-DD
+  hanziDone: boolean;
+  mathDone: boolean;
+  storyOrEnglishDone: boolean;
+  chestClaimed: boolean;
 }
 
 export interface PetState {
@@ -155,4 +164,5 @@ export interface PersistedState {
   pet: PetState;
   settings: AppSettings;
   dailyMinutes: Record<string, number>; // YYYY-MM-DD -> minutes
+  dailyQuest: DailyQuestState;
 }

@@ -32,8 +32,8 @@ npm install
 npm run dev
 ```
 
-- 本机浏览器打开：`http://localhost:5173`
-- 同一 Wi-Fi 下的 iPad / 手机浏览器直接访问终端显示的 `Network: http://<局域网IP>:5173/`，可在 Safari 点击「分享 → 添加到主屏幕」，以全屏 App 形态给孩子使用。
+- 本机浏览器打开：`http://localhost:5188`
+- 同一 Wi-Fi 下的 iPad / 手机浏览器直接访问终端显示的 `Network: http://<局域网IP>:5188/`，可在 Safari 点击「分享 → 添加到主屏幕」，以全屏 App 形态给孩子使用。
 
 ## 生产构建
 

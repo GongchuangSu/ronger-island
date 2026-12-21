@@ -1,9 +1,10 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { ArrowLeft, ArrowRight, CheckCircle2, RefreshCw, Sparkles, Star, Volume2 } from 'lucide-react';
 import { HANZI_ISLANDS, HANZI_LIST } from '../data/hanziData';
 import { useApp } from '../store/AppContext';
 import type { HanziItem } from '../types';
 import { HanziStrokeCanvas } from '../components/HanziStrokeCanvas';
+import { RongrongGuide } from '../components/RongrongGuide';
 import { playCelebration, playSuccess, playTap, playTryAgain } from '../utils/sound';
 import { speakZh } from '../utils/speech';
 
@@ -26,13 +27,19 @@ function shuffle<T>(arr: T[]): T[] {
 }
 
 export const HanziIsland: React.FC = () => {
-  const { state, recordHanziMastery, awardStars } = useApp();
+  const { state, recordHanziMastery, awardStars, setImmersiveMode, triggerConfetti } = useApp();
   const [selectedIslandId, setSelectedIslandId] = useState<string>(HANZI_ISLANDS[0].id);
   const [activeChar, setActiveChar] = useState<HanziItem | null>(null);
   const [step, setStep] = useState<LessonStep>('explore');
 
   // Review bubble game state
   const [reviewMode, setReviewMode] = useState(false);
+
+  // Auto-enable distraction-free immersive focus during character lesson or review challenge
+  useEffect(() => {
+    setImmersiveMode(Boolean(activeChar) || reviewMode);
+    return () => setImmersiveMode(false);
+  }, [activeChar, reviewMode, setImmersiveMode]);
   const [reviewIndex, setReviewIndex] = useState(0);
   const [reviewFeedback, setReviewFeedback] = useState<string>('');
 
@@ -109,9 +116,10 @@ export const HanziIsland: React.FC = () => {
     if (!activeChar || listenSolved) return;
     if (picked.char === activeChar.char) {
       playSuccess();
+      triggerConfetti();
       setListenSolved(true);
       setWrongChoice(null);
-      speakZh(`答对啦！这就是「${activeChar.char}」，${activeChar.words[0]}！`);
+      speakZh(`啵！答对啦！这就是「${activeChar.char}」，${activeChar.words[0]}！`);
     } else {
       playTryAgain();
       setWrongChoice(picked.char);
@@ -359,38 +367,44 @@ export const HanziIsland: React.FC = () => {
             </div>
           )}
 
-          {/* STEP 2: Listen & Find */}
+          {/* STEP 2: Listen & Pop Magic Bubbles */}
           {step === 'listen' && (
             <div className="text-center animate-pop-in">
-              <h2 className="text-2xl font-extrabold text-[#1F2D3A]">听绒绒读音，找出正确的汉字</h2>
-              <p className="mt-1.5 text-[17px] text-[#526475]">
-                提示：{activeChar.words[0]}的「？」
-              </p>
+              <div className="max-w-lg mx-auto mb-5">
+                <RongrongGuide
+                  mood={listenSolved ? 'cheer' : wrongChoice ? 'encourage' : 'idle'}
+                  message={
+                    listenSolved
+                      ? `啵！戳破魔法泡泡啦！这就是「${activeChar.char}」！`
+                      : wrongChoice
+                        ? `没关系，点我再听一遍读音，找到「${activeChar.words[0]}」的那个字！`
+                        : `听绒绒读音，戳破藏着「${activeChar.words[0]}」字宝宝的魔法泡泡！`
+                  }
+                  speakText={`${activeChar.char}，${activeChar.words[0]}的${activeChar.char}`}
+                />
+              </div>
 
-              <button
-                type="button"
-                onClick={() => speakZh(`${activeChar.char}，${activeChar.words[0]}的${activeChar.char}`)}
-                className="btn-tactile mt-5 inline-flex items-center gap-2.5 px-7 py-3.5 rounded-full bg-[#FFF4E4] text-[#B85408] font-extrabold text-[17px] border border-[#F5D3A0] cursor-pointer"
-              >
-                <Volume2 className="w-5 h-5" />
-                <span>再听一次读音</span>
-              </button>
-
-              <div className="mt-7 grid grid-cols-2 gap-4 max-w-md mx-auto">
-                {listenOptions.map((opt) => {
+              <div className="mt-6 grid grid-cols-2 gap-5 max-w-md mx-auto">
+                {listenOptions.map((opt, idx) => {
                   const isCorrectSolved = listenSolved && opt.char === activeChar.char;
                   const isWrong = wrongChoice === opt.char;
+                  const bubbleTints = [
+                    'bg-[#EBF6FF] border-[#B3DAFA]',
+                    'bg-[#FFF4E6] border-[#F5D3A0]',
+                    'bg-[#F5F1FF] border-[#D8CCF8]',
+                    'bg-[#ECF9F2] border-[#BFE6D0]',
+                  ];
                   return (
                     <button
                       key={opt.char}
                       type="button"
                       onClick={() => handleListenPick(opt)}
-                      className={`btn-tactile py-7 rounded-3xl border-2 font-hanzi text-6xl font-bold cursor-pointer ${
+                      className={`btn-tactile aspect-square max-h-44 mx-auto w-full rounded-full border-4 font-hanzi text-6xl sm:text-7xl font-bold cursor-pointer shadow-sm flex items-center justify-center ${
                         isCorrectSolved
-                          ? 'bg-[#ECF9F2] border-[#248F5F] text-[#1C754D]'
+                          ? 'bg-[#248F5F] border-[#1C754D] text-white scale-105'
                           : isWrong
                             ? 'bg-[#FFF0F0] border-[#E5989B] text-[#9E3535] animate-gentle-shake'
-                            : 'bg-[#FFFDF7] border-[#E6DFD1] text-[#1F2D3A] hover:border-[#E06D14]'
+                            : `${bubbleTints[idx % bubbleTints.length]} text-[#1F2D3A] hover:border-[#E06D14]`
                       }`}
                     >
                       {opt.char}
@@ -400,7 +414,7 @@ export const HanziIsland: React.FC = () => {
               </div>
 
               <div className="mt-7 min-h-[56px] flex items-center justify-center">
-                {listenSolved ? (
+                {listenSolved && (
                   <button
                     type="button"
                     onClick={() => goToStep('match')}
@@ -409,10 +423,6 @@ export const HanziIsland: React.FC = () => {
                     <span>太棒了！下一关配对</span>
                     <ArrowRight className="w-5 h-5" />
                   </button>
-                ) : (
-                  <p className="text-[17px] text-[#526475]">
-                    {wrongChoice ? '没关系，再仔细听一听，一定能找到！' : '点一点你听到的汉字吧'}
-                  </p>
                 )}
               </div>
             </div>

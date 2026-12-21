@@ -1,3 +1,5 @@
+import { setBgmDucked } from './bgm';
+
 // Smart Web Speech API wrapper for Chinese (zh-CN) & English (en-US) kid-friendly narration
 
 let cachedVoices: SpeechSynthesisVoice[] = [];
@@ -45,6 +47,7 @@ function pickBestVoice(langPrefix: 'zh' | 'en'): SpeechSynthesisVoice | null {
 }
 
 export function stopSpeaking() {
+  setBgmDucked(false);
   if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
     window.speechSynthesis.cancel();
   }
@@ -61,6 +64,7 @@ export function speak(
   }
 
   window.speechSynthesis.cancel();
+  setBgmDucked(true);
 
   const utterance = new SpeechSynthesisUtterance(text);
   utterance.lang = lang;
@@ -72,10 +76,13 @@ export function speak(
     utterance.voice = voice;
   }
 
-  if (options?.onEnd) {
-    utterance.onend = options.onEnd;
-    utterance.onerror = options.onEnd;
-  }
+  const finish = () => {
+    setBgmDucked(false);
+    options?.onEnd?.();
+  };
+
+  utterance.onend = finish;
+  utterance.onerror = finish;
 
   window.speechSynthesis.speak(utterance);
 }

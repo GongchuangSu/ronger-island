@@ -1,5 +1,15 @@
 import React from 'react';
-import { ArrowRight, BookOpen, Brain, Globe, Heart, Sparkles, Volume2 } from 'lucide-react';
+import {
+  ArrowRight,
+  BookOpen,
+  Brain,
+  CheckCircle2,
+  Gift,
+  Globe,
+  Heart,
+  Sparkles,
+  Volume2,
+} from 'lucide-react';
 import { useApp } from '../store/AppContext';
 import { HANZI_LIST } from '../data/hanziData';
 import { BUILTIN_STORIES } from '../data/storyData';
@@ -10,7 +20,7 @@ import { speakZh } from '../utils/speech';
 import type { TabId } from '../types';
 
 export const HomePage: React.FC = () => {
-  const { state, setActiveTab } = useApp();
+  const { state, setActiveTab, claimDailyChest } = useApp();
 
   const masteredHanzi = Object.values(state.hanziProgress).filter((h) => h.mastered).length;
   const totalHanzi = HANZI_LIST.length;
@@ -24,10 +34,29 @@ export const HomePage: React.FC = () => {
     (h) => h.mastered && h.nextReviewAt <= Date.now()
   ).length;
 
+  const quest = state.dailyQuest;
+  const questDoneCount =
+    (quest.hanziDone ? 1 : 0) + (quest.mathDone ? 1 : 0) + (quest.storyOrEnglishDone ? 1 : 0);
+  const allQuestsReady = questDoneCount === 3 && !quest.chestClaimed;
+
   const go = (tab: TabId) => {
     playTap();
     setActiveTab(tab);
     window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
+
+  const startNextAdventure = () => {
+    if (!quest.hanziDone) go('hanzi');
+    else if (!quest.mathDone) go('math');
+    else if (!quest.storyOrEnglishDone) go('story');
+    else go('pet');
+  };
+
+  const handleOpenChest = () => {
+    const ok = claimDailyChest();
+    if (ok) {
+      speakZh(`哇！太厉害了${state.settings.childName}！你完成了今天的全部奇幻冒险，打开神秘大宝箱，获得 10 颗闪亮小星星！`);
+    }
   };
 
   const greetChild = () => {
@@ -52,11 +81,13 @@ export const HomePage: React.FC = () => {
             <div className="mt-6 flex justify-center">
               <button
                 type="button"
-                onClick={() => go('hanzi')}
+                onClick={startNextAdventure}
                 className="btn-tactile inline-flex items-center gap-2.5 px-8 py-4 rounded-full bg-[#248F5F] hover:bg-[#1C754D] text-white text-lg font-extrabold shadow-lg shadow-[#248F5F]/20 cursor-pointer"
               >
                 <Sparkles className="w-5 h-5" />
-                <span>开启今天的岛屿探险</span>
+                <span>
+                  {questDoneCount < 3 ? '开启今天的岛屿探险' : '去萌宠小屋奖励绒绒'}
+                </span>
                 <ArrowRight className="w-5 h-5" />
               </button>
             </div>
@@ -104,6 +135,86 @@ export const HomePage: React.FC = () => {
                 <span>听绒绒说话</span>
               </button>
             </div>
+          </div>
+        </div>
+      </section>
+
+      {/* Daily Adventure Quest Path — clear 3-step guided immersion for 5-7 year olds */}
+      <section className="max-w-6xl mx-auto px-4 sm:px-6 mt-6 sm:mt-10">
+        <div className="bg-white rounded-[2rem] p-5 sm:p-7 border border-[#E6DFD1] shadow-xs">
+          <div className="flex flex-wrap items-center justify-between gap-3 mb-5">
+            <div>
+              <h2 className="text-2xl font-extrabold text-[#1F2D3A]">今日奇幻大冒险</h2>
+              <p className="text-sm sm:text-base text-[#526475] mt-0.5">
+                跟着绒绒完成 3 个小关卡，点亮神秘星星大宝箱！（今日进度 {questDoneCount} / 3）
+              </p>
+            </div>
+
+            {allQuestsReady ? (
+              <button
+                type="button"
+                onClick={handleOpenChest}
+                className="btn-tactile inline-flex items-center gap-2 px-6 py-3 rounded-full bg-[#E06D14] hover:bg-[#C45B0B] text-white font-extrabold text-base shadow-md cursor-pointer animate-pop-in"
+              >
+                <Gift className="w-5 h-5" />
+                <span>打开今日大宝箱 (+10 星)</span>
+              </button>
+            ) : quest.chestClaimed ? (
+              <span className="inline-flex items-center gap-1.5 text-sm font-extrabold text-[#248F5F]">
+                <CheckCircle2 className="w-5 h-5" />
+                <span>今日大宝箱已领取！明天再来探险</span>
+              </span>
+            ) : null}
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3.5">
+            {[
+              {
+                done: quest.hanziDone,
+                emoji: '✏️',
+                title: '第 1 站 · 认写 1 个汉字',
+                desc: '去汉字岛点亮一个字宝宝',
+                tab: 'hanzi' as TabId,
+              },
+              {
+                done: quest.mathDone,
+                emoji: '🧩',
+                title: '第 2 站 · 玩 1 关数独或奥数',
+                desc: '开动小脑筋解开趣味谜题',
+                tab: 'math' as TabId,
+              },
+              {
+                done: quest.storyOrEnglishDone,
+                emoji: '📖',
+                title: '第 3 站 · 听故事或玩英语',
+                desc: '听一本有声绘本或点亮英语词',
+                tab: 'story' as TabId,
+              },
+            ].map((step) => (
+              <button
+                key={step.title}
+                type="button"
+                onClick={() => go(step.tab)}
+                className={`btn-tactile p-4 rounded-2xl border-2 text-left flex items-center gap-3.5 cursor-pointer ${
+                  step.done
+                    ? 'bg-[#ECF9F2] border-[#248F5F]'
+                    : 'bg-[#FFFDF7] border-[#E6DFD1] hover:border-[#E06D14]'
+                }`}
+              >
+                <span className="text-3xl shrink-0">{step.emoji}</span>
+                <div className="min-w-0 flex-1">
+                  <p className="font-extrabold text-base text-[#1F2D3A] leading-snug">
+                    {step.title}
+                  </p>
+                  <p className="text-sm text-[#526475] truncate">{step.desc}</p>
+                </div>
+                {step.done ? (
+                  <CheckCircle2 className="w-6 h-6 text-[#248F5F] shrink-0" />
+                ) : (
+                  <ArrowRight className="w-5 h-5 text-[#9AA8B5] shrink-0" />
+                )}
+              </button>
+            ))}
           </div>
         </div>
       </section>

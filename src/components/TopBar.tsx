@@ -1,5 +1,17 @@
 import React, { useEffect, useState } from 'react';
-import { BookOpen, Brain, Globe, Heart, Home, ShieldCheck, Sparkles, Star } from 'lucide-react';
+import {
+  BookOpen,
+  Brain,
+  Globe,
+  Heart,
+  Home,
+  Maximize2,
+  Minimize2,
+  Music,
+  ShieldCheck,
+  Sparkles,
+  Star,
+} from 'lucide-react';
 import { useApp } from '../store/AppContext';
 import type { TabId } from '../types';
 import { playTap } from '../utils/sound';
@@ -15,8 +27,10 @@ const NAV_ITEMS: { id: TabId; label: string; icon: React.ReactNode }[] = [
 ];
 
 export const TopBar: React.FC = () => {
-  const { state, activeTab, setActiveTab } = useApp();
+  const { state, activeTab, setActiveTab, immersiveMode, setImmersiveMode, updateSettings } =
+    useApp();
   const [scrolled, setScrolled] = useState(false);
+  const [isFullscreen, setIsFullscreen] = useState(false);
 
   useEffect(() => {
     const onScroll = () => setScrolled(window.scrollY > 12);
@@ -24,11 +38,38 @@ export const TopBar: React.FC = () => {
     return () => window.removeEventListener('scroll', onScroll);
   }, []);
 
+  useEffect(() => {
+    const onFsChange = () => setIsFullscreen(Boolean(document.fullscreenElement));
+    document.addEventListener('fullscreenchange', onFsChange);
+    return () => document.removeEventListener('fullscreenchange', onFsChange);
+  }, []);
+
   const handleNav = (id: TabId) => {
     playTap();
     stopSpeaking();
+    setImmersiveMode(false);
     setActiveTab(id);
     window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
+
+  const toggleBgm = () => {
+    playTap();
+    updateSettings({ bgmEnabled: !state.settings.bgmEnabled });
+  };
+
+  const toggleFullscreen = () => {
+    playTap();
+    if (document.fullscreenElement) {
+      document.exitFullscreen().catch(() => {});
+      setImmersiveMode(false);
+    } else if (document.documentElement.requestFullscreen) {
+      document.documentElement.requestFullscreen().catch(() => {
+        // iOS Safari fallback: toggle clean distraction-free focus mode
+        setImmersiveMode(!immersiveMode);
+      });
+    } else {
+      setImmersiveMode(!immersiveMode);
+    }
   };
 
   const isHomeHero = activeTab === 'home' && !scrolled;
@@ -42,12 +83,12 @@ export const TopBar: React.FC = () => {
             : 'bg-[#FFFDF7]/95 backdrop-blur-md border-b border-[#E6DFD1] shadow-xs'
         }`}
       >
-        <div className="max-w-6xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-3">
+        <div className="max-w-6xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-2">
           {/* Brand Wordmark */}
           <button
             type="button"
             onClick={() => handleNav('home')}
-            className="flex items-center gap-2.5 text-left cursor-pointer focus:outline-none"
+            className="flex items-center gap-2.5 text-left cursor-pointer focus:outline-none shrink-0"
           >
             <img
               src="/favicon.svg"
@@ -59,8 +100,100 @@ export const TopBar: React.FC = () => {
             </span>
           </button>
 
-          {/* Desktop single-line nav */}
-          <nav className="hidden md:flex items-center gap-1" aria-label="主导航">
+          {/* Desktop single-line nav (hidden during deep lesson focus to avoid distraction) */}
+          {!immersiveMode && (
+            <nav className="hidden lg:flex items-center gap-1" aria-label="主导航">
+              {NAV_ITEMS.map((item) => {
+                const active = activeTab === item.id;
+                return (
+                  <button
+                    key={item.id}
+                    type="button"
+                    onClick={() => handleNav(item.id)}
+                    className={`btn-tactile flex items-center gap-1.5 px-3.5 py-2 rounded-full text-sm font-bold cursor-pointer ${
+                      active
+                        ? 'bg-[#248F5F] text-white shadow-xs'
+                        : 'text-[#334656] hover:bg-[#ECF9F2] hover:text-[#1C754D]'
+                    }`}
+                  >
+                    {item.icon}
+                    <span>{item.label}</span>
+                  </button>
+                );
+              })}
+            </nav>
+          )}
+
+          {/* Right controls: BGM + Fullscreen Focus + Star balance + Parent */}
+          <div className="flex items-center gap-1.5 sm:gap-2">
+            <button
+              type="button"
+              onClick={toggleBgm}
+              title={state.settings.bgmEnabled ? '关闭轻柔八音盒背景音乐' : '开启轻柔八音盒背景音乐'}
+              aria-label="切换背景音乐"
+              className={`btn-tactile flex items-center justify-center w-9 h-9 sm:w-10 sm:h-10 rounded-full border cursor-pointer ${
+                state.settings.bgmEnabled
+                  ? 'bg-[#ECF9F2] text-[#1C754D] border-[#BFE6D0]'
+                  : 'bg-white/90 text-[#526475] border-[#E6DFD1] hover:border-[#248F5F]'
+              }`}
+            >
+              <Music className="w-4 h-4" />
+            </button>
+
+            <button
+              type="button"
+              onClick={toggleFullscreen}
+              title={isFullscreen || immersiveMode ? '退出沉浸专注模式' : '进入全屏沉浸学习模式'}
+              aria-label="切换全屏沉浸模式"
+              className={`btn-tactile hidden sm:flex items-center justify-center w-10 h-10 rounded-full border cursor-pointer ${
+                isFullscreen || immersiveMode
+                  ? 'bg-[#248F5F] text-white border-[#248F5F]'
+                  : 'bg-white/90 text-[#526475] border-[#E6DFD1] hover:border-[#248F5F]'
+              }`}
+            >
+              {isFullscreen || immersiveMode ? (
+                <Minimize2 className="w-4 h-4" />
+              ) : (
+                <Maximize2 className="w-4 h-4" />
+              )}
+            </button>
+
+            <button
+              type="button"
+              onClick={() => handleNav('pet')}
+              title="查看小星星并去萌宠屋"
+              className="btn-tactile flex items-center gap-1.5 px-3 py-2 rounded-full bg-[#FFF4E4] border border-[#F5D3A0] text-[#B85408] font-bold text-sm cursor-pointer tabular-nums"
+            >
+              <Star className="w-4 h-4 fill-[#F59E0B] text-[#F59E0B]" />
+              <span>{state.stars}</span>
+            </button>
+
+            {!immersiveMode && (
+              <button
+                type="button"
+                onClick={() => handleNav('parent')}
+                title="家长中心"
+                className={`btn-tactile flex items-center gap-1.5 px-3 py-2 rounded-full text-sm font-semibold cursor-pointer border ${
+                  activeTab === 'parent'
+                    ? 'bg-[#1F2D3A] text-white border-[#1F2D3A]'
+                    : 'bg-white/90 text-[#526475] border-[#E6DFD1] hover:border-[#248F5F] hover:text-[#1F2D3A]'
+                }`}
+              >
+                <ShieldCheck className="w-4 h-4" />
+                <span className="hidden sm:inline">家长</span>
+              </button>
+            )}
+          </div>
+        </div>
+      </header>
+
+      {/* Mobile / Tablet compact bottom dock (auto-hidden in immersive lesson/story mode!) */}
+      {!immersiveMode && (
+        <nav
+          aria-label="移动端导航"
+          className="lg:hidden fixed bottom-0 left-0 right-0 z-40 bg-[#FFFDF7]/95 backdrop-blur-md border-t border-[#E6DFD1] px-2 pt-1.5 pb-[max(0.5rem,env(safe-area-inset-bottom))]"
+        >
+          <div className="grid grid-cols-6 gap-0.5 max-w-lg mx-auto">
             {NAV_ITEMS.map((item) => {
               const active = activeTab === item.id;
               return (
@@ -68,72 +201,18 @@ export const TopBar: React.FC = () => {
                   key={item.id}
                   type="button"
                   onClick={() => handleNav(item.id)}
-                  className={`btn-tactile flex items-center gap-1.5 px-4 py-2 rounded-full text-sm font-bold cursor-pointer ${
-                    active
-                      ? 'bg-[#248F5F] text-white shadow-xs'
-                      : 'text-[#334656] hover:bg-[#ECF9F2] hover:text-[#1C754D]'
+                  className={`flex flex-col items-center justify-center py-1.5 rounded-2xl text-xs font-bold cursor-pointer transition-colors duration-150 ${
+                    active ? 'bg-[#ECF9F2] text-[#248F5F]' : 'text-[#526475]'
                   }`}
                 >
                   {item.icon}
-                  <span>{item.label}</span>
+                  <span className="mt-0.5 text-[12px] whitespace-nowrap">{item.label}</span>
                 </button>
               );
             })}
-          </nav>
-
-          {/* Right actions: Star balance + Parent Center */}
-          <div className="flex items-center gap-2">
-            <button
-              type="button"
-              onClick={() => handleNav('pet')}
-              title="查看小星星并去萌宠屋"
-              className="btn-tactile flex items-center gap-1.5 px-3.5 py-2 rounded-full bg-[#FFF4E4] border border-[#F5D3A0] text-[#B85408] font-bold text-sm cursor-pointer tabular-nums"
-            >
-              <Star className="w-4 h-4 fill-[#F59E0B] text-[#F59E0B]" />
-              <span>{state.stars}</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => handleNav('parent')}
-              title="家长中心"
-              className={`btn-tactile flex items-center gap-1.5 px-3 py-2 rounded-full text-sm font-semibold cursor-pointer border ${
-                activeTab === 'parent'
-                  ? 'bg-[#1F2D3A] text-white border-[#1F2D3A]'
-                  : 'bg-white/90 text-[#526475] border-[#E6DFD1] hover:border-[#248F5F] hover:text-[#1F2D3A]'
-              }`}
-            >
-              <ShieldCheck className="w-4 h-4" />
-              <span className="hidden sm:inline">家长</span>
-            </button>
           </div>
-        </div>
-      </header>
-
-      {/* Mobile / Tablet compact bottom dock */}
-      <nav
-        aria-label="移动端导航"
-        className="md:hidden fixed bottom-0 left-0 right-0 z-40 bg-[#FFFDF7]/95 backdrop-blur-md border-t border-[#E6DFD1] px-2 pt-1.5 pb-[max(0.5rem,env(safe-area-inset-bottom))]"
-      >
-        <div className="grid grid-cols-6 gap-0.5 max-w-lg mx-auto">
-          {NAV_ITEMS.map((item) => {
-            const active = activeTab === item.id;
-            return (
-              <button
-                key={item.id}
-                type="button"
-                onClick={() => handleNav(item.id)}
-                className={`flex flex-col items-center justify-center py-1.5 rounded-2xl text-xs font-bold cursor-pointer transition-colors duration-150 ${
-                  active ? 'bg-[#ECF9F2] text-[#248F5F]' : 'text-[#526475]'
-                }`}
-              >
-                {item.icon}
-                <span className="mt-0.5 text-[12px] whitespace-nowrap">{item.label}</span>
-              </button>
-            );
-          })}
-        </div>
-      </nav>
+        </nav>
+      )}
     </>
   );
 };

@@ -1,9 +1,25 @@
 import React, { createContext, useContext, useEffect, useMemo, useState, useCallback } from 'react';
-import type { AppSettings, PersistedState, StoryBook, TabId } from '../types';
-import { setSoundEnabled, playStarCollect } from '../utils/sound';
+import type { AppSettings, DailyQuestState, PersistedState, StoryBook, TabId } from '../types';
+import { setSoundEnabled, playCelebration, playStarCollect } from '../utils/sound';
+import { setBgmEnabled, unlockBgmOnGesture } from '../utils/bgm';
 import { setGlobalSpeechRate } from '../utils/speech';
 
 const STORAGE_KEY = 'ronger_island_state_v1';
+
+function todayKey(): string {
+  const d = new Date();
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+}
+
+function emptyDailyQuest(): DailyQuestState {
+  return {
+    date: todayKey(),
+    hanziDone: false,
+    mathDone: false,
+    storyOrEnglishDone: false,
+    chestClaimed: false,
+  };
+}
 
 const DEFAULT_STATE: PersistedState = {
   stars: 12,
@@ -26,6 +42,7 @@ const DEFAULT_STATE: PersistedState = {
   settings: {
     speechRate: 0.9,
     soundEnabled: true,
+    bgmEnabled: false,
     eyeCareMinutes: 20,
     childName: '小探险家',
     ai: {
@@ -36,21 +53,21 @@ const DEFAULT_STATE: PersistedState = {
     },
   },
   dailyMinutes: {},
+  dailyQuest: emptyDailyQuest(),
 };
-
-function todayKey(): string {
-  const d = new Date();
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
-}
 
 function loadInitialState(): PersistedState {
   try {
     const raw = localStorage.getItem(STORAGE_KEY);
     if (!raw) return DEFAULT_STATE;
     const parsed = JSON.parse(raw) as Partial<PersistedState>;
+    const savedQuest = parsed.dailyQuest;
+    const activeQuest =
+      savedQuest && savedQuest.date === todayKey() ? savedQuest : emptyDailyQuest();
     return {
       ...DEFAULT_STATE,
       ...parsed,
+      dailyQuest: activeQuest,
       pet: { ...DEFAULT_STATE.pet, ...(parsed.pet || {}) },
       settings: {
         ...DEFAULT_STATE.settings,
@@ -86,10 +103,15 @@ interface AppContextValue {
   state: PersistedState;
   activeTab: TabId;
   setActiveTab: (tab: TabId) => void;
+  immersiveMode: boolean;
+  setImmersiveMode: (v: boolean) => void;
+  confettiSeq: number;
+  triggerConfetti: () => void;
   sessionSeconds: number;
   eyeCareLocked: boolean;
   unlockEyeCare: (extraMinutes?: number) => void;
   awardStars: (amount: number, reason?: string) => void;
+  claimDailyChest: () => boolean;
   celebrationToast: { message: string; stars: number } | null;
   recordHanziMastery: (char: string, earnedStars?: number) => void;
   recordStoryComplete: (storyId: string) => void;
@@ -110,10 +132,16 @@ const AppContext = createContext<AppContextValue | null>(null);
 export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const [state, setState] = useState<PersistedState>(loadInitialState);
   const [activeTab, setActiveTab] = useState<TabId>('home');
+  const [immersiveMode, setImmersiveMode] = useState(false);
+  const [confettiSeq, setConfettiSeq] = useState(0);
   const [sessionSeconds, setSessionSeconds] = useState(0);
   const [eyeCareLimitSec, setEyeCareLimitSec] = useState<number>(() => state.settings.eyeCareMinutes * 60);
   const [eyeCareLocked, setEyeCareLocked] = useState(false);
   const [celebrationToast, setCelebrationToast] = useState<{ message: string; stars: number } | null>(null);
+
+  const triggerConfetti = useCallback(() => {
+    setConfettiSeq((n) => n + 1);
+  }, []);
 
   // Persist to localStorage
   useEffect(() => {
@@ -124,11 +152,18 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     }
   }, [state]);
 
-  // Sync audio & speech settings
+  // Sync audio, BGM & speech settings
   useEffect(() => {
     setSoundEnabled(state.settings.soundEnabled);
     setGlobalSpeechRate(state.settings.speechRate);
-  }, [state.settings.soundEnabled, state.settings.speechRate]);
+    setBgmEnabled(state.settings.bgmEnabled);
+  }, [state.settings.soundEnabled, state.settings.speechRate, state.settings.bgmEnabled]);
+
+  useEffect(() => {
+    const onPointer = () => unlockBgmOnGesture();
+    window.addEventListener('pointerdown', onPointer, { passive: true });
+    return () => window.removeEventListener('pointerdown', onPointer);
+  }, []);
 
   // Sync eyeCareMinutes setting changes
   useEffect(() => {
@@ -173,6 +208,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const awardStars = useCallback(
     (amount: number, reason?: string) => {
       playStarCollect();
+      triggerConfetti();
       setState((prev) => ({
         ...prev,
         stars: prev.stars + amount,
@@ -181,21 +217,46 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         showToast(reason, amount);
       }
     },
-    [showToast]
+    [showToast, triggerConfetti]
   );
+
+  const claimDailyChest = useCallback((): boolean => {
+    let claimed = false;
+    setState((prev) => {
+      const q = prev.dailyQuest.date === todayKey() ? prev.dailyQuest : emptyDailyQuest();
+      if (!q.hanziDone || !q.mathDone || !q.storyOrEnglishDone || q.chestClaimed) {
+        return prev;
+      }
+      claimed = true;
+      return {
+        ...prev,
+        stars: prev.stars + 10,
+        dailyQuest: { ...q, chestClaimed: true },
+      };
+    });
+    if (claimed) {
+      playCelebration();
+      triggerConfetti();
+      showToast('打开今日神秘大宝箱！', 10);
+    }
+    return claimed;
+  }, [showToast, triggerConfetti]);
 
   const recordHanziMastery = useCallback(
     (char: string, earnedStars = 3) => {
       playStarCollect();
+      triggerConfetti();
       const now = Date.now();
       setState((prev) => {
         const existing = prev.hanziProgress[char];
         const practiceCount = (existing?.practiceCount || 0) + 1;
         // Spaced repetition intervals: 1 day, 3 days, 7 days, 14 days
         const days = practiceCount === 1 ? 1 : practiceCount === 2 ? 3 : practiceCount === 3 ? 7 : 14;
+        const q = prev.dailyQuest.date === todayKey() ? prev.dailyQuest : emptyDailyQuest();
         const nextState: PersistedState = {
           ...prev,
           stars: prev.stars + earnedStars,
+          dailyQuest: { ...q, hanziDone: true },
           hanziProgress: {
             ...prev.hanziProgress,
             [char]: {
@@ -213,27 +274,30 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       });
       showToast(`太棒了！学会了「${char}」`, earnedStars);
     },
-    [showToast]
+    [showToast, triggerConfetti]
   );
 
   const recordStoryComplete = useCallback(
     (storyId: string) => {
       playStarCollect();
+      triggerConfetti();
       setState((prev) => {
         const completed = prev.completedStories.includes(storyId)
           ? prev.completedStories
           : [...prev.completedStories, storyId];
+        const q = prev.dailyQuest.date === todayKey() ? prev.dailyQuest : emptyDailyQuest();
         const nextState: PersistedState = {
           ...prev,
           stars: prev.stars + 5,
           completedStories: completed,
+          dailyQuest: { ...q, storyOrEnglishDone: true },
         };
         nextState.unlockedStickers = computeUnlockedStickers(nextState);
         return nextState;
       });
       showToast('读完一本好听的故事！', 5);
     },
-    [showToast]
+    [showToast, triggerConfetti]
   );
 
   const addAiStory = useCallback((story: StoryBook) => {
@@ -246,10 +310,12 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const recordPhonicsLearned = useCallback((letter: string) => {
     setState((prev) => {
       if (prev.learnedPhonics.includes(letter)) return prev;
+      const q = prev.dailyQuest.date === todayKey() ? prev.dailyQuest : emptyDailyQuest();
       const nextState: PersistedState = {
         ...prev,
         stars: prev.stars + 1,
         learnedPhonics: [...prev.learnedPhonics, letter],
+        dailyQuest: { ...q, storyOrEnglishDone: true },
       };
       nextState.unlockedStickers = computeUnlockedStickers(nextState);
       return nextState;
@@ -259,10 +325,12 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const recordEnglishWordLearned = useCallback((wordId: string) => {
     setState((prev) => {
       if (prev.learnedEnglishWords.includes(wordId)) return prev;
+      const q = prev.dailyQuest.date === todayKey() ? prev.dailyQuest : emptyDailyQuest();
       const nextState: PersistedState = {
         ...prev,
         stars: prev.stars + 1,
         learnedEnglishWords: [...prev.learnedEnglishWords, wordId],
+        dailyQuest: { ...q, storyOrEnglishDone: true },
       };
       nextState.unlockedStickers = computeUnlockedStickers(nextState);
       return nextState;
@@ -272,38 +340,44 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const recordSudokuComplete = useCallback(
     (puzzleLabel: string) => {
       playStarCollect();
+      triggerConfetti();
       setState((prev) => {
+        const q = prev.dailyQuest.date === todayKey() ? prev.dailyQuest : emptyDailyQuest();
         const nextState: PersistedState = {
           ...prev,
           stars: prev.stars + 5,
           completedSudoku: prev.completedSudoku + 1,
+          dailyQuest: { ...q, mathDone: true },
         };
         nextState.unlockedStickers = computeUnlockedStickers(nextState);
         return nextState;
       });
       showToast(`太厉害啦！通关${puzzleLabel}！`, 5);
     },
-    [showToast]
+    [showToast, triggerConfetti]
   );
 
   const recordMathSolved = useCallback(
     (problemId: string, starsEarned = 2) => {
       playStarCollect();
+      triggerConfetti();
       setState((prev) => {
         const solved = prev.solvedMathIds.includes(problemId)
           ? prev.solvedMathIds
           : [...prev.solvedMathIds, problemId];
+        const q = prev.dailyQuest.date === todayKey() ? prev.dailyQuest : emptyDailyQuest();
         const nextState: PersistedState = {
           ...prev,
           stars: prev.stars + starsEarned,
           solvedMathIds: solved,
+          dailyQuest: { ...q, mathDone: true },
         };
         nextState.unlockedStickers = computeUnlockedStickers(nextState);
         return nextState;
       });
       showToast('思维小天才！答对啦！', starsEarned);
     },
-    [showToast]
+    [showToast, triggerConfetti]
   );
 
   const feedPet = useCallback((cost: number, xpGain: number): boolean => {
@@ -405,10 +479,15 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       state,
       activeTab,
       setActiveTab,
+      immersiveMode,
+      setImmersiveMode,
+      confettiSeq,
+      triggerConfetti,
       sessionSeconds,
       eyeCareLocked,
       unlockEyeCare,
       awardStars,
+      claimDailyChest,
       celebrationToast,
       recordHanziMastery,
       recordStoryComplete,
@@ -426,10 +505,14 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     [
       state,
       activeTab,
+      immersiveMode,
+      confettiSeq,
+      triggerConfetti,
       sessionSeconds,
       eyeCareLocked,
       unlockEyeCare,
       awardStars,
+      claimDailyChest,
       celebrationToast,
       recordHanziMastery,
       recordStoryComplete,

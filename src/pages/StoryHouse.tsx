@@ -1,5 +1,17 @@
-import React, { useMemo, useState } from 'react';
-import { ArrowLeft, ArrowRight, BookOpen, CheckCircle2, Sparkles, Star, Volume2, Wand2, X } from 'lucide-react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import {
+  ArrowLeft,
+  ArrowRight,
+  BookOpen,
+  CheckCircle2,
+  PauseCircle,
+  PlayCircle,
+  Sparkles,
+  Star,
+  Volume2,
+  Wand2,
+  X,
+} from 'lucide-react';
 import { BUILTIN_STORIES } from '../data/storyData';
 import { HANZI_MAP } from '../data/hanziData';
 import { useApp } from '../store/AppContext';
@@ -9,7 +21,7 @@ import { playCelebration, playPageFlip, playSuccess, playTap, playTryAgain } fro
 import { speakZh, stopSpeaking } from '../utils/speech';
 
 export const StoryHouse: React.FC = () => {
-  const { state, recordStoryComplete, addAiStory, setActiveTab } = useApp();
+  const { state, recordStoryComplete, addAiStory, setActiveTab, setImmersiveMode } = useApp();
 
   const allStories = useMemo(() => [...state.aiStories, ...BUILTIN_STORIES], [state.aiStories]);
 
@@ -17,7 +29,23 @@ export const StoryHouse: React.FC = () => {
   const [currentPageId, setCurrentPageId] = useState<string>('p1');
   const [choiceFeedback, setChoiceFeedback] = useState<string | null>(null);
   const [isReading, setIsReading] = useState(false);
+  const [autoPlay, setAutoPlay] = useState(false);
+  const autoPlayRef = useRef(false);
+  const autoTimerRef = useRef<number | null>(null);
   const [inspectedChar, setInspectedChar] = useState<HanziItem | null>(null);
+
+  useEffect(() => {
+    autoPlayRef.current = autoPlay;
+  }, [autoPlay]);
+
+  // Auto-enable distraction-free immersive focus while reading a storybook
+  useEffect(() => {
+    setImmersiveMode(Boolean(activeStory));
+    return () => {
+      setImmersiveMode(false);
+      if (autoTimerRef.current) window.clearTimeout(autoTimerRef.current);
+    };
+  }, [activeStory, setImmersiveMode]);
 
   // End quiz state
   const [inQuiz, setInQuiz] = useState(false);
@@ -31,11 +59,25 @@ export const StoryHouse: React.FC = () => {
   const [aiLoading, setAiLoading] = useState(false);
   const [aiError, setAiError] = useState('');
 
+  const scheduleAutoFlip = (page: StoryBook['pages'][number]) => {
+    if (autoTimerRef.current) window.clearTimeout(autoTimerRef.current);
+    if (!autoPlayRef.current) return;
+    // Pause automatically at branching choices so the child chooses!
+    if (page.choices && page.choices.length > 0) return;
+    autoTimerRef.current = window.setTimeout(() => {
+      if (autoPlayRef.current) {
+        goNextPage(page.nextPageId);
+      }
+    }, 1100);
+  };
+
   const openStory = (story: StoryBook) => {
     playPageFlip();
     stopSpeaking();
+    if (autoTimerRef.current) window.clearTimeout(autoTimerRef.current);
     setActiveStory(story);
-    setCurrentPageId(story.pages[0]?.id || 'p1');
+    const firstPage = story.pages[0];
+    setCurrentPageId(firstPage?.id || 'p1');
     setChoiceFeedback(null);
     setInspectedChar(null);
     setInQuiz(false);
@@ -43,8 +85,11 @@ export const StoryHouse: React.FC = () => {
     setQuizFeedback(null);
     setStoryFinished(false);
     setIsReading(true);
-    speakZh(`${story.title}。${story.pages[0]?.text || ''}`, {
-      onEnd: () => setIsReading(false),
+    speakZh(`${story.title}。${firstPage?.text || ''}`, {
+      onEnd: () => {
+        setIsReading(false);
+        if (firstPage) scheduleAutoFlip(firstPage);
+      },
     });
   };
 
@@ -58,14 +103,30 @@ export const StoryHouse: React.FC = () => {
     playTap();
     setIsReading(true);
     speakZh(currentPage.text, {
-      onEnd: () => setIsReading(false),
+      onEnd: () => {
+        setIsReading(false);
+        scheduleAutoFlip(currentPage);
+      },
     });
+  };
+
+  const toggleAutoPlay = () => {
+    playTap();
+    const next = !autoPlay;
+    setAutoPlay(next);
+    autoPlayRef.current = next;
+    if (next && currentPage && !isReading) {
+      readCurrentPage();
+    } else if (!next && autoTimerRef.current) {
+      window.clearTimeout(autoTimerRef.current);
+    }
   };
 
   const goNextPage = (nextId?: string) => {
     if (!activeStory) return;
     playPageFlip();
     stopSpeaking();
+    if (autoTimerRef.current) window.clearTimeout(autoTimerRef.current);
     setChoiceFeedback(null);
     setInspectedChar(null);
 
@@ -74,12 +135,18 @@ export const StoryHouse: React.FC = () => {
       if (next) {
         setCurrentPageId(next.id);
         setIsReading(true);
-        speakZh(next.text, { onEnd: () => setIsReading(false) });
+        speakZh(next.text, {
+          onEnd: () => {
+            setIsReading(false);
+            scheduleAutoFlip(next);
+          },
+        });
         return;
       }
     }
 
     // Reached end of story -> go to quiz or finish
+    setAutoPlay(false);
     if (activeStory.quiz && activeStory.quiz.length > 0) {
       setInQuiz(true);
       setQuizIdx(0);
@@ -181,7 +248,25 @@ export const StoryHouse: React.FC = () => {
             <span>返回故事书架</span>
           </button>
 
-          <p className="text-base font-extrabold text-[#1F2D3A] truncate">{activeStory.title}</p>
+          <div className="flex items-center gap-2">
+            {!inQuiz && !storyFinished && (
+              <button
+                type="button"
+                onClick={toggleAutoPlay}
+                className={`btn-tactile inline-flex items-center gap-1.5 px-4 py-2 rounded-full text-sm font-extrabold border cursor-pointer ${
+                  autoPlay
+                    ? 'bg-[#248F5F] text-white border-[#248F5F]'
+                    : 'bg-[#FFF4E4] text-[#B85408] border-[#F5D3A0]'
+                }`}
+              >
+                {autoPlay ? <PauseCircle className="w-4 h-4" /> : <PlayCircle className="w-4 h-4" />}
+                <span>{autoPlay ? '连播中' : '自动连播'}</span>
+              </button>
+            )}
+            <p className="hidden sm:block text-base font-extrabold text-[#1F2D3A] truncate">
+              {activeStory.title}
+            </p>
+          </div>
         </div>
 
         {/* Story Finished Celebration */}

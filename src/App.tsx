@@ -3,6 +3,7 @@ import { AppProvider, useApp } from './store/AppContext';
 import { TopBar } from './components/TopBar';
 import { EyeCareOverlay } from './components/EyeCareOverlay';
 import { CelebrationBurst } from './components/CelebrationBurst';
+import { ConfettiCanvas } from './components/ConfettiCanvas';
 import { HomePage } from './pages/HomePage';
 import { HanziIsland } from './pages/HanziIsland';
 import { StoryHouse } from './pages/StoryHouse';
@@ -27,6 +28,7 @@ const AppShell: React.FC = () => {
         {activeTab === 'parent' && <ParentCenter />}
       </main>
       <CelebrationBurst />
+      <ConfettiCanvas />
       <EyeCareOverlay />
     </div>
   );
