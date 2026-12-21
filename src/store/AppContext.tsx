@@ -12,6 +12,8 @@ const DEFAULT_STATE: PersistedState = {
   aiStories: [],
   learnedPhonics: [],
   learnedEnglishWords: [],
+  completedSudoku: 0,
+  solvedMathIds: [],
   unlockedStickers: [],
   pet: {
     xp: 10,
@@ -74,6 +76,8 @@ function computeUnlockedStickers(state: PersistedState): string[] {
   if (state.completedStories.length >= 4) set.add('all-stories');
   if (state.learnedPhonics.length >= 5) set.add('phonics-5');
   if (state.learnedEnglishWords.length >= 10) set.add('english-10');
+  if (state.completedSudoku >= 1) set.add('sudoku-master');
+  if (state.solvedMathIds.length >= 5) set.add('math-star');
   if (state.pet.fedCount >= 3) set.add('pet-friend');
   return Array.from(set);
 }
@@ -92,6 +96,8 @@ interface AppContextValue {
   addAiStory: (story: StoryBook) => void;
   recordPhonicsLearned: (letter: string) => void;
   recordEnglishWordLearned: (wordId: string) => void;
+  recordSudokuComplete: (puzzleLabel: string) => void;
+  recordMathSolved: (problemId: string, starsEarned?: number) => void;
   feedPet: (cost: number, xpGain: number) => boolean;
   buyOrToggleAccessory: (id: string, slot: 'hat' | 'glasses', cost: number) => 'equipped' | 'unequipped' | 'insufficient';
   updateSettings: (partial: Partial<AppSettings>) => void;
@@ -263,6 +269,43 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     });
   }, []);
 
+  const recordSudokuComplete = useCallback(
+    (puzzleLabel: string) => {
+      playStarCollect();
+      setState((prev) => {
+        const nextState: PersistedState = {
+          ...prev,
+          stars: prev.stars + 5,
+          completedSudoku: prev.completedSudoku + 1,
+        };
+        nextState.unlockedStickers = computeUnlockedStickers(nextState);
+        return nextState;
+      });
+      showToast(`太厉害啦！通关${puzzleLabel}！`, 5);
+    },
+    [showToast]
+  );
+
+  const recordMathSolved = useCallback(
+    (problemId: string, starsEarned = 2) => {
+      playStarCollect();
+      setState((prev) => {
+        const solved = prev.solvedMathIds.includes(problemId)
+          ? prev.solvedMathIds
+          : [...prev.solvedMathIds, problemId];
+        const nextState: PersistedState = {
+          ...prev,
+          stars: prev.stars + starsEarned,
+          solvedMathIds: solved,
+        };
+        nextState.unlockedStickers = computeUnlockedStickers(nextState);
+        return nextState;
+      });
+      showToast('思维小天才！答对啦！', starsEarned);
+    },
+    [showToast]
+  );
+
   const feedPet = useCallback((cost: number, xpGain: number): boolean => {
     let success = false;
     setState((prev) => {
@@ -372,6 +415,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       addAiStory,
       recordPhonicsLearned,
       recordEnglishWordLearned,
+      recordSudokuComplete,
+      recordMathSolved,
       feedPet,
       buyOrToggleAccessory,
       updateSettings,
@@ -391,6 +436,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       addAiStory,
       recordPhonicsLearned,
       recordEnglishWordLearned,
+      recordSudokuComplete,
+      recordMathSolved,
       feedPet,
       buyOrToggleAccessory,
       updateSettings,

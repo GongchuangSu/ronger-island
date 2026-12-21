@@ -7,6 +7,7 @@ import { HomePage } from './pages/HomePage';
 import { HanziIsland } from './pages/HanziIsland';
 import { StoryHouse } from './pages/StoryHouse';
 import { EnglishCorner } from './pages/EnglishCorner';
+import { MathIsland } from './pages/MathIsland';
 import { PetHouse } from './pages/PetHouse';
 import { ParentCenter } from './pages/ParentCenter';
 
@@ -21,6 +22,7 @@ const AppShell: React.FC = () => {
         {activeTab === 'hanzi' && <HanziIsland />}
         {activeTab === 'story' && <StoryHouse />}
         {activeTab === 'english' && <EnglishCorner />}
+        {activeTab === 'math' && <MathIsland />}
         {activeTab === 'pet' && <PetHouse />}
         {activeTab === 'parent' && <ParentCenter />}
       </main>

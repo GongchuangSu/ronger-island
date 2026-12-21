@@ -126,11 +126,18 @@ export const ParentCenter: React.FC = () => {
       </div>
 
       {/* Learning Report Overview */}
-      <section className="grid grid-cols-2 lg:grid-cols-4 gap-4">
+      <section className="grid grid-cols-2 lg:grid-cols-5 gap-4">
         <div className="bg-white rounded-3xl p-5 border border-[#E6DFD1]">
           <p className="text-sm font-bold text-[#526475]">已掌握汉字</p>
           <p className="mt-2 text-3xl font-extrabold text-[#E06D14] tabular-nums">
             {masteredList.length} <span className="text-base font-bold text-[#526475]">/ {HANZI_LIST.length}</span>
+          </p>
+        </div>
+        <div className="bg-white rounded-3xl p-5 border border-[#E6DFD1]">
+          <p className="text-sm font-bold text-[#526475]">数独与奥数思维</p>
+          <p className="mt-2 text-3xl font-extrabold text-[#D95D39] tabular-nums">
+            {state.solvedMathIds.length}
+            <span className="text-base font-bold text-[#526475]"> 题 · {state.completedSudoku} 局</span>
           </p>
         </div>
         <div className="bg-white rounded-3xl p-5 border border-[#E6DFD1]">

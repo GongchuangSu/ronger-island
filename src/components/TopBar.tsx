@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { BookOpen, Globe, Heart, Home, ShieldCheck, Sparkles, Star } from 'lucide-react';
+import { BookOpen, Brain, Globe, Heart, Home, ShieldCheck, Sparkles, Star } from 'lucide-react';
 import { useApp } from '../store/AppContext';
 import type { TabId } from '../types';
 import { playTap } from '../utils/sound';
@@ -10,6 +10,7 @@ const NAV_ITEMS: { id: TabId; label: string; icon: React.ReactNode }[] = [
   { id: 'hanzi', label: '汉字岛', icon: <Sparkles className="w-5 h-5" /> },
   { id: 'story', label: '故事屋', icon: <BookOpen className="w-5 h-5" /> },
   { id: 'english', label: '英语角', icon: <Globe className="w-5 h-5" /> },
+  { id: 'math', label: '数学岛', icon: <Brain className="w-5 h-5" /> },
   { id: 'pet', label: '萌宠屋', icon: <Heart className="w-5 h-5" /> },
 ];
 
@@ -114,7 +115,7 @@ export const TopBar: React.FC = () => {
         aria-label="移动端导航"
         className="md:hidden fixed bottom-0 left-0 right-0 z-40 bg-[#FFFDF7]/95 backdrop-blur-md border-t border-[#E6DFD1] px-2 pt-1.5 pb-[max(0.5rem,env(safe-area-inset-bottom))]"
       >
-        <div className="grid grid-cols-5 gap-1 max-w-md mx-auto">
+        <div className="grid grid-cols-6 gap-0.5 max-w-lg mx-auto">
           {NAV_ITEMS.map((item) => {
             const active = activeTab === item.id;
             return (
@@ -127,7 +128,7 @@ export const TopBar: React.FC = () => {
                 }`}
               >
                 {item.icon}
-                <span className="mt-0.5 text-[13px]">{item.label}</span>
+                <span className="mt-0.5 text-[12px] whitespace-nowrap">{item.label}</span>
               </button>
             );
           })}

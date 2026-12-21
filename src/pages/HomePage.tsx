@@ -1,9 +1,10 @@
 import React from 'react';
-import { ArrowRight, BookOpen, Globe, Heart, Sparkles, Volume2 } from 'lucide-react';
+import { ArrowRight, BookOpen, Brain, Globe, Heart, Sparkles, Volume2 } from 'lucide-react';
 import { useApp } from '../store/AppContext';
 import { HANZI_LIST } from '../data/hanziData';
 import { BUILTIN_STORIES } from '../data/storyData';
 import { ENGLISH_WORDS } from '../data/englishData';
+import { BALANCE_PROBLEMS, LOGIC_PROBLEMS, PATTERN_PROBLEMS } from '../data/mathData';
 import { playTap } from '../utils/sound';
 import { speakZh } from '../utils/speech';
 import type { TabId } from '../types';
@@ -16,6 +17,8 @@ export const HomePage: React.FC = () => {
   const completedStories = state.completedStories.length;
   const totalStories = BUILTIN_STORIES.length + state.aiStories.length;
   const learnedEnglish = state.learnedEnglishWords.length;
+  const totalMathCount =
+    BALANCE_PROBLEMS.length + PATTERN_PROBLEMS.length + LOGIC_PROBLEMS.length;
 
   const dueReviewCount = Object.values(state.hanziProgress).filter(
     (h) => h.mastered && h.nextReviewAt <= Date.now()
@@ -44,7 +47,7 @@ export const HomePage: React.FC = () => {
               和绒绒一起，边玩边学上小学
             </h1>
             <p className="mt-4 text-[17px] sm:text-lg text-[#3D5266] max-w-2xl mx-auto text-balance">
-              认汉字、听互动绘本、玩自然拼读，每天十几分钟，快乐点亮幼小衔接新本领。
+              认汉字、听互动绘本、玩自然拼读与奥数数独，每天十几分钟，快乐点亮幼小衔接新本领。
             </p>
             <div className="mt-6 flex justify-center">
               <button
@@ -105,21 +108,21 @@ export const HomePage: React.FC = () => {
         </div>
       </section>
 
-      {/* Four Adventure Worlds — asymmetric editorial grid with tactile open surfaces */}
+      {/* Five Adventure Worlds — balanced 6-column bento (2 wide top + 3 clean bottom) */}
       <section className="max-w-6xl mx-auto px-4 sm:px-6 mt-8 sm:mt-12">
         <div className="mb-6">
-          <h2 className="text-2xl font-extrabold text-[#1F2D3A]">四大启蒙乐园</h2>
+          <h2 className="text-2xl font-extrabold text-[#1F2D3A]">五大启蒙乐园</h2>
           <p className="mt-1 text-[17px] text-[#526475]">
             每个小关卡只需 2 到 4 分钟，学完还能收获小星星喂养小兔子绒绒。
           </p>
         </div>
 
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
+        <div className="grid grid-cols-1 md:grid-cols-6 gap-5">
           {/* 1. 趣味汉字岛 */}
           <button
             type="button"
             onClick={() => go('hanzi')}
-            className="btn-tactile group text-left rounded-[1.75rem] p-6 sm:p-7 bg-[#FFF4E6] border border-[#F3D7B6] cursor-pointer flex flex-col justify-between min-h-[210px]"
+            className="md:col-span-3 btn-tactile group text-left rounded-[1.75rem] p-6 sm:p-7 bg-[#FFF4E6] border border-[#F3D7B6] cursor-pointer flex flex-col justify-between min-h-[210px]"
           >
             <div>
               <div className="flex items-center justify-between gap-3">
@@ -141,11 +144,37 @@ export const HomePage: React.FC = () => {
             </div>
           </button>
 
-          {/* 2. 互动故事屋 */}
+          {/* 2. 思维数学岛（奥数 + 数独） */}
+          <button
+            type="button"
+            onClick={() => go('math')}
+            className="md:col-span-3 btn-tactile group text-left rounded-[1.75rem] p-6 sm:p-7 bg-[#FFF2EE] border border-[#F5CBBF] cursor-pointer flex flex-col justify-between min-h-[210px]"
+          >
+            <div>
+              <div className="flex items-center justify-between gap-3">
+                <span className="w-12 h-12 rounded-2xl bg-[#D95D39] text-white flex items-center justify-center shadow-xs">
+                  <Brain className="w-6 h-6" />
+                </span>
+                <span className="text-sm font-bold text-[#B04120] tabular-nums">
+                  数独 {state.completedSudoku} 局 · 思维 {state.solvedMathIds.length}/{totalMathCount}
+                </span>
+              </div>
+              <h3 className="mt-5 text-2xl font-extrabold text-[#1F2D3A]">思维数学岛</h3>
+              <p className="mt-2 text-[17px] text-[#4A5B6B]">
+                4×4 / 6×6 萌趣数独、魔法天平等量代换、规律小火车与排队移多补少奥数思维。
+              </p>
+            </div>
+            <div className="mt-5 flex items-center gap-1.5 text-[#B04120] font-bold text-base">
+              <span>玩转数独与奥数</span>
+              <ArrowRight className="w-4 h-4 transition-transform duration-200 group-hover:translate-x-1" />
+            </div>
+          </button>
+
+          {/* 3. 互动故事屋 */}
           <button
             type="button"
             onClick={() => go('story')}
-            className="btn-tactile group text-left rounded-[1.75rem] p-6 sm:p-7 bg-[#ECF9F2] border border-[#BFE6D0] cursor-pointer flex flex-col justify-between min-h-[210px]"
+            className="md:col-span-2 btn-tactile group text-left rounded-[1.75rem] p-6 bg-[#ECF9F2] border border-[#BFE6D0] cursor-pointer flex flex-col justify-between min-h-[210px]"
           >
             <div>
               <div className="flex items-center justify-between gap-3">
@@ -153,12 +182,12 @@ export const HomePage: React.FC = () => {
                   <BookOpen className="w-6 h-6" />
                 </span>
                 <span className="text-sm font-bold text-[#1C754D] tabular-nums">
-                  已读完 {completedStories} / {totalStories} 本
+                  {completedStories} / {totalStories} 本
                 </span>
               </div>
               <h3 className="mt-5 text-2xl font-extrabold text-[#1F2D3A]">互动故事屋</h3>
               <p className="mt-2 text-[17px] text-[#4A5B6B]">
-                把刚学的汉字放进有声绘本里，点字就能看拼音读音，还能自己选剧情走向。
+                把刚学的汉字放进有声绘本，点字看拼音读音，还能自选剧情分支。
               </p>
             </div>
             <div className="mt-5 flex items-center gap-1.5 text-[#1C754D] font-bold text-base">
@@ -167,11 +196,11 @@ export const HomePage: React.FC = () => {
             </div>
           </button>
 
-          {/* 3. 快乐英语角 */}
+          {/* 4. 快乐英语角 */}
           <button
             type="button"
             onClick={() => go('english')}
-            className="btn-tactile group text-left rounded-[1.75rem] p-6 sm:p-7 bg-[#EBF6FF] border border-[#C3E0FA] cursor-pointer flex flex-col justify-between min-h-[210px]"
+            className="md:col-span-2 btn-tactile group text-left rounded-[1.75rem] p-6 bg-[#EBF6FF] border border-[#C3E0FA] cursor-pointer flex flex-col justify-between min-h-[210px]"
           >
             <div>
               <div className="flex items-center justify-between gap-3">
@@ -179,12 +208,12 @@ export const HomePage: React.FC = () => {
                   <Globe className="w-6 h-6" />
                 </span>
                 <span className="text-sm font-bold text-[#1D5B99] tabular-nums">
-                  已掌握 {learnedEnglish} / {ENGLISH_WORDS.length} 词
+                  {learnedEnglish} / {ENGLISH_WORDS.length} 词
                 </span>
               </div>
               <h3 className="mt-5 text-2xl font-extrabold text-[#1F2D3A]">快乐英语角</h3>
               <p className="mt-2 text-[17px] text-[#4A5B6B]">
-                26 字母自然拼读、生活场景单词点读，搭配听音寻宝与翻牌消消乐小游戏。
+                26 字母自然拼读、主题单词点读，搭配听音寻宝与翻牌消消乐。
               </p>
             </div>
             <div className="mt-5 flex items-center gap-1.5 text-[#1D5B99] font-bold text-base">
@@ -193,11 +222,11 @@ export const HomePage: React.FC = () => {
             </div>
           </button>
 
-          {/* 4. 萌宠小屋与贴纸册 */}
+          {/* 5. 萌宠小屋与贴纸册 */}
           <button
             type="button"
             onClick={() => go('pet')}
-            className="btn-tactile group text-left rounded-[1.75rem] p-6 sm:p-7 bg-[#F5F1FF] border border-[#D8CCF8] cursor-pointer flex flex-col justify-between min-h-[210px]"
+            className="md:col-span-2 btn-tactile group text-left rounded-[1.75rem] p-6 bg-[#F5F1FF] border border-[#D8CCF8] cursor-pointer flex flex-col justify-between min-h-[210px]"
           >
             <div>
               <div className="flex items-center justify-between gap-3">
@@ -205,12 +234,12 @@ export const HomePage: React.FC = () => {
                   <Heart className="w-6 h-6" />
                 </span>
                 <span className="text-sm font-bold text-[#5E35B1] tabular-nums">
-                  绒绒 Lv.{state.pet.level} · {state.unlockedStickers.length} 枚贴纸
+                  Lv.{state.pet.level} · {state.unlockedStickers.length} 贴纸
                 </span>
               </div>
               <h3 className="mt-5 text-2xl font-extrabold text-[#1F2D3A]">萌宠小屋</h3>
               <p className="mt-2 text-[17px] text-[#4A5B6B]">
-                用学习赚取的小星星给绒绒喂胡萝卜、换小帽和太阳镜，点亮专属荣誉贴纸册。
+                用星星给绒绒喂胡萝卜、换小帽太阳镜，点亮荣誉贴纸册。
               </p>
             </div>
             <div className="mt-5 flex items-center gap-1.5 text-[#5E35B1] font-bold text-base">
