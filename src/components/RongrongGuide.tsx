@@ -3,6 +3,7 @@ import { Volume2 } from 'lucide-react';
 import { PinyinText } from './PinyinText';
 import { playTap } from '../utils/sound';
 import { speakZh } from '../utils/speech';
+import { assetUrl } from '../utils/asset';
 
 interface RongrongGuideProps {
   message: string;
@@ -38,7 +39,7 @@ export const RongrongGuide: React.FC<RongrongGuideProps> = ({
         }`}
       >
         <img
-          src="/images/mascot-bunny.jpg"
+          src={assetUrl('/images/mascot-bunny.jpg')}
           alt="小兔子绒绒"
           className="w-full h-full object-cover"
         />

@@ -17,6 +17,7 @@ import { ENGLISH_WORDS } from '../data/englishData';
 import { BALANCE_PROBLEMS, LOGIC_PROBLEMS, PATTERN_PROBLEMS } from '../data/mathData';
 import { playTap } from '../utils/sound';
 import { speakZh } from '../utils/speech';
+import { assetUrl } from '../utils/asset';
 import type { TabId } from '../types';
 
 export const HomePage: React.FC = () => {
@@ -96,7 +97,7 @@ export const HomePage: React.FC = () => {
           {/* Wide illustrated island stage */}
           <div className="relative rounded-[2rem] overflow-hidden shadow-xl border border-white/80 bg-[#EBF6FF]">
             <img
-              src="/images/island-hero.jpg"
+              src={assetUrl('/images/island-hero.jpg')}
               alt="绒耳奇幻岛全景地图"
               className="w-full aspect-[16/9] max-h-[460px] object-cover block"
             />
@@ -110,7 +111,7 @@ export const HomePage: React.FC = () => {
                   aria-label="听绒绒打招呼"
                 >
                   <img
-                    src="/images/mascot-bunny.jpg"
+                    src={assetUrl('/images/mascot-bunny.jpg')}
                     alt="小兔子绒绒"
                     className="w-full h-full object-cover"
                   />

@@ -3,10 +3,11 @@ import HanziWriter from 'hanzi-writer';
 import { Play, RotateCcw, Sparkles } from 'lucide-react';
 import { playCelebration, playSuccess, playTap, playTryAgain } from '../utils/sound';
 import { speakZh } from '../utils/speech';
+import { assetUrl } from '../utils/asset';
 
 async function loadLocalCharData(char: string) {
   try {
-    const localRes = await fetch(`/hanzi-data/${encodeURIComponent(char)}.json`);
+    const localRes = await fetch(assetUrl(`/hanzi-data/${encodeURIComponent(char)}.json`));
     if (localRes.ok) {
       return await localRes.json();
     }

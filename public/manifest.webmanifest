@@ -2,14 +2,14 @@
   "name": "绒耳奇幻岛 · FluffyEar Island",
   "short_name": "绒耳奇幻岛",
   "description": "面向 5-7 岁幼小衔接儿童的边玩边学启蒙乐园：和小兔子绒绒一起认汉字、听故事、学英语。",
-  "start_url": "/",
+  "start_url": "./",
   "display": "standalone",
   "orientation": "any",
   "background_color": "#FFFDF7",
   "theme_color": "#2E9E6B",
   "icons": [
     {
-      "src": "/favicon.svg",
+      "src": "./favicon.svg",
       "sizes": "any",
       "type": "image/svg+xml",
       "purpose": "any maskable"

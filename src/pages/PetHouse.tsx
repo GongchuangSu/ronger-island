@@ -5,6 +5,7 @@ import { useApp } from '../store/AppContext';
 import { PinyinText } from '../components/PinyinText';
 import { playCelebration, playSuccess, playTap, playTryAgain } from '../utils/sound';
 import { speakZh } from '../utils/speech';
+import { assetUrl } from '../utils/asset';
 
 const PAT_QUOTES = [
   '嘻嘻，摸摸长耳朵好舒服呀！我们今天一起学了好多本领！',
@@ -102,7 +103,7 @@ export const PetHouse: React.FC = () => {
           >
             <div className="w-full h-full rounded-[2rem] overflow-hidden border-4 border-[#F5D3A0] bg-[#FFF4E4] shadow-sm">
               <img
-                src="/images/mascot-bunny.jpg"
+                src={assetUrl('/images/mascot-bunny.jpg')}
                 alt="小兔子绒绒"
                 className="w-full h-full object-cover"
               />

@@ -2,6 +2,7 @@ import React, { useMemo, useState } from 'react';
 import { MoonStar, Unlock } from 'lucide-react';
 import { useApp } from '../store/AppContext';
 import { playSuccess, playTryAgain } from '../utils/sound';
+import { assetUrl } from '../utils/asset';
 
 export const EyeCareOverlay: React.FC = () => {
   const { eyeCareLocked, unlockEyeCare, state } = useApp();
@@ -35,7 +36,7 @@ export const EyeCareOverlay: React.FC = () => {
     <div className="fixed inset-0 z-50 bg-[#1B2B3A]/95 backdrop-blur-md flex items-center justify-center p-6">
       <div className="max-w-md w-full bg-[#FFFDF7] rounded-3xl p-8 text-center shadow-2xl animate-pop-in">
         <div className="w-28 h-28 mx-auto mb-5 rounded-full overflow-hidden border-4 border-[#F5D3A0] bg-[#FFF4E4]">
-          <img src="/images/mascot-bunny.jpg" alt="小兔子绒绒" className="w-full h-full object-cover" />
+          <img src={assetUrl('/images/mascot-bunny.jpg')} alt="小兔子绒绒" className="w-full h-full object-cover" />
         </div>
 
         <div className="flex items-center justify-center gap-2 text-[#2B72B8] font-bold mb-2">

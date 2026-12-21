@@ -16,6 +16,7 @@ import { useApp } from '../store/AppContext';
 import type { TabId } from '../types';
 import { playTap } from '../utils/sound';
 import { stopSpeaking } from '../utils/speech';
+import { assetUrl } from '../utils/asset';
 
 const NAV_ITEMS: { id: TabId; label: string; icon: React.ReactNode }[] = [
   { id: 'home', label: '奇幻岛', icon: <Home className="w-5 h-5" /> },
@@ -96,7 +97,7 @@ export const TopBar: React.FC = () => {
             className="flex items-center gap-2.5 text-left cursor-pointer focus:outline-none shrink-0"
           >
             <img
-              src="/favicon.svg"
+              src={assetUrl('/favicon.svg')}
               alt="绒耳奇幻岛"
               className="w-9 h-9 rounded-xl shadow-xs shrink-0"
             />

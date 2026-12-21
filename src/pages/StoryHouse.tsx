@@ -18,6 +18,7 @@ import { useApp } from '../store/AppContext';
 import type { HanziItem, StoryBook, StoryChoice } from '../types';
 import { getPinyinTokens, PinyinText } from '../components/PinyinText';
 import { generateAiStory } from '../utils/aiStory';
+import { assetUrl } from '../utils/asset';
 import { playCelebration, playPageFlip, playSuccess, playTap, playTryAgain } from '../utils/sound';
 import { speakZh, stopSpeaking } from '../utils/speech';
 
@@ -274,7 +275,7 @@ export const StoryHouse: React.FC = () => {
         {storyFinished ? (
           <div className="bg-white rounded-[2rem] p-8 sm:p-10 border border-[#E6DFD1] shadow-sm text-center animate-pop-in">
             <div className="w-24 h-24 mx-auto rounded-full overflow-hidden border-4 border-[#BFE6D0] bg-[#ECF9F2] mb-4">
-              <img src="/images/mascot-bunny.jpg" alt="绒绒祝贺" className="w-full h-full object-cover" />
+              <img src={assetUrl('/images/mascot-bunny.jpg')} alt="绒绒祝贺" className="w-full h-full object-cover" />
             </div>
             <h2 className="text-3xl font-extrabold text-[#1F2D3A]">
               故事大王！读完《{activeStory.title}》啦
@@ -349,7 +350,7 @@ export const StoryHouse: React.FC = () => {
           <div className="bg-white rounded-[2rem] overflow-hidden border border-[#E6DFD1] shadow-sm">
             <div className="relative bg-[#EBF6FF]">
               <img
-                src={currentPage.illustration}
+                src={assetUrl(currentPage.illustration)}
                 alt={activeStory.title}
                 className="w-full aspect-[16/9] max-h-[380px] object-cover block"
               />
@@ -526,7 +527,7 @@ export const StoryHouse: React.FC = () => {
             >
               <div className="relative overflow-hidden bg-[#EBF6FF]">
                 <img
-                  src={story.coverImage}
+                  src={assetUrl(story.coverImage)}
                   alt={story.title}
                   className="w-full aspect-[16/9] object-cover block transition-transform duration-300 group-hover:scale-[1.03]"
                 />

@@ -8,6 +8,7 @@ import { RongrongGuide } from '../components/RongrongGuide';
 import { PinyinText } from '../components/PinyinText';
 import { playCelebration, playSuccess, playTap, playTryAgain } from '../utils/sound';
 import { speakZh } from '../utils/speech';
+import { assetUrl } from '../utils/asset';
 
 type LessonStep = 'explore' | 'listen' | 'match' | 'write' | 'done';
 
@@ -524,7 +525,7 @@ export const HanziIsland: React.FC = () => {
           {step === 'done' && (
             <div className="text-center py-6 animate-pop-in">
               <div className="w-24 h-24 mx-auto rounded-full overflow-hidden border-4 border-[#F5D3A0] bg-[#FFF4E4] mb-4">
-                <img src="/images/mascot-bunny.jpg" alt="绒绒为你鼓掌" className="w-full h-full object-cover" />
+                <img src={assetUrl('/images/mascot-bunny.jpg')} alt="绒绒为你鼓掌" className="w-full h-full object-cover" />
               </div>
               <h2 className="text-3xl font-extrabold text-[#1F2D3A]">
                 太厉害啦！学会了「<span className="font-hanzi text-[#E06D14]">{activeChar.char}</span>」
