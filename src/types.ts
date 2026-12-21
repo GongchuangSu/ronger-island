@@ -1,0 +1,156 @@
+export type TabId = 'home' | 'hanzi' | 'story' | 'english' | 'pet' | 'parent';
+
+export interface HanziItem {
+  char: string;
+  pinyin: string;
+  meaning: string;
+  visualEmoji: string;
+  visualHint: string; // 象形/记忆联想小故事
+  rhyme: string; // 趣味顺口溜
+  words: string[]; // 常用组词
+  sentence: string; // 情景例句
+  islandId: string;
+  strokeCount: number;
+}
+
+export interface HanziIslandGroup {
+  id: string;
+  name: string;
+  subtitle: string;
+  emoji: string;
+  accentColor: string;
+  softBg: string;
+}
+
+export interface HanziProgress {
+  char: string;
+  mastered: boolean;
+  stars: number; // 1-3
+  practiceCount: number;
+  lastPracticedAt: number;
+  nextReviewAt: number; // Spaced repetition timestamp
+}
+
+export interface StoryChoice {
+  label: string;
+  emoji: string;
+  nextPageId: string;
+  feedback: string;
+}
+
+export interface StoryPage {
+  id: string;
+  text: string;
+  highlightChars?: string[];
+  illustration: string;
+  narrationNote?: string;
+  choices?: StoryChoice[];
+  nextPageId?: string;
+}
+
+export interface StoryQuiz {
+  question: string;
+  options: { label: string; emoji: string; isCorrect: boolean }[];
+  encouragement: string;
+}
+
+export interface StoryBook {
+  id: string;
+  title: string;
+  subtitle: string;
+  coverImage: string;
+  targetChars: string[];
+  pages: StoryPage[];
+  quiz: StoryQuiz[];
+  isAiGenerated?: boolean;
+}
+
+export interface PhonicsItem {
+  letter: string;
+  phonetic: string;
+  soundCue: string; // spoken clue e.g. "ah"
+  word: string;
+  wordZh: string;
+  emoji: string;
+  chant: string;
+}
+
+export interface EnglishWord {
+  id: string;
+  word: string;
+  zh: string;
+  emoji: string;
+  categoryId: string;
+  sentence: string;
+  sentenceZh: string;
+}
+
+export interface EnglishCategory {
+  id: string;
+  name: string;
+  nameEn: string;
+  emoji: string;
+  accentColor: string;
+  softBg: string;
+}
+
+export interface PetSnack {
+  id: string;
+  name: string;
+  emoji: string;
+  cost: number;
+  xpGain: number;
+  reaction: string;
+}
+
+export interface PetAccessory {
+  id: string;
+  name: string;
+  emoji: string;
+  cost: number;
+  slot: 'hat' | 'glasses';
+}
+
+export interface StickerDef {
+  id: string;
+  name: string;
+  emoji: string;
+  description: string;
+}
+
+export interface AiConfig {
+  provider: 'openai' | 'gemini';
+  baseUrl: string;
+  apiKey: string;
+  model: string;
+}
+
+export interface AppSettings {
+  speechRate: number; // 0.75 (slow) | 0.92 (normal)
+  soundEnabled: boolean;
+  eyeCareMinutes: number; // 0 (off) | 15 | 20 | 30
+  childName: string;
+  ai: AiConfig;
+}
+
+export interface PetState {
+  xp: number;
+  level: number;
+  equippedHat: string | null;
+  equippedGlasses: string | null;
+  ownedAccessories: string[];
+  fedCount: number;
+}
+
+export interface PersistedState {
+  stars: number;
+  hanziProgress: Record<string, HanziProgress>;
+  completedStories: string[];
+  aiStories: StoryBook[];
+  learnedPhonics: string[];
+  learnedEnglishWords: string[];
+  unlockedStickers: string[];
+  pet: PetState;
+  settings: AppSettings;
+  dailyMinutes: Record<string, number>; // YYYY-MM-DD -> minutes
+}

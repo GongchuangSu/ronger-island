@@ -1,0 +1,647 @@
+import React, { useMemo, useState } from 'react';
+import { ArrowLeft, ArrowRight, CheckCircle2, RefreshCw, Sparkles, Star, Volume2 } from 'lucide-react';
+import { HANZI_ISLANDS, HANZI_LIST } from '../data/hanziData';
+import { useApp } from '../store/AppContext';
+import type { HanziItem } from '../types';
+import { HanziStrokeCanvas } from '../components/HanziStrokeCanvas';
+import { playCelebration, playSuccess, playTap, playTryAgain } from '../utils/sound';
+import { speakZh } from '../utils/speech';
+
+type LessonStep = 'explore' | 'listen' | 'match' | 'write' | 'done';
+
+const STEP_LABELS: { id: LessonStep; title: string }[] = [
+  { id: 'explore', title: '1. 趣认' },
+  { id: 'listen', title: '2. 趣听' },
+  { id: 'match', title: '3. 趣配' },
+  { id: 'write', title: '4. 趣写' },
+];
+
+function shuffle<T>(arr: T[]): T[] {
+  const copy = [...arr];
+  for (let i = copy.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [copy[i], copy[j]] = [copy[j], copy[i]];
+  }
+  return copy;
+}
+
+export const HanziIsland: React.FC = () => {
+  const { state, recordHanziMastery, awardStars } = useApp();
+  const [selectedIslandId, setSelectedIslandId] = useState<string>(HANZI_ISLANDS[0].id);
+  const [activeChar, setActiveChar] = useState<HanziItem | null>(null);
+  const [step, setStep] = useState<LessonStep>('explore');
+
+  // Review bubble game state
+  const [reviewMode, setReviewMode] = useState(false);
+  const [reviewIndex, setReviewIndex] = useState(0);
+  const [reviewFeedback, setReviewFeedback] = useState<string>('');
+
+  // Step 2: Listen & Find state
+  const [listenSolved, setListenSolved] = useState(false);
+  const [wrongChoice, setWrongChoice] = useState<string | null>(null);
+
+  // Step 3: Match Meaning state
+  const [matchSolved, setMatchSolved] = useState(false);
+  const [wrongMatch, setWrongMatch] = useState<string | null>(null);
+
+  // Step 4: Write complete flag
+  const [writeDone, setWriteDone] = useState(false);
+
+  const activeIsland = useMemo(
+    () => HANZI_ISLANDS.find((i) => i.id === selectedIslandId) || HANZI_ISLANDS[0],
+    [selectedIslandId]
+  );
+
+  const islandChars = useMemo(
+    () => HANZI_LIST.filter((c) => c.islandId === selectedIslandId),
+    [selectedIslandId]
+  );
+
+  const reviewQueue = useMemo(() => {
+    const mastered = HANZI_LIST.filter((c) => state.hanziProgress[c.char]?.mastered);
+    const due = mastered.filter((c) => (state.hanziProgress[c.char]?.nextReviewAt || 0) <= Date.now());
+    return due.length > 0 ? due : mastered.slice(0, 6);
+  }, [state.hanziProgress]);
+
+  const listenOptions = useMemo(() => {
+    if (!activeChar) return [];
+    const others = shuffle(HANZI_LIST.filter((c) => c.char !== activeChar.char)).slice(0, 3);
+    return shuffle([activeChar, ...others]);
+  }, [activeChar, step]);
+
+  const matchOptions = useMemo(() => {
+    if (!activeChar) return [];
+    const others = shuffle(HANZI_LIST.filter((c) => c.char !== activeChar.char)).slice(0, 2);
+    return shuffle([activeChar, ...others]);
+  }, [activeChar, step]);
+
+  const openLesson = (item: HanziItem) => {
+    playTap();
+    setActiveChar(item);
+    setStep('explore');
+    setListenSolved(false);
+    setWrongChoice(null);
+    setMatchSolved(false);
+    setWrongMatch(null);
+    setWriteDone(false);
+    speakZh(`${item.char}，${item.words[0]}的${item.char}。${item.rhyme}`);
+  };
+
+  const goToStep = (next: LessonStep) => {
+    playTap();
+    setStep(next);
+    if (!activeChar) return;
+    if (next === 'listen') {
+      setListenSolved(false);
+      setWrongChoice(null);
+      speakZh(`听一听，下面哪一个是「${activeChar.char}」字呀？${activeChar.words[0]}的${activeChar.char}。`);
+    } else if (next === 'match') {
+      setMatchSolved(false);
+      setWrongMatch(null);
+      speakZh(`帮「${activeChar.char}」字找到它的好朋友图片吧！`);
+    } else if (next === 'write') {
+      setWriteDone(false);
+      speakZh(`现在来写一写「${activeChar.char}」字，先看绒绒写一遍哦。`);
+    }
+  };
+
+  const handleListenPick = (picked: HanziItem) => {
+    if (!activeChar || listenSolved) return;
+    if (picked.char === activeChar.char) {
+      playSuccess();
+      setListenSolved(true);
+      setWrongChoice(null);
+      speakZh(`答对啦！这就是「${activeChar.char}」，${activeChar.words[0]}！`);
+    } else {
+      playTryAgain();
+      setWrongChoice(picked.char);
+      speakZh(`这是「${picked.char}」哦，再仔细找找「${activeChar.char}」在哪里吧！`);
+    }
+  };
+
+  const handleMatchPick = (picked: HanziItem) => {
+    if (!activeChar || matchSolved) return;
+    if (picked.char === activeChar.char) {
+      playSuccess();
+      setMatchSolved(true);
+      setWrongMatch(null);
+      speakZh(`太棒了！「${activeChar.char}」就是${activeChar.meaning}！`);
+    } else {
+      playTryAgain();
+      setWrongMatch(picked.char);
+      speakZh(`差一点点哦，想想「${activeChar.char}」的口诀：${activeChar.rhyme}`);
+    }
+  };
+
+  const finishLesson = () => {
+    if (!activeChar) return;
+    recordHanziMastery(activeChar.char, 3);
+    playCelebration();
+    setStep('done');
+  };
+
+  const startReviewGame = () => {
+    if (reviewQueue.length === 0) return;
+    playTap();
+    setReviewMode(true);
+    setReviewIndex(0);
+    setReviewFeedback('');
+    const first = reviewQueue[0];
+    speakZh(`复习泡泡来啦！找一找「${first.char}」在哪里，${first.words[0]}的${first.char}。`);
+  };
+
+  const currentReviewTarget = reviewQueue[reviewIndex];
+  const reviewOptions = useMemo(() => {
+    if (!currentReviewTarget) return [];
+    const others = shuffle(HANZI_LIST.filter((c) => c.char !== currentReviewTarget.char)).slice(0, 3);
+    return shuffle([currentReviewTarget, ...others]);
+  }, [currentReviewTarget, reviewIndex]);
+
+  const handleReviewPick = (picked: HanziItem) => {
+    if (!currentReviewTarget) return;
+    if (picked.char === currentReviewTarget.char) {
+      playSuccess();
+      setReviewFeedback(`太厉害了！你一眼就认出了「${picked.char}」！`);
+      speakZh(`答对啦！就是${picked.char}！`);
+      window.setTimeout(() => {
+        if (reviewIndex + 1 < reviewQueue.length) {
+          const nextIdx = reviewIndex + 1;
+          setReviewIndex(nextIdx);
+          setReviewFeedback('');
+          const nextChar = reviewQueue[nextIdx];
+          speakZh(`下一个，找一找「${nextChar.char}」，${nextChar.words[0]}的${nextChar.char}。`);
+        } else {
+          awardStars(4, '完成全部复习泡泡挑战！');
+          setReviewMode(false);
+        }
+      }, 950);
+    } else {
+      playTryAgain();
+      setReviewFeedback(`这是「${picked.char}」哦，再听听语音找「${currentReviewTarget.char}」吧！`);
+      speakZh(`这是${picked.char}，再找找${currentReviewTarget.char}`);
+    }
+  };
+
+  // Review Challenge View
+  if (reviewMode && currentReviewTarget) {
+    return (
+      <div className="max-w-3xl mx-auto px-4 sm:px-6 pt-6 pb-28">
+        <button
+          type="button"
+          onClick={() => setReviewMode(false)}
+          className="btn-tactile inline-flex items-center gap-2 text-sm font-bold text-[#526475] hover:text-[#1F2D3A] cursor-pointer mb-5"
+        >
+          <ArrowLeft className="w-4 h-4" />
+          <span>返回汉字岛</span>
+        </button>
+
+        <div className="bg-white rounded-[2rem] p-6 sm:p-8 border border-[#E6DFD1] shadow-sm text-center">
+          <p className="text-sm font-bold text-[#248F5F] tabular-nums">
+            复习进度 {reviewIndex + 1} / {reviewQueue.length}
+          </p>
+          <h2 className="mt-2 text-2xl font-extrabold text-[#1F2D3A]">听声音，点出正确的汉字泡泡</h2>
+
+          <button
+            type="button"
+            onClick={() =>
+              speakZh(`请找出「${currentReviewTarget.char}」字，${currentReviewTarget.words[0]}的${currentReviewTarget.char}`)
+            }
+            className="btn-tactile mt-5 inline-flex items-center gap-2.5 px-7 py-3.5 rounded-full bg-[#FFF4E4] text-[#B85408] font-extrabold text-lg border border-[#F5D3A0] cursor-pointer"
+          >
+            <Volume2 className="w-6 h-6" />
+            <span>再听一遍提示</span>
+          </button>
+
+          <div className="mt-8 grid grid-cols-2 gap-4 max-w-md mx-auto">
+            {reviewOptions.map((opt) => (
+              <button
+                key={opt.char}
+                type="button"
+                onClick={() => handleReviewPick(opt)}
+                className="btn-tactile py-8 rounded-3xl bg-[#FFFDF7] hover:bg-[#ECF9F2] border-2 border-[#E6DFD1] hover:border-[#248F5F] font-hanzi text-6xl font-bold text-[#1F2D3A] cursor-pointer"
+              >
+                {opt.char}
+              </button>
+            ))}
+          </div>
+
+          <p className="mt-6 text-[17px] font-bold text-[#248F5F] min-h-[28px]">{reviewFeedback}</p>
+        </div>
+      </div>
+    );
+  }
+
+  // Active Character 4-Step Micro-Loop View
+  if (activeChar) {
+    const islandIdx = islandChars.findIndex((c) => c.char === activeChar.char);
+    const nextCharInIsland = islandChars[islandIdx + 1];
+
+    return (
+      <div className="max-w-3xl mx-auto px-4 sm:px-6 pt-6 pb-28">
+        <div className="flex items-center justify-between gap-3 mb-5">
+          <button
+            type="button"
+            onClick={() => {
+              playTap();
+              setActiveChar(null);
+            }}
+            className="btn-tactile inline-flex items-center gap-2 px-4 py-2 rounded-full bg-white border border-[#E6DFD1] text-sm font-bold text-[#334656] cursor-pointer"
+          >
+            <ArrowLeft className="w-4 h-4" />
+            <span>返回{activeIsland.name}</span>
+          </button>
+
+          {/* Connected Step Indicator (interactive segmented tabs) */}
+          {step !== 'done' && (
+            <div className="flex items-center bg-[#F3EFE6] p-1 rounded-full">
+              {STEP_LABELS.map((s) => {
+                const isCurrent = step === s.id;
+                return (
+                  <button
+                    key={s.id}
+                    type="button"
+                    onClick={() => goToStep(s.id)}
+                    className={`px-3 sm:px-4 py-1.5 rounded-full text-sm font-bold cursor-pointer transition-colors duration-150 ${
+                      isCurrent ? 'bg-[#248F5F] text-white shadow-xs' : 'text-[#526475] hover:text-[#1F2D3A]'
+                    }`}
+                  >
+                    {s.title}
+                  </button>
+                );
+              })}
+            </div>
+          )}
+        </div>
+
+        <div className="bg-white rounded-[2rem] p-6 sm:p-9 border border-[#E6DFD1] shadow-sm">
+          {/* STEP 1: Explore */}
+          {step === 'explore' && (
+            <div className="animate-pop-in">
+              <div className="flex flex-col sm:flex-row items-center gap-8">
+                {/* Large Calligraphy Character Stage */}
+                <button
+                  type="button"
+                  onClick={() => speakZh(`${activeChar.char}，${activeChar.words.join('，')}`)}
+                  className="btn-tactile w-56 h-56 rounded-[2rem] mizige-grid border-2 border-[#F3D7B6] flex flex-col items-center justify-center shrink-0 cursor-pointer relative"
+                >
+                  <span className="text-xl font-bold text-[#E06D14] tracking-wide mb-1">
+                    {activeChar.pinyin}
+                  </span>
+                  <span className="font-hanzi text-8xl leading-none text-[#1F2D3A]">
+                    {activeChar.char}
+                  </span>
+                  <span className="mt-3 inline-flex items-center gap-1 text-sm font-bold text-[#526475]">
+                    <Volume2 className="w-4 h-4 text-[#E06D14]" />
+                    点我听读音
+                  </span>
+                </button>
+
+                {/* Pictogram story, rhyme & words */}
+                <div className="flex-1 text-left w-full space-y-4">
+                  <div className="flex items-center gap-3">
+                    <span className="text-5xl" role="img" aria-label={activeChar.meaning}>
+                      {activeChar.visualEmoji}
+                    </span>
+                    <div>
+                      <h2 className="text-2xl font-extrabold text-[#1F2D3A]">{activeChar.meaning}</h2>
+                      <p className="text-sm font-semibold text-[#526475]">共 {activeChar.strokeCount} 画</p>
+                    </div>
+                  </div>
+
+                  <p className="text-[17px] text-[#334656] leading-relaxed">{activeChar.visualHint}</p>
+
+                  <div className="p-4 rounded-2xl bg-[#FFF4E6] border border-[#F5D3A0]">
+                    <p className="text-sm font-bold text-[#B85408]">趣味顺口溜</p>
+                    <p className="mt-1 text-[17px] font-bold text-[#1F2D3A]">{activeChar.rhyme}</p>
+                  </div>
+
+                  <div>
+                    <p className="text-sm font-bold text-[#526475] mb-2">点一点常用词，听绒绒读：</p>
+                    <div className="flex flex-wrap gap-2.5">
+                      {activeChar.words.map((w) => (
+                        <button
+                          key={w}
+                          type="button"
+                          onClick={() => {
+                            playTap();
+                            speakZh(w);
+                          }}
+                          className="btn-tactile inline-flex items-center gap-1.5 px-4 py-2 rounded-full bg-[#ECF9F2] hover:bg-[#D5F2E3] text-[#1C754D] font-bold text-[17px] cursor-pointer"
+                        >
+                          <Volume2 className="w-4 h-4" />
+                          <span>{w}</span>
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                </div>
+              </div>
+
+              <div className="mt-6 pt-5 border-t border-[#EFEAE0] flex flex-col sm:flex-row items-center justify-between gap-4">
+                <button
+                  type="button"
+                  onClick={() => speakZh(activeChar.sentence)}
+                  className="btn-tactile text-left inline-flex items-center gap-2.5 text-[17px] font-semibold text-[#334656] hover:text-[#248F5F] cursor-pointer"
+                >
+                  <Volume2 className="w-5 h-5 text-[#248F5F] shrink-0" />
+                  <span>例句：{activeChar.sentence}</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => goToStep('listen')}
+                  className="btn-tactile shrink-0 inline-flex items-center gap-2 px-7 py-3.5 rounded-full bg-[#248F5F] hover:bg-[#1C754D] text-white font-extrabold text-[17px] cursor-pointer"
+                >
+                  <span>去玩听音找字</span>
+                  <ArrowRight className="w-5 h-5" />
+                </button>
+              </div>
+            </div>
+          )}
+
+          {/* STEP 2: Listen & Find */}
+          {step === 'listen' && (
+            <div className="text-center animate-pop-in">
+              <h2 className="text-2xl font-extrabold text-[#1F2D3A]">听绒绒读音，找出正确的汉字</h2>
+              <p className="mt-1.5 text-[17px] text-[#526475]">
+                提示：{activeChar.words[0]}的「？」
+              </p>
+
+              <button
+                type="button"
+                onClick={() => speakZh(`${activeChar.char}，${activeChar.words[0]}的${activeChar.char}`)}
+                className="btn-tactile mt-5 inline-flex items-center gap-2.5 px-7 py-3.5 rounded-full bg-[#FFF4E4] text-[#B85408] font-extrabold text-[17px] border border-[#F5D3A0] cursor-pointer"
+              >
+                <Volume2 className="w-5 h-5" />
+                <span>再听一次读音</span>
+              </button>
+
+              <div className="mt-7 grid grid-cols-2 gap-4 max-w-md mx-auto">
+                {listenOptions.map((opt) => {
+                  const isCorrectSolved = listenSolved && opt.char === activeChar.char;
+                  const isWrong = wrongChoice === opt.char;
+                  return (
+                    <button
+                      key={opt.char}
+                      type="button"
+                      onClick={() => handleListenPick(opt)}
+                      className={`btn-tactile py-7 rounded-3xl border-2 font-hanzi text-6xl font-bold cursor-pointer ${
+                        isCorrectSolved
+                          ? 'bg-[#ECF9F2] border-[#248F5F] text-[#1C754D]'
+                          : isWrong
+                            ? 'bg-[#FFF0F0] border-[#E5989B] text-[#9E3535] animate-gentle-shake'
+                            : 'bg-[#FFFDF7] border-[#E6DFD1] text-[#1F2D3A] hover:border-[#E06D14]'
+                      }`}
+                    >
+                      {opt.char}
+                    </button>
+                  );
+                })}
+              </div>
+
+              <div className="mt-7 min-h-[56px] flex items-center justify-center">
+                {listenSolved ? (
+                  <button
+                    type="button"
+                    onClick={() => goToStep('match')}
+                    className="btn-tactile inline-flex items-center gap-2 px-8 py-3.5 rounded-full bg-[#248F5F] text-white font-extrabold text-[17px] cursor-pointer animate-pop-in"
+                  >
+                    <span>太棒了！下一关配对</span>
+                    <ArrowRight className="w-5 h-5" />
+                  </button>
+                ) : (
+                  <p className="text-[17px] text-[#526475]">
+                    {wrongChoice ? '没关系，再仔细听一听，一定能找到！' : '点一点你听到的汉字吧'}
+                  </p>
+                )}
+              </div>
+            </div>
+          )}
+
+          {/* STEP 3: Meaning Match */}
+          {step === 'match' && (
+            <div className="text-center animate-pop-in">
+              <h2 className="text-2xl font-extrabold text-[#1F2D3A]">
+                「<span className="font-hanzi text-3xl text-[#E06D14]">{activeChar.char}</span>」代表哪张卡片？
+              </h2>
+              <p className="mt-1.5 text-[17px] text-[#526475]">根据字形和意思，帮汉字找到好朋友</p>
+
+              <div className="mt-7 grid grid-cols-1 sm:grid-cols-3 gap-4">
+                {matchOptions.map((opt) => {
+                  const isCorrectSolved = matchSolved && opt.char === activeChar.char;
+                  const isWrong = wrongMatch === opt.char;
+                  return (
+                    <button
+                      key={opt.char}
+                      type="button"
+                      onClick={() => handleMatchPick(opt)}
+                      className={`btn-tactile p-6 rounded-3xl border-2 flex flex-col items-center gap-3 cursor-pointer ${
+                        isCorrectSolved
+                          ? 'bg-[#ECF9F2] border-[#248F5F]'
+                          : isWrong
+                            ? 'bg-[#FFF0F0] border-[#E5989B] animate-gentle-shake'
+                            : 'bg-[#FFFDF7] border-[#E6DFD1] hover:border-[#248F5F]'
+                      }`}
+                    >
+                      <span className="text-6xl">{opt.visualEmoji}</span>
+                      <span className="text-[17px] font-extrabold text-[#1F2D3A]">{opt.meaning}</span>
+                      <span className="text-sm font-semibold text-[#526475]">{opt.words[0]}</span>
+                    </button>
+                  );
+                })}
+              </div>
+
+              <div className="mt-7 min-h-[56px] flex items-center justify-center">
+                {matchSolved ? (
+                  <button
+                    type="button"
+                    onClick={() => goToStep('write')}
+                    className="btn-tactile inline-flex items-center gap-2 px-8 py-3.5 rounded-full bg-[#248F5F] text-white font-extrabold text-[17px] cursor-pointer animate-pop-in"
+                  >
+                    <span>真厉害！去米字格描红</span>
+                    <ArrowRight className="w-5 h-5" />
+                  </button>
+                ) : (
+                  <p className="text-[17px] text-[#526475]">
+                    {wrongMatch ? `小提示：${activeChar.rhyme}` : '选出对应的图案卡片吧'}
+                  </p>
+                )}
+              </div>
+            </div>
+          )}
+
+          {/* STEP 4: Stroke Order Tracing */}
+          {step === 'write' && (
+            <div className="text-center animate-pop-in">
+              <h2 className="text-2xl font-extrabold text-[#1F2D3A] mb-1">
+                跟着笔顺描一描「<span className="font-hanzi text-[#E06D14]">{activeChar.char}</span>」
+              </h2>
+              <p className="text-[17px] text-[#526475] mb-6">
+                拼音 {activeChar.pinyin} · 共 {activeChar.strokeCount} 画
+              </p>
+
+              <HanziStrokeCanvas char={activeChar.char} onComplete={() => setWriteDone(true)} />
+
+              <div className="mt-7 flex justify-center">
+                <button
+                  type="button"
+                  onClick={finishLesson}
+                  className={`btn-tactile inline-flex items-center gap-2 px-8 py-3.5 rounded-full font-extrabold text-[17px] cursor-pointer ${
+                    writeDone
+                      ? 'bg-[#248F5F] text-white shadow-lg shadow-[#248F5F]/20'
+                      : 'bg-[#FFF4E4] text-[#B85408] border border-[#F5D3A0]'
+                  }`}
+                >
+                  <Star className="w-5 h-5 fill-current" />
+                  <span>{writeDone ? '领取 3 颗小星星！' : '我已经练好啦，领取星星'}</span>
+                </button>
+              </div>
+            </div>
+          )}
+
+          {/* DONE */}
+          {step === 'done' && (
+            <div className="text-center py-6 animate-pop-in">
+              <div className="w-24 h-24 mx-auto rounded-full overflow-hidden border-4 border-[#F5D3A0] bg-[#FFF4E4] mb-4">
+                <img src="/images/mascot-bunny.jpg" alt="绒绒为你鼓掌" className="w-full h-full object-cover" />
+              </div>
+              <h2 className="text-3xl font-extrabold text-[#1F2D3A]">
+                太厉害啦！学会了「<span className="font-hanzi text-[#E06D14]">{activeChar.char}</span>」
+              </h2>
+              <p className="mt-2 text-[17px] text-[#526475]">
+                绒绒送你 3 颗闪亮小星星，快去看看下一个汉字或者去故事屋找找它吧！
+              </p>
+
+              <div className="mt-7 flex flex-wrap items-center justify-center gap-3">
+                {nextCharInIsland && (
+                  <button
+                    type="button"
+                    onClick={() => openLesson(nextCharInIsland)}
+                    className="btn-tactile inline-flex items-center gap-2 px-7 py-3.5 rounded-full bg-[#248F5F] text-white font-extrabold text-[17px] cursor-pointer"
+                  >
+                    <span>学下一个字「{nextCharInIsland.char}」</span>
+                    <ArrowRight className="w-5 h-5" />
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => setActiveChar(null)}
+                  className="btn-tactile px-6 py-3.5 rounded-full bg-[#F3EFE6] text-[#334656] font-bold text-[17px] cursor-pointer"
+                >
+                  回到汉字地图
+                </button>
+              </div>
+            </div>
+          )}
+        </div>
+      </div>
+    );
+  }
+
+  // Island Map Overview
+  const masteredCount = Object.values(state.hanziProgress).filter((h) => h.mastered).length;
+
+  return (
+    <div className="max-w-6xl mx-auto px-4 sm:px-6 pt-6 pb-28">
+      <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 mb-6">
+        <div>
+          <h1 className="text-3xl font-extrabold text-[#1F2D3A]">趣味汉字岛</h1>
+          <p className="mt-1 text-[17px] text-[#526475]">
+            精选 48 个幼小衔接高频启蒙字，每字 4 步微游戏（已掌握 {masteredCount} / {HANZI_LIST.length} 字）。
+          </p>
+        </div>
+
+        {reviewQueue.length > 0 && (
+          <button
+            type="button"
+            onClick={startReviewGame}
+            className="btn-tactile inline-flex items-center gap-2 px-5 py-3 rounded-full bg-[#FFF4E4] hover:bg-[#FDE8C8] text-[#B85408] font-extrabold text-sm border border-[#F5D3A0] cursor-pointer shrink-0"
+          >
+            <RefreshCw className="w-4 h-4" />
+            <span>今日复习泡泡（{reviewQueue.length} 字）</span>
+          </button>
+        )}
+      </div>
+
+      {/* Island Theme Selector (Segmented Tabs) */}
+      <div className="flex gap-2.5 overflow-x-auto pb-2 mb-6 -mx-4 px-4 sm:mx-0 sm:px-0">
+        {HANZI_ISLANDS.map((island) => {
+          const isSelected = island.id === selectedIslandId;
+          const charsInThis = HANZI_LIST.filter((c) => c.islandId === island.id);
+          const doneCount = charsInThis.filter((c) => state.hanziProgress[c.char]?.mastered).length;
+          return (
+            <button
+              key={island.id}
+              type="button"
+              onClick={() => {
+                playTap();
+                setSelectedIslandId(island.id);
+              }}
+              className={`btn-tactile shrink-0 flex items-center gap-2.5 px-4 py-3 rounded-2xl border text-left cursor-pointer ${
+                isSelected
+                  ? 'bg-[#1F2D3A] text-white border-[#1F2D3A] shadow-sm'
+                  : 'bg-white text-[#1F2D3A] border-[#E6DFD1] hover:border-[#248F5F]'
+              }`}
+            >
+              <span className="text-2xl">{island.emoji}</span>
+              <div>
+                <div className="font-extrabold text-sm leading-tight">{island.name}</div>
+                <div
+                  className={`text-sm tabular-nums ${
+                    isSelected ? 'text-[#CBD5E1]' : 'text-[#526475]'
+                  }`}
+                >
+                  {doneCount}/{charsInThis.length}
+                </div>
+              </div>
+            </button>
+          );
+        })}
+      </div>
+
+      {/* Active Island Character Stepping Stones */}
+      <div
+        className="rounded-[2rem] p-5 sm:p-8 border border-[#E6DFD1]"
+        style={{ backgroundColor: activeIsland.softBg }}
+      >
+        <div className="flex items-center justify-between gap-4 mb-6">
+          <div>
+            <h2 className="text-2xl font-extrabold text-[#1F2D3A]">
+              {activeIsland.emoji} {activeIsland.name}
+            </h2>
+            <p className="text-[17px] text-[#526475] mt-0.5">{activeIsland.subtitle}</p>
+          </div>
+        </div>
+
+        <div className="grid grid-cols-2 sm:grid-cols-4 gap-4">
+          {islandChars.map((item) => {
+            const prog = state.hanziProgress[item.char];
+            const isMastered = Boolean(prog?.mastered);
+            return (
+              <button
+                key={item.char}
+                type="button"
+                onClick={() => openLesson(item)}
+                className={`btn-tactile relative rounded-3xl p-5 bg-white border-2 text-center cursor-pointer flex flex-col items-center ${
+                  isMastered ? 'border-[#248F5F]' : 'border-white hover:border-[#E06D14]'
+                } shadow-xs`}
+              >
+                {isMastered && (
+                  <CheckCircle2 className="w-6 h-6 text-[#248F5F] absolute top-3.5 right-3.5" />
+                )}
+                <span className="text-sm font-bold text-[#526475]">{item.pinyin}</span>
+                <span className="font-hanzi text-6xl my-2 text-[#1F2D3A] leading-none">
+                  {item.char}
+                </span>
+                <div className="mt-2 flex items-center gap-1.5 text-sm font-bold text-[#334656]">
+                  <span>{item.visualEmoji}</span>
+                  <span>{item.words[0]}</span>
+                </div>
+              </button>
+            );
+          })}
+        </div>
+      </div>
+    </div>
+  );
+};

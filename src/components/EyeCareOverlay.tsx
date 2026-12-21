@@ -1,0 +1,92 @@
+import React, { useMemo, useState } from 'react';
+import { MoonStar, Unlock } from 'lucide-react';
+import { useApp } from '../store/AppContext';
+import { playSuccess, playTryAgain } from '../utils/sound';
+
+export const EyeCareOverlay: React.FC = () => {
+  const { eyeCareLocked, unlockEyeCare, state } = useApp();
+  const [showUnlock, setShowUnlock] = useState(false);
+  const [answer, setAnswer] = useState('');
+  const [error, setError] = useState(false);
+
+  const mathQuiz = useMemo(() => {
+    const a = Math.floor(Math.random() * 6) + 4; // 4..9
+    const b = Math.floor(Math.random() * 5) + 3; // 3..7
+    return { a, b, result: a * b };
+  }, [eyeCareLocked]);
+
+  if (!eyeCareLocked) return null;
+
+  const handleSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (Number(answer.trim()) === mathQuiz.result) {
+      playSuccess();
+      setAnswer('');
+      setShowUnlock(false);
+      setError(false);
+      unlockEyeCare(state.settings.eyeCareMinutes || 15);
+    } else {
+      playTryAgain();
+      setError(true);
+    }
+  };
+
+  return (
+    <div className="fixed inset-0 z-50 bg-[#1B2B3A]/95 backdrop-blur-md flex items-center justify-center p-6">
+      <div className="max-w-md w-full bg-[#FFFDF7] rounded-3xl p-8 text-center shadow-2xl animate-pop-in">
+        <div className="w-28 h-28 mx-auto mb-5 rounded-full overflow-hidden border-4 border-[#F5D3A0] bg-[#FFF4E4]">
+          <img src="/images/mascot-bunny.jpg" alt="小兔子绒绒" className="w-full h-full object-cover" />
+        </div>
+
+        <div className="flex items-center justify-center gap-2 text-[#2B72B8] font-bold mb-2">
+          <MoonStar className="w-5 h-5" />
+          <span>护眼休息时间到啦</span>
+        </div>
+
+        <h2 className="text-2xl font-extrabold text-[#1F2D3A] mb-3">
+          绒绒打哈欠啦，一起休息眼睛吧
+        </h2>
+        <p className="text-[17px] text-[#526475] mb-6">
+          已经专注探索了 {state.settings.eyeCareMinutes} 分钟！去看看远处的绿色大树、喝口温水，保护亮晶晶的小眼睛。
+        </p>
+
+        {!showUnlock ? (
+          <button
+            type="button"
+            onClick={() => setShowUnlock(true)}
+            className="btn-tactile inline-flex items-center gap-2 px-6 py-3 rounded-full bg-[#ECF9F2] text-[#1C754D] font-bold text-sm cursor-pointer border border-[#B9E6D0]"
+          >
+            <Unlock className="w-4 h-4" />
+            <span>家长解锁继续使用</span>
+          </button>
+        ) : (
+          <form onSubmit={handleSubmit} className="space-y-4 text-left bg-[#F7F4EC] p-5 rounded-2xl">
+            <label className="block text-sm font-bold text-[#1F2D3A]">
+              家长验证：请问 {mathQuiz.a} × {mathQuiz.b} = ？
+            </label>
+            <div className="flex gap-2">
+              <input
+                type="number"
+                inputMode="numeric"
+                value={answer}
+                onChange={(e) => {
+                  setAnswer(e.target.value);
+                  setError(false);
+                }}
+                placeholder="输入答案"
+                className="flex-1 px-4 py-2.5 rounded-xl bg-white border border-[#D8CFC0] text-[#1F2D3A] font-bold focus:outline-none focus:border-[#248F5F]"
+              />
+              <button
+                type="submit"
+                className="btn-tactile px-5 py-2.5 rounded-xl bg-[#248F5F] text-white font-bold cursor-pointer"
+              >
+                解锁
+              </button>
+            </div>
+            {error && <p className="text-sm text-[#C94440] font-medium">答案不对哦，请再算一次。</p>}
+          </form>
+        )}
+      </div>
+    </div>
+  );
+};

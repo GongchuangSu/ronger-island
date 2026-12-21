@@ -1,0 +1,409 @@
+import React, { createContext, useContext, useEffect, useMemo, useState, useCallback } from 'react';
+import type { AppSettings, PersistedState, StoryBook, TabId } from '../types';
+import { setSoundEnabled, playStarCollect } from '../utils/sound';
+import { setGlobalSpeechRate } from '../utils/speech';
+
+const STORAGE_KEY = 'ronger_island_state_v1';
+
+const DEFAULT_STATE: PersistedState = {
+  stars: 12,
+  hanziProgress: {},
+  completedStories: [],
+  aiStories: [],
+  learnedPhonics: [],
+  learnedEnglishWords: [],
+  unlockedStickers: [],
+  pet: {
+    xp: 10,
+    level: 1,
+    equippedHat: null,
+    equippedGlasses: null,
+    ownedAccessories: [],
+    fedCount: 0,
+  },
+  settings: {
+    speechRate: 0.9,
+    soundEnabled: true,
+    eyeCareMinutes: 20,
+    childName: '小探险家',
+    ai: {
+      provider: 'openai',
+      baseUrl: 'https://api.openai.com/v1',
+      apiKey: '',
+      model: 'gpt-4o-mini',
+    },
+  },
+  dailyMinutes: {},
+};
+
+function todayKey(): string {
+  const d = new Date();
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+}
+
+function loadInitialState(): PersistedState {
+  try {
+    const raw = localStorage.getItem(STORAGE_KEY);
+    if (!raw) return DEFAULT_STATE;
+    const parsed = JSON.parse(raw) as Partial<PersistedState>;
+    return {
+      ...DEFAULT_STATE,
+      ...parsed,
+      pet: { ...DEFAULT_STATE.pet, ...(parsed.pet || {}) },
+      settings: {
+        ...DEFAULT_STATE.settings,
+        ...(parsed.settings || {}),
+        ai: {
+          ...DEFAULT_STATE.settings.ai,
+          ...(parsed.settings?.ai || {}),
+        },
+      },
+    };
+  } catch {
+    return DEFAULT_STATE;
+  }
+}
+
+function computeUnlockedStickers(state: PersistedState): string[] {
+  const set = new Set(state.unlockedStickers);
+  const masteredHanziCount = Object.values(state.hanziProgress).filter((h) => h.mastered).length;
+  if (masteredHanziCount >= 1) set.add('first-hanzi');
+  if (masteredHanziCount >= 5) set.add('hanzi-5');
+  if (masteredHanziCount >= 15) set.add('hanzi-15');
+  if (state.completedStories.length >= 1) set.add('first-story');
+  if (state.completedStories.length >= 4) set.add('all-stories');
+  if (state.learnedPhonics.length >= 5) set.add('phonics-5');
+  if (state.learnedEnglishWords.length >= 10) set.add('english-10');
+  if (state.pet.fedCount >= 3) set.add('pet-friend');
+  return Array.from(set);
+}
+
+interface AppContextValue {
+  state: PersistedState;
+  activeTab: TabId;
+  setActiveTab: (tab: TabId) => void;
+  sessionSeconds: number;
+  eyeCareLocked: boolean;
+  unlockEyeCare: (extraMinutes?: number) => void;
+  awardStars: (amount: number, reason?: string) => void;
+  celebrationToast: { message: string; stars: number } | null;
+  recordHanziMastery: (char: string, earnedStars?: number) => void;
+  recordStoryComplete: (storyId: string) => void;
+  addAiStory: (story: StoryBook) => void;
+  recordPhonicsLearned: (letter: string) => void;
+  recordEnglishWordLearned: (wordId: string) => void;
+  feedPet: (cost: number, xpGain: number) => boolean;
+  buyOrToggleAccessory: (id: string, slot: 'hat' | 'glasses', cost: number) => 'equipped' | 'unequipped' | 'insufficient';
+  updateSettings: (partial: Partial<AppSettings>) => void;
+  importStateJson: (jsonStr: string) => boolean;
+  resetAllProgress: () => void;
+}
+
+const AppContext = createContext<AppContextValue | null>(null);
+
+export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
+  const [state, setState] = useState<PersistedState>(loadInitialState);
+  const [activeTab, setActiveTab] = useState<TabId>('home');
+  const [sessionSeconds, setSessionSeconds] = useState(0);
+  const [eyeCareLimitSec, setEyeCareLimitSec] = useState<number>(() => state.settings.eyeCareMinutes * 60);
+  const [eyeCareLocked, setEyeCareLocked] = useState(false);
+  const [celebrationToast, setCelebrationToast] = useState<{ message: string; stars: number } | null>(null);
+
+  // Persist to localStorage
+  useEffect(() => {
+    try {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+    } catch {
+      // Ignore quota errors
+    }
+  }, [state]);
+
+  // Sync audio & speech settings
+  useEffect(() => {
+    setSoundEnabled(state.settings.soundEnabled);
+    setGlobalSpeechRate(state.settings.speechRate);
+  }, [state.settings.soundEnabled, state.settings.speechRate]);
+
+  // Sync eyeCareMinutes setting changes
+  useEffect(() => {
+    setEyeCareLimitSec(state.settings.eyeCareMinutes * 60);
+    if (state.settings.eyeCareMinutes === 0) {
+      setEyeCareLocked(false);
+    }
+  }, [state.settings.eyeCareMinutes]);
+
+  // Active usage & eye-care timer (ticks every second when visible)
+  useEffect(() => {
+    const timer = window.setInterval(() => {
+      if (document.visibilityState !== 'visible' || eyeCareLocked) return;
+      setSessionSeconds((prev) => {
+        const next = prev + 1;
+        if (next % 60 === 0) {
+          const key = todayKey();
+          setState((s) => ({
+            ...s,
+            dailyMinutes: {
+              ...s.dailyMinutes,
+              [key]: (s.dailyMinutes[key] || 0) + 1,
+            },
+          }));
+        }
+        if (eyeCareLimitSec > 0 && next >= eyeCareLimitSec) {
+          setEyeCareLocked(true);
+        }
+        return next;
+      });
+    }, 1000);
+    return () => window.clearInterval(timer);
+  }, [eyeCareLimitSec, eyeCareLocked]);
+
+  const showToast = useCallback((message: string, stars: number) => {
+    setCelebrationToast({ message, stars });
+    window.setTimeout(() => {
+      setCelebrationToast((curr) => (curr?.message === message ? null : curr));
+    }, 2600);
+  }, []);
+
+  const awardStars = useCallback(
+    (amount: number, reason?: string) => {
+      playStarCollect();
+      setState((prev) => ({
+        ...prev,
+        stars: prev.stars + amount,
+      }));
+      if (reason) {
+        showToast(reason, amount);
+      }
+    },
+    [showToast]
+  );
+
+  const recordHanziMastery = useCallback(
+    (char: string, earnedStars = 3) => {
+      playStarCollect();
+      const now = Date.now();
+      setState((prev) => {
+        const existing = prev.hanziProgress[char];
+        const practiceCount = (existing?.practiceCount || 0) + 1;
+        // Spaced repetition intervals: 1 day, 3 days, 7 days, 14 days
+        const days = practiceCount === 1 ? 1 : practiceCount === 2 ? 3 : practiceCount === 3 ? 7 : 14;
+        const nextState: PersistedState = {
+          ...prev,
+          stars: prev.stars + earnedStars,
+          hanziProgress: {
+            ...prev.hanziProgress,
+            [char]: {
+              char,
+              mastered: true,
+              stars: Math.max(existing?.stars || 0, 3),
+              practiceCount,
+              lastPracticedAt: now,
+              nextReviewAt: now + days * 24 * 60 * 60 * 1000,
+            },
+          },
+        };
+        nextState.unlockedStickers = computeUnlockedStickers(nextState);
+        return nextState;
+      });
+      showToast(`太棒了！学会了「${char}」`, earnedStars);
+    },
+    [showToast]
+  );
+
+  const recordStoryComplete = useCallback(
+    (storyId: string) => {
+      playStarCollect();
+      setState((prev) => {
+        const completed = prev.completedStories.includes(storyId)
+          ? prev.completedStories
+          : [...prev.completedStories, storyId];
+        const nextState: PersistedState = {
+          ...prev,
+          stars: prev.stars + 5,
+          completedStories: completed,
+        };
+        nextState.unlockedStickers = computeUnlockedStickers(nextState);
+        return nextState;
+      });
+      showToast('读完一本好听的故事！', 5);
+    },
+    [showToast]
+  );
+
+  const addAiStory = useCallback((story: StoryBook) => {
+    setState((prev) => ({
+      ...prev,
+      aiStories: [story, ...prev.aiStories].slice(0, 12),
+    }));
+  }, []);
+
+  const recordPhonicsLearned = useCallback((letter: string) => {
+    setState((prev) => {
+      if (prev.learnedPhonics.includes(letter)) return prev;
+      const nextState: PersistedState = {
+        ...prev,
+        stars: prev.stars + 1,
+        learnedPhonics: [...prev.learnedPhonics, letter],
+      };
+      nextState.unlockedStickers = computeUnlockedStickers(nextState);
+      return nextState;
+    });
+  }, []);
+
+  const recordEnglishWordLearned = useCallback((wordId: string) => {
+    setState((prev) => {
+      if (prev.learnedEnglishWords.includes(wordId)) return prev;
+      const nextState: PersistedState = {
+        ...prev,
+        stars: prev.stars + 1,
+        learnedEnglishWords: [...prev.learnedEnglishWords, wordId],
+      };
+      nextState.unlockedStickers = computeUnlockedStickers(nextState);
+      return nextState;
+    });
+  }, []);
+
+  const feedPet = useCallback((cost: number, xpGain: number): boolean => {
+    let success = false;
+    setState((prev) => {
+      if (prev.stars < cost) return prev;
+      success = true;
+      const newXp = prev.pet.xp + xpGain;
+      const newLevel = Math.floor(newXp / 50) + 1;
+      const nextState: PersistedState = {
+        ...prev,
+        stars: prev.stars - cost,
+        pet: {
+          ...prev.pet,
+          xp: newXp,
+          level: newLevel,
+          fedCount: prev.pet.fedCount + 1,
+        },
+      };
+      nextState.unlockedStickers = computeUnlockedStickers(nextState);
+      return nextState;
+    });
+    return success;
+  }, []);
+
+  const buyOrToggleAccessory = useCallback(
+    (id: string, slot: 'hat' | 'glasses', cost: number): 'equipped' | 'unequipped' | 'insufficient' => {
+      let result: 'equipped' | 'unequipped' | 'insufficient' = 'equipped';
+      setState((prev) => {
+        const owned = prev.pet.ownedAccessories.includes(id);
+        if (!owned && prev.stars < cost) {
+          result = 'insufficient';
+          return prev;
+        }
+        const currentEquipped = slot === 'hat' ? prev.pet.equippedHat : prev.pet.equippedGlasses;
+        const willEquip = currentEquipped !== id;
+        result = willEquip ? 'equipped' : 'unequipped';
+
+        return {
+          ...prev,
+          stars: owned ? prev.stars : prev.stars - cost,
+          pet: {
+            ...prev.pet,
+            ownedAccessories: owned ? prev.pet.ownedAccessories : [...prev.pet.ownedAccessories, id],
+            equippedHat: slot === 'hat' ? (willEquip ? id : null) : prev.pet.equippedHat,
+            equippedGlasses: slot === 'glasses' ? (willEquip ? id : null) : prev.pet.equippedGlasses,
+          },
+        };
+      });
+      return result;
+    },
+    []
+  );
+
+  const updateSettings = useCallback((partial: Partial<AppSettings>) => {
+    setState((prev) => ({
+      ...prev,
+      settings: {
+        ...prev.settings,
+        ...partial,
+        ai: partial.ai ? { ...prev.settings.ai, ...partial.ai } : prev.settings.ai,
+      },
+    }));
+  }, []);
+
+  const unlockEyeCare = useCallback((extraMinutes = 15) => {
+    setEyeCareLocked(false);
+    setSessionSeconds(0);
+    setEyeCareLimitSec(extraMinutes * 60);
+  }, []);
+
+  const importStateJson = useCallback((jsonStr: string): boolean => {
+    try {
+      const parsed = JSON.parse(jsonStr) as Partial<PersistedState>;
+      if (typeof parsed.stars !== 'number') return false;
+      setState({
+        ...DEFAULT_STATE,
+        ...parsed,
+        pet: { ...DEFAULT_STATE.pet, ...(parsed.pet || {}) },
+        settings: {
+          ...DEFAULT_STATE.settings,
+          ...(parsed.settings || {}),
+          ai: { ...DEFAULT_STATE.settings.ai, ...(parsed.settings?.ai || {}) },
+        },
+      });
+      return true;
+    } catch {
+      return false;
+    }
+  }, []);
+
+  const resetAllProgress = useCallback(() => {
+    setState(DEFAULT_STATE);
+    localStorage.removeItem(STORAGE_KEY);
+  }, []);
+
+  const value = useMemo<AppContextValue>(
+    () => ({
+      state,
+      activeTab,
+      setActiveTab,
+      sessionSeconds,
+      eyeCareLocked,
+      unlockEyeCare,
+      awardStars,
+      celebrationToast,
+      recordHanziMastery,
+      recordStoryComplete,
+      addAiStory,
+      recordPhonicsLearned,
+      recordEnglishWordLearned,
+      feedPet,
+      buyOrToggleAccessory,
+      updateSettings,
+      importStateJson,
+      resetAllProgress,
+    }),
+    [
+      state,
+      activeTab,
+      sessionSeconds,
+      eyeCareLocked,
+      unlockEyeCare,
+      awardStars,
+      celebrationToast,
+      recordHanziMastery,
+      recordStoryComplete,
+      addAiStory,
+      recordPhonicsLearned,
+      recordEnglishWordLearned,
+      feedPet,
+      buyOrToggleAccessory,
+      updateSettings,
+      importStateJson,
+      resetAllProgress,
+    ]
+  );
+
+  return <AppContext.Provider value={value}>{children}</AppContext.Provider>;
+};
+
+export function useApp() {
+  const ctx = useContext(AppContext);
+  if (!ctx) throw new Error('useApp must be used within AppProvider');
+  return ctx;
+}
