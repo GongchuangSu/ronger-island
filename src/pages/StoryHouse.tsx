@@ -20,7 +20,7 @@ import { getPinyinTokens, PinyinText } from '../components/PinyinText';
 import { generateAiStory } from '../utils/aiStory';
 import { assetUrl } from '../utils/asset';
 import { playCelebration, playPageFlip, playSuccess, playTap, playTryAgain } from '../utils/sound';
-import { speakZh, stopSpeaking } from '../utils/speech';
+import { isWeChatBrowser, speakZh, stopSpeaking } from '../utils/speech';
 
 export const StoryHouse: React.FC = () => {
   const { state, recordStoryComplete, addAiStory, setActiveTab, setImmersiveMode } = useApp();
@@ -75,7 +75,6 @@ export const StoryHouse: React.FC = () => {
 
   const openStory = (story: StoryBook) => {
     playPageFlip();
-    stopSpeaking();
     if (autoTimerRef.current) window.clearTimeout(autoTimerRef.current);
     setActiveStory(story);
     const firstPage = story.pages[0];
@@ -103,6 +102,11 @@ export const StoryHouse: React.FC = () => {
   const readCurrentPage = () => {
     if (!currentPage) return;
     playTap();
+    if (isReading) {
+      stopSpeaking();
+      setIsReading(false);
+      return;
+    }
     setIsReading(true);
     speakZh(currentPage.text, {
       onEnd: () => {
@@ -118,7 +122,13 @@ export const StoryHouse: React.FC = () => {
     setAutoPlay(next);
     autoPlayRef.current = next;
     if (next && currentPage && !isReading) {
-      readCurrentPage();
+      setIsReading(true);
+      speakZh(currentPage.text, {
+        onEnd: () => {
+          setIsReading(false);
+          scheduleAutoFlip(currentPage);
+        },
+      });
     } else if (!next && autoTimerRef.current) {
       window.clearTimeout(autoTimerRef.current);
     }
@@ -127,7 +137,6 @@ export const StoryHouse: React.FC = () => {
   const goNextPage = (nextId?: string) => {
     if (!activeStory) return;
     playPageFlip();
-    stopSpeaking();
     if (autoTimerRef.current) window.clearTimeout(autoTimerRef.current);
     setChoiceFeedback(null);
     setInspectedChar(null);
@@ -149,6 +158,8 @@ export const StoryHouse: React.FC = () => {
 
     // Reached end of story -> go to quiz or finish
     setAutoPlay(false);
+    stopSpeaking();
+    setIsReading(false);
     if (activeStory.quiz && activeStory.quiz.length > 0) {
       setInQuiz(true);
       setQuizIdx(0);
@@ -164,9 +175,17 @@ export const StoryHouse: React.FC = () => {
   const handleChoice = (choice: StoryChoice) => {
     playSuccess();
     setChoiceFeedback(choice.feedback);
+    let moved = false;
+    const advance = () => {
+      if (moved) return;
+      moved = true;
+      goNextPage(choice.nextPageId);
+    };
+    const fallback = window.setTimeout(advance, 4200);
     speakZh(choice.feedback, {
       onEnd: () => {
-        window.setTimeout(() => goNextPage(choice.nextPageId), 350);
+        window.clearTimeout(fallback);
+        window.setTimeout(advance, 350);
       },
     });
   };
@@ -360,9 +379,15 @@ export const StoryHouse: React.FC = () => {
                 className="btn-tactile absolute bottom-4 right-4 inline-flex items-center gap-2 px-5 py-3 rounded-full bg-[#FFFDF7]/95 text-[#1F2D3A] font-extrabold text-sm shadow-md border border-[#E6DFD1] cursor-pointer"
               >
                 <Volume2 className={`w-5 h-5 ${isReading ? 'text-[#248F5F]' : 'text-[#E06D14]'}`} />
-                <span>{isReading ? '正在朗读...' : '朗读这一页'}</span>
+                <span>{isReading ? '停止朗读' : '朗读这一页'}</span>
               </button>
             </div>
+
+            {isWeChatBrowser() && (
+              <div className="px-6 pt-3 text-xs font-bold text-[#B85408] bg-[#FFF4E4] py-2 border-b border-[#F5D3A0]">
+                提示：微信内置浏览器可能限制语音朗读，点右上角「在默认浏览器打开」声音最清晰哦！
+              </div>
+            )}
 
             <div className="p-6 sm:p-8">
               {/* Clickable Story Text with Highlighted Vocabulary Characters & Toggleable Ruby Pinyin */}
