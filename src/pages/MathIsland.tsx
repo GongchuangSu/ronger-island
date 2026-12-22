@@ -495,55 +495,61 @@ export const MathIsland: React.FC = () => {
               </div>
             </div>
 
-            {/* Grid Container */}
+            {/* Uniform Nested-Box Sudoku Grid (exact 3px box borders & 1px inner lines, identical cell sizes) */}
             <div
-              className="grid bg-[#23303D] p-1 rounded-2xl shadow-inner select-none"
+              className="grid bg-[#23303D] p-[3px] gap-[3px] rounded-2xl shadow-inner select-none overflow-hidden"
               style={{
-                gridTemplateColumns: `repeat(${puzzle.size}, minmax(0, 1fr))`,
-                gap: '2px',
+                gridTemplateColumns: `repeat(${puzzle.size / puzzle.boxCols}, minmax(0, 1fr))`,
                 width: '100%',
-                maxWidth: puzzle.size === 4 ? '360px' : '440px',
+                maxWidth: puzzle.size === 4 ? '352px' : '420px',
               }}
             >
-              {board.map((row, r) =>
-                row.map((val, c) => {
-                  const isGiven = puzzle.initial[r][c] !== 0;
-                  const isSelected = selectedCell?.[0] === r && selectedCell?.[1] === c;
-                  const isConflict = conflicts.has(`${r}-${c}`);
-                  const thickBottom =
-                    (r + 1) % puzzle.boxRows === 0 && r !== puzzle.size - 1;
-                  const thickRight =
-                    (c + 1) % puzzle.boxCols === 0 && c !== puzzle.size - 1;
+              {Array.from({ length: puzzle.size / puzzle.boxRows }, (_, boxR) =>
+                Array.from({ length: puzzle.size / puzzle.boxCols }, (_, boxC) => (
+                  <div
+                    key={`box-${boxR}-${boxC}`}
+                    className="grid bg-[#CBD5E1] gap-[1px]"
+                    style={{
+                      gridTemplateColumns: `repeat(${puzzle.boxCols}, minmax(0, 1fr))`,
+                    }}
+                  >
+                    {Array.from({ length: puzzle.boxRows }, (_, innerR) =>
+                      Array.from({ length: puzzle.boxCols }, (_, innerC) => {
+                        const r = boxR * puzzle.boxRows + innerR;
+                        const c = boxC * puzzle.boxCols + innerC;
+                        const val = board[r][c];
+                        const isGiven = puzzle.initial[r][c] !== 0;
+                        const isSelected = selectedCell?.[0] === r && selectedCell?.[1] === c;
+                        const isConflict = conflicts.has(`${r}-${c}`);
 
-                  return (
-                    <button
-                      key={`${r}-${c}`}
-                      type="button"
-                      onClick={() => handleCellClick(r, c)}
-                      className={`aspect-square flex items-center justify-center font-extrabold cursor-pointer transition-colors duration-150 ${
-                        puzzle.size === 4 ? 'text-4xl sm:text-5xl' : 'text-2xl sm:text-3xl'
-                      } ${
-                        isConflict
-                          ? 'bg-[#FFE5E5] text-[#C94440] animate-gentle-shake'
-                          : isSelected
-                            ? 'bg-[#DDF3E8] text-[#1C754D] ring-3 ring-inset ring-[#248F5F]'
-                            : isGiven
-                              ? 'bg-[#F6F1E7] text-[#1F2D3A]'
-                              : 'bg-white text-[#D95D39] hover:bg-[#FFF8F2]'
-                      }`}
-                      style={{
-                        marginBottom: thickBottom ? '3px' : undefined,
-                        marginRight: thickRight ? '3px' : undefined,
-                      }}
-                    >
-                      {val === 0
-                        ? ''
-                        : sudokuSkin === 'emoji'
-                          ? SUDOKU_ICONS[val].emoji
-                          : val}
-                    </button>
-                  );
-                })
+                        return (
+                          <button
+                            key={`${r}-${c}`}
+                            type="button"
+                            onClick={() => handleCellClick(r, c)}
+                            className={`aspect-square w-full flex items-center justify-center font-extrabold cursor-pointer transition-colors duration-150 ${
+                              puzzle.size === 4 ? 'text-4xl sm:text-5xl' : 'text-2xl sm:text-3xl'
+                            } ${
+                              isConflict
+                                ? 'bg-[#FFE5E5] text-[#C94440] animate-gentle-shake'
+                                : isSelected
+                                  ? 'bg-[#DDF3E8] text-[#1C754D] ring-3 ring-inset ring-[#248F5F]'
+                                  : isGiven
+                                    ? 'bg-[#F6F1E7] text-[#1F2D3A]'
+                                    : 'bg-white text-[#D95D39] hover:bg-[#FFF8F2]'
+                            }`}
+                          >
+                            {val === 0
+                              ? ''
+                              : sudokuSkin === 'emoji'
+                                ? SUDOKU_ICONS[val].emoji
+                                : val}
+                          </button>
+                        );
+                      })
+                    )}
+                  </div>
+                ))
               )}
             </div>
 
