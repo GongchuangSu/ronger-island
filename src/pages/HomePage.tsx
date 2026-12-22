@@ -110,22 +110,25 @@ export const HomePage: React.FC = () => {
               alt="绒耳奇幻岛全景地图"
               className="w-full aspect-[16/9] max-h-[460px] object-cover block"
             />
-            {/* Interactive Mascot Greeting Dock along bottom horizon */}
+            {/* Interactive Family & Mascot Greeting Dock along bottom horizon */}
             <div className="sm:absolute sm:bottom-5 sm:left-5 sm:right-5 bg-[#FFFDF7]/95 backdrop-blur-md sm:rounded-2xl p-4 sm:p-5 border-t sm:border border-[#E6DFD1] flex flex-col sm:flex-row items-center justify-between gap-4">
               <div className="flex items-center gap-3.5 text-left">
                 <button
                   type="button"
                   onClick={greetChild}
-                  className="btn-tactile w-14 h-14 rounded-2xl overflow-hidden border-2 border-[#F5D3A0] bg-[#FFF4E4] shrink-0 cursor-pointer"
+                  className="btn-tactile w-16 h-16 sm:w-20 sm:h-20 rounded-2xl overflow-hidden border-2 border-[#F5D3A0] bg-[#FFF4E4] shrink-0 cursor-pointer shadow-xs"
                   aria-label="听绒绒打招呼"
                 >
                   <img
-                    src={assetUrl('/images/mascot-bunny.jpg')}
-                    alt="小兔子绒绒"
+                    src={assetUrl('/images/family-duo.jpg')}
+                    alt="爸爸、宝贝与小兔子绒绒的专属卡通合影"
                     className="w-full h-full object-cover"
                   />
                 </button>
                 <div>
+                  <div className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-[#FFF4E4] text-[#B85408] text-[11px] font-extrabold mb-1">
+                    ✨ 父子探险团专属基地
+                  </div>
                   <p className="text-[17px] font-extrabold text-[#1F2D3A]">
                     嗨，{state.settings.childName}！今天想先去哪座小岛？
                   </p>
@@ -233,8 +236,15 @@ export const HomePage: React.FC = () => {
       <section className="max-w-6xl mx-auto px-4 sm:px-6 mt-5">
         <div className="bg-gradient-to-r from-[#ECF9F2] via-[#FFFDF7] to-[#FFF4E6] rounded-[2rem] p-5 sm:p-6 border border-[#D4E9DC] shadow-xs flex flex-col sm:flex-row sm:items-center justify-between gap-4">
           <div className="flex items-start gap-3.5">
-            <div className="w-13 h-13 rounded-2xl bg-white border border-[#D4E9DC] flex items-center justify-center text-3xl shrink-0 shadow-xs">
-              {todayLifeTask.emoji}
+            <div className="relative w-14 h-14 rounded-2xl bg-white border-2 border-[#F5D3A0] overflow-hidden shrink-0 shadow-xs">
+              <img
+                src={assetUrl('/images/family-duo.jpg')}
+                alt="父子生活小侦探"
+                className="w-full h-full object-cover"
+              />
+              <span className="absolute -bottom-0.5 -right-0.5 bg-white/95 rounded-tl-lg px-1 text-sm leading-tight">
+                {todayLifeTask.emoji}
+              </span>
             </div>
             <div>
               <div className="flex flex-wrap items-center gap-2">

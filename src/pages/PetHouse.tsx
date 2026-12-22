@@ -130,6 +130,33 @@ export const PetHouse: React.FC = () => {
             “<PinyinText text={petMessage} />”
           </div>
           <p className="mt-2.5 text-sm text-[#526475]">点点绒绒的头像可以摸摸长耳朵互动哦</p>
+
+          {/* Father & Son + Rongrong Keepsake Portrait */}
+          <button
+            type="button"
+            onClick={() => {
+              playCelebration();
+              const cheer = `耶！爸爸、${state.settings.childName}和小兔子绒绒是最棒的奇幻岛探险小队！`;
+              setPetMessage(cheer);
+              speakZh(cheer);
+            }}
+            className="btn-tactile mt-5 w-full rounded-2xl bg-[#FFFDF7] border border-[#E6DFD1] p-3 flex items-center gap-3.5 text-left hover:border-[#E06D14] cursor-pointer"
+          >
+            <img
+              src={assetUrl('/images/family-duo.jpg')}
+              alt="爸爸、宝贝与绒绒的专属合影"
+              className="w-20 h-20 rounded-xl object-cover border-2 border-[#F5D3A0] shrink-0"
+            />
+            <div className="min-w-0">
+              <div className="text-xs font-extrabold text-[#E06D14]">📸 专属探险小队合影</div>
+              <p className="text-sm font-extrabold text-[#1F2D3A] mt-0.5">
+                爸爸 & {state.settings.childName} & 绒绒
+              </p>
+              <p className="text-xs text-[#526475] mt-0.5">
+                点一点合影，听绒绒为你们加油打气！
+              </p>
+            </div>
+          </button>
         </div>
 
         {/* Right: Snacks & Dress-up Shop */}

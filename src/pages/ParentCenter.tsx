@@ -7,6 +7,7 @@ import { BUILTIN_STORIES } from '../data/storyData';
 import { playSuccess, playTap, playTryAgain } from '../utils/sound';
 import { speakEn, speakZh } from '../utils/speech';
 import { printFlashcards, printHanziWorksheet, printSudokuSheet } from '../utils/printableSheets';
+import { assetUrl } from '../utils/asset';
 
 export const ParentCenter: React.FC = () => {
   const { state, sessionSeconds, updateSettings, importStateJson, resetAllProgress } = useApp();
@@ -76,8 +77,15 @@ export const ParentCenter: React.FC = () => {
     return (
       <div className="max-w-md mx-auto px-4 pt-12 pb-28">
         <div className="bg-white rounded-[2rem] p-8 border border-[#E6DFD1] shadow-sm text-center animate-pop-in">
-          <div className="w-16 h-16 mx-auto rounded-2xl bg-[#ECF9F2] text-[#248F5F] flex items-center justify-center mb-4">
-            <Lock className="w-8 h-8" />
+          <div className="relative w-24 h-24 mx-auto mb-4">
+            <img
+              src={assetUrl('/images/family-duo.jpg')}
+              alt="父子专属头像"
+              className="w-full h-full rounded-3xl object-cover border-3 border-[#F5D3A0] shadow-xs"
+            />
+            <div className="absolute -bottom-1.5 -right-1.5 w-8 h-8 rounded-full bg-[#248F5F] text-white flex items-center justify-center border-2 border-white shadow-xs">
+              <Lock className="w-4 h-4" />
+            </div>
           </div>
           <h1 className="text-2xl font-extrabold text-[#1F2D3A]">家长中心安全锁</h1>
           <p className="mt-2 text-[17px] text-[#526475]">
@@ -115,14 +123,21 @@ export const ParentCenter: React.FC = () => {
   return (
     <div className="max-w-5xl mx-auto px-4 sm:px-6 pt-6 pb-28 space-y-7">
       <div className="flex items-center justify-between gap-4">
-        <div>
-          <h1 className="text-3xl font-extrabold text-[#1F2D3A] flex items-center gap-2.5">
-            <ShieldCheck className="w-7 h-7 text-[#248F5F]" />
-            <span>家长成长看板与设置</span>
-          </h1>
-          <p className="mt-1 text-[17px] text-[#526475]">
-            了解宝宝的幼小衔接学习进度、管理护眼时长，并按需配置 AI 故事机。
-          </p>
+        <div className="flex items-center gap-3.5">
+          <img
+            src={assetUrl('/images/family-duo.jpg')}
+            alt="父子专属头像"
+            className="w-14 h-14 sm:w-16 sm:h-16 rounded-2xl object-cover border-2 border-[#F5D3A0] shadow-xs shrink-0"
+          />
+          <div>
+            <h1 className="text-2xl sm:text-3xl font-extrabold text-[#1F2D3A] flex items-center gap-2">
+              <ShieldCheck className="w-6 h-6 sm:w-7 sm:h-7 text-[#248F5F] shrink-0" />
+              <span>家长成长看板与设置</span>
+            </h1>
+            <p className="mt-0.5 text-sm sm:text-[17px] text-[#526475]">
+              了解宝宝的幼小衔接学习进度、管理护眼时长，并打印离线纸质教具。
+            </p>
+          </div>
         </div>
       </div>
 
