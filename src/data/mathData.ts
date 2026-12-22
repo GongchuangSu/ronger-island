@@ -282,7 +282,110 @@ export const BALANCE_PROBLEMS: BalanceProblem[] = [
     hint: '把第一排的“蛋糕+饼干”整体换成 9，9 加一块饼干等于 12！',
     explanation: '第二排比第一排只多了一块饼干，数字多了 12 - 9 = 3，所以饼干 = 3！',
   },
+  {
+    id: 'bal-9',
+    level: '第 9 关 · 三重动物天平（高阶）',
+    clues: [
+      { left: '🐘', right: '🐻🐻' },
+      { left: '🐻', right: '🐰🐰🐰' },
+      { left: '🐰', right: '🥕🥕' },
+    ],
+    question: '🐘 = ？根 🥕',
+    questionSpeech: '1 只大象等于 2 只小熊，1 只小熊等于 3 只小兔，1 只小兔等于 2 根胡萝卜。1 只大象等于几根胡萝卜？',
+    options: [
+      { label: '10 根', value: 10 },
+      { label: '12 根', value: 12 },
+      { label: '14 根', value: 14 },
+    ],
+    answer: 12,
+    hint: '一层一层换：1 只大象 = 2 只小熊 = 6 只小兔，每只小兔换 2 根胡萝卜！',
+    explanation: '2 × 3 = 6 只小兔，6 × 2 = 12 根胡萝卜！你已经攻克三层连环代换啦！',
+  },
+  {
+    id: 'bal-10',
+    level: '第 10 关 · 减法天平密码（高阶）',
+    clues: [
+      { left: '🍎 + 🍐', right: '12' },
+      { left: '🍎 - 🍐', right: '2' },
+    ],
+    question: '🍎 = ？',
+    questionSpeech: '苹果加梨等于 12，苹果比梨多 2。请问苹果代表数字几？',
+    options: [
+      { label: '6', value: 6 },
+      { label: '7', value: 7 },
+      { label: '8', value: 8 },
+    ],
+    answer: 7,
+    hint: '想一想哪两个相差 2 的数加起来等于 12？试试 7 和 5！',
+    explanation: '7 + 5 = 12 且 7 - 5 = 2，所以苹果 = 7！这是经典的奥数“和差问题”！',
+  },
+  {
+    id: 'bal-11',
+    level: '第 11 关 · 三个好朋友（高阶）',
+    clues: [
+      { left: '🐱 + 🐱 + 🐱', right: '15' },
+      { left: '🐱 + 🐶 + 🐶', right: '13' },
+    ],
+    question: '🐶 = ？',
+    questionSpeech: '3 只小猫相加等于 15，1 只小猫加 2 只小狗等于 13，1 只小狗代表几？',
+    options: [
+      { label: '3', value: 3 },
+      { label: '4', value: 4 },
+      { label: '5', value: 5 },
+    ],
+    answer: 4,
+    hint: '先算 1 只小猫：5 + 5 + 5 = 15，所以小猫 = 5。再看 5 + 2 只小狗 = 13！',
+    explanation: '小猫 = 5，2 只小狗 = 13 - 5 = 8，所以 1 只小狗 = 4！',
+  },
+  {
+    id: 'bal-12',
+    level: '第 12 关 · 神秘宝箱大师（挑战）',
+    clues: [
+      { left: '🌟 + 🌙', right: '11' },
+      { left: '🌙 + ☀️', right: '13' },
+      { left: '🌟 + ☀️', right: '12' },
+    ],
+    question: '🌟 + 🌙 + ☀️ = ？',
+    questionSpeech: '星星加月亮等于 11，月亮加太阳等于 13，星星加太阳等于 12。三个加在一起等于多少？',
+    options: [
+      { label: '16', value: 16 },
+      { label: '18', value: 18 },
+      { label: '20', value: 20 },
+    ],
+    answer: 18,
+    hint: '把三行全部加起来，每个图案都刚好出现了 2 次：11 + 13 + 12 = 36，再取一半！',
+    explanation: '三行总和是 36，正好是 2 组“星+月+日”，一半就是 18！小学奥数名题！',
+  },
 ];
+
+// Dynamic random balance equation generator for infinite practice
+export function generateRandomBalance(): BalanceProblem {
+  const icons = ['🍎', '🍓', '🥕', '🍌', '🍊', '🍉', '⭐', '🌙', '🍪', '🍰'];
+  const aIdx = Math.floor(Math.random() * icons.length);
+  const bIdx = (aIdx + 1 + Math.floor(Math.random() * (icons.length - 1))) % icons.length;
+  const A = icons[aIdx];
+  const B = icons[bIdx];
+  const aVal = Math.floor(Math.random() * 6) + 3; // 3..8
+  const bVal = Math.floor(Math.random() * 6) + 2; // 2..7
+  const sum = aVal + bVal;
+  const distractors = [bVal + 1, Math.max(1, bVal - 1), bVal + 2].filter((v) => v !== bVal);
+  const opts = [bVal, distractors[0], distractors[1]].sort((x, y) => x - y);
+
+  return {
+    id: `bal-rand-${Date.now()}`,
+    level: '🎲 无限随机天平挑战',
+    clues: [
+      { left: `${A} + ${A}`, right: String(aVal * 2) },
+      { left: `${A} + ${B}`, right: String(sum) },
+    ],
+    question: `${B} = ？`,
+    questionSpeech: `两个一样的图案相加等于 ${aVal * 2}，它加上另一个图案等于 ${sum}，问号代表数字几？`,
+    options: opts.map((v) => ({ label: String(v), value: v })),
+    answer: bVal,
+    hint: `先想哪两个一样的数相加等于 ${aVal * 2}？是 ${aVal}！再算 ${aVal} 加几等于 ${sum}。`,
+    explanation: `${A} = ${aVal}，因为 ${aVal} + ${bVal} = ${sum}，所以 ${B} = ${bVal}！`,
+  };
+}
 
 // 2. 规律小火车（图形周期 & 数字数列奥数找规律）
 export interface PatternProblem {
@@ -397,12 +500,116 @@ export const PATTERN_PROBLEMS: PatternProblem[] = [
     hint: '每次增加的数也在变大：先 +1，再 +2，再 +3，下一次该加几呢？',
     explanation: '1(+1)→2(+2)→4(+3)→7(+4)→11！太厉害了，这是经典奥数二阶数列！',
   },
+  {
+    id: 'pat-11',
+    level: '第 11 关 · 神奇兔子数列（斐波那契）',
+    kind: 'number',
+    sequence: ['1', '1', '2', '3', '5', null],
+    options: ['7', '8', '9'],
+    answer: '8',
+    hint: '把前面相邻的两个数加起来试试：1+1=2，1+2=3，2+3=5，那 3+5=？',
+    explanation: '3 + 5 = 8！这就是著名的“兔子数列”（斐波那契数列），大自然里到处都是它！',
+  },
+  {
+    id: 'pat-12',
+    level: '第 12 关 · 翻倍魔法棒',
+    kind: 'number',
+    sequence: ['1', '2', '4', '8', null],
+    options: ['12', '16', '18'],
+    answer: '16',
+    hint: '每个数都是前面那个数自己加自己（翻倍）：1→2→4→8→？',
+    explanation: '8 + 8 = 16！每次乘 2 翻倍，增长得可真快呀！',
+  },
+  {
+    id: 'pat-13',
+    level: '第 13 关 · 正方形方块阵（平方数）',
+    kind: 'number',
+    sequence: ['1', '4', '9', null, '25'],
+    options: ['12', '16', '18'],
+    answer: '16',
+    hint: '1×1=1，2×2=4，3×3=9，下一个是 4×4 哦！也可以看差值：+3、+5、+7！',
+    explanation: '4 × 4 = 16（9 + 7 = 16），这是一二年级奥数超经典的平方数规律！',
+  },
+  {
+    id: 'pat-14',
+    level: '第 14 关 · 双轨跳跳火车（交替双数列）',
+    kind: 'number',
+    sequence: ['1', '10', '2', '9', '3', null],
+    options: ['4', '8', '7'],
+    answer: '8',
+    hint: '隔着一个看！第 1、3、5 节是 1、2、3 变大；第 2、4、6 节是 10、9、？变小！',
+    explanation: '双轨数列：单数位 1,2,3；双数位 10,9,8！隔项观察是奥数核心大招！',
+  },
 ];
+
+export function generateRandomPattern(): PatternProblem {
+  const mode = Math.floor(Math.random() * 3);
+  if (mode === 0) {
+    // Arithmetic ascending
+    const start = Math.floor(Math.random() * 6) + 1;
+    const step = Math.floor(Math.random() * 4) + 2; // 2..5
+    const nums = Array.from({ length: 5 }, (_, i) => start + i * step);
+    const missIdx = 3 + Math.floor(Math.random() * 2); // 3 or 4
+    const ans = nums[missIdx];
+    const seq = nums.map((n, i) => (i === missIdx ? null : String(n)));
+    const opts = [ans, ans + step - 1, Math.max(1, ans - 2)]
+      .filter((v, i, a) => a.indexOf(v) === i)
+      .sort((a, b) => a - b)
+      .map(String);
+    if (opts.length < 3) opts.push(String(ans + 3));
+    return {
+      id: `pat-rand-${Date.now()}`,
+      level: '🎲 无限随机数列挑战',
+      kind: 'number',
+      sequence: seq,
+      options: opts,
+      answer: String(ans),
+      hint: `观察相邻两个数的差：每次都加上 ${step} 哦！`,
+      explanation: `规律是每次 +${step}，所以问号处应该填 ${ans}！`,
+    };
+  } else if (mode === 1) {
+    // Descending
+    const step = Math.floor(Math.random() * 3) + 2; // 2..4
+    const start = 14 + Math.floor(Math.random() * 10);
+    const nums = Array.from({ length: 5 }, (_, i) => start - i * step);
+    const missIdx = 3;
+    const ans = nums[missIdx];
+    const seq = nums.map((n, i) => (i === missIdx ? null : String(n)));
+    const opts = [ans, ans + 1, ans - 1].sort((a, b) => a - b).map(String);
+    return {
+      id: `pat-rand-${Date.now()}`,
+      level: '🎲 无限倒数规律挑战',
+      kind: 'number',
+      sequence: seq,
+      options: opts,
+      answer: String(ans),
+      hint: `数字越来越小，每次减少 ${step} 哦！`,
+      explanation: `规律是每次 -${step}，${nums[2]} - ${step} = ${ans}！`,
+    };
+  } else {
+    // Second-order step (+1, +2, +3, +4)
+    const start = Math.floor(Math.random() * 5) + 1;
+    const nums = [start, start + 1, start + 3, start + 6, start + 10];
+    const ans = nums[4];
+    const seq = [String(nums[0]), String(nums[1]), String(nums[2]), String(nums[3]), null];
+    const opts = [ans - 1, ans, ans + 2].map(String);
+    return {
+      id: `pat-rand-${Date.now()}`,
+      level: '🎲 无限阶梯奥数挑战',
+      kind: 'number',
+      sequence: seq,
+      options: opts,
+      answer: String(ans),
+      hint: '差值越来越大：先 +1，再 +2，再 +3，下一次应该 +4 哦！',
+      explanation: `${nums[3]} + 4 = ${ans}！二阶递增数列你已经游刃有余啦！`,
+    };
+  }
+}
 
 // 3. 排队与生活思维剧场（排队问题、移多补少、植树/锯木头间隔问题）
 export interface LogicProblem {
   id: string;
-  tag: '排队问题' | '移多补少' | '间隔思维' | '奇偶推理';
+  tag: '排队问题' | '移多补少' | '间隔思维' | '奇偶推理' | '鸡兔同笼' | '年龄问题' | '巧算思维';
   title: string;
   story: string;
   visualLines: string[]; // Visual emoji rows so kids can SEE the math
@@ -532,4 +739,159 @@ export const LOGIC_PROBLEMS: LogicProblem[] = [
     hint: '第 1 下亮，第 2 下灭，第 3 下又变亮啦！单数次和开始相反哦。',
     explanation: '按 1 次、3 次、5 次（单数）都是亮着 💡，按双数次就会回到关着！',
   },
+  {
+    id: 'log-9',
+    tag: '鸡兔同笼',
+    title: '草地上的小鸡和小兔（奥数名题）',
+    story: '草地上有小鸡（2条腿）和小兔（4条腿）一共 3 只，数一数地上共有 8 条腿。猜猜有几只小兔子？',
+    visualLines: ['🐥(2腿) + 🐥(2腿) + 🐰(4腿) = 8 条腿'],
+    options: [
+      { label: '1 只小兔', value: 1 },
+      { label: '2 只小兔', value: 2 },
+      { label: '3 只小兔', value: 3 },
+    ],
+    answer: 1,
+    hint: '假设 3 只全是小鸡，一共 2+2+2=6 条腿，还差 2 条腿！给 1 只小鸡添上 2 条腿就变成小兔啦！',
+    explanation: '1 只小兔（4条腿）+ 2 只小鸡（4条腿）= 8 条腿！你学会奥数“抬脚法”解鸡兔同笼啦！',
+  },
+  {
+    id: 'log-10',
+    tag: '鸡兔同笼',
+    title: '升级版：4 只小动物 12 条腿',
+    story: '院子里有小鸡（2条腿）和小兔（4条腿）一共 4 只，地上共有 12 条腿。有几只小兔子呢？',
+    visualLines: ['假设全是🐥：2+2+2+2 = 8 条腿', '还多出 12 - 8 = 4 条腿 → 添给几只变🐰？'],
+    options: [
+      { label: '1 只小兔', value: 1 },
+      { label: '2 只小兔', value: 2 },
+      { label: '3 只小兔', value: 3 },
+    ],
+    answer: 2,
+    hint: '每把 1 只小鸡变成小兔会多 2 条腿，多出 4 条腿正好变成 2 只小兔！',
+    explanation: '2 只小兔（8条腿）+ 2 只小鸡（4条腿）= 12 条腿！太牛了！',
+  },
+  {
+    id: 'log-11',
+    tag: '年龄问题',
+    title: '永远不变的年龄差',
+    story: '今年小兔子绒绒 6 岁，小熊哥哥 9 岁。再过 5 年以后，小熊哥哥比绒绒大几岁？',
+    visualLines: ['今年：🐻9岁 - 🐰6岁 = 大 3 岁', '5年后：🐻14岁 - 🐰11岁 = ？'],
+    options: [
+      { label: '大 3 岁', value: 3 },
+      { label: '大 5 岁', value: 5 },
+      { label: '大 8 岁', value: 8 },
+    ],
+    answer: 3,
+    hint: '每年绒绒长 1 岁，小熊哥哥也同时长 1 岁，两个人相差的岁数永远不变哦！',
+    explanation: '年龄差永远不变！今年大 3 岁，5 年后、10 年后依然大 3 岁！',
+  },
+  {
+    id: 'log-12',
+    tag: '巧算思维',
+    title: '高斯小王子凑十法',
+    story: '不用从头慢慢数，用“好朋友凑十法”快速算出：1 + 2 + 3 + 7 + 8 + 9 = ？',
+    visualLines: ['(1+9)  +  (2+8)  +  (3+7)  =  ？'],
+    options: [
+      { label: '25', value: 25 },
+      { label: '30', value: 30 },
+      { label: '35', value: 35 },
+    ],
+    answer: 30,
+    hint: '1 和 9 凑成 10，2 和 8 凑成 10，3 和 7 凑成 10，一共几个 10？',
+    explanation: '10 + 10 + 10 = 30！配对凑十是大数学家高斯的绝招！',
+  },
 ];
+
+// 4. 巧算大闯关（无限生成：20以内进退位 / 凑十巧算 / 填加减符号）
+export type CalcTier = 'basic20' | 'make10' | 'fillSign';
+
+export interface CalcProblem {
+  id: string;
+  tier: CalcTier;
+  expression: string;
+  options: { label: string; value: string }[];
+  answer: string;
+  hint: string;
+  explanation: string;
+}
+
+export function generateCalcProblem(tier: CalcTier): CalcProblem {
+  if (tier === 'basic20') {
+    const isAdd = Math.random() > 0.45;
+    if (isAdd) {
+      const a = 6 + Math.floor(Math.random() * 4); // 6..9
+      const b = 11 - a + Math.floor(Math.random() * 5); // ensures crossing 10
+      const ans = a + b;
+      const opts = [ans - 2, ans - 1, ans, ans + 1].sort(() => Math.random() - 0.5);
+      return {
+        id: `calc-${Date.now()}`,
+        tier,
+        expression: `${a} + ${b} = ?`,
+        options: opts.map((v) => ({ label: String(v), value: String(v) })),
+        answer: String(ans),
+        hint: `凑十法：${a} 需要 ${10 - a} 凑成 10，把 ${b} 分成 ${10 - a} 和 ${b - (10 - a)}！`,
+        explanation: `${a} + ${10 - a} = 10，10 + ${b - (10 - a)} = ${ans}！`,
+      };
+    } else {
+      const ans = 4 + Math.floor(Math.random() * 6); // 4..9
+      const b = 5 + Math.floor(Math.random() * 5); // 5..9
+      const a = ans + b; // 11..18
+      const opts = [ans - 1, ans, ans + 1, ans + 2].sort(() => Math.random() - 0.5);
+      return {
+        id: `calc-${Date.now()}`,
+        tier,
+        expression: `${a} - ${b} = ?`,
+        options: opts.map((v) => ({ label: String(v), value: String(v) })),
+        answer: String(ans),
+        hint: `破十法：先算 10 - ${b} = ${10 - b}，再加上个位的 ${a - 10}！`,
+        explanation: `10 - ${b} = ${10 - b}，${10 - b} + ${a - 10} = ${ans}！`,
+      };
+    }
+  } else if (tier === 'make10') {
+    // Three-number make-10 clever addition: a + mid + (10 - a)
+    const a = 2 + Math.floor(Math.random() * 7); // 2..8
+    const partner = 10 - a;
+    const mid = 3 + Math.floor(Math.random() * 9); // 3..11
+    const ans = 10 + mid;
+    const opts = [ans - 2, ans, ans + 1, ans + 2].sort(() => Math.random() - 0.5);
+    return {
+      id: `calc-${Date.now()}`,
+      tier,
+      expression: `${a} + ${mid} + ${partner} = ?`,
+      options: opts.map((v) => ({ label: String(v), value: String(v) })),
+      answer: String(ans),
+      hint: `找凑十好朋友！${a} 和 ${partner} 先相加正好等于 10 哦！`,
+      explanation: `先算 ${a} + ${partner} = 10，再算 10 + ${mid} = ${ans}，又快又准！`,
+    };
+  } else {
+    // Fill + or - sign: a ○ b = c (or a ○ b ○ c = d)
+    const a = 6 + Math.floor(Math.random() * 7); // 6..12
+    const b = 2 + Math.floor(Math.random() * 5); // 2..6
+    const c = 1 + Math.floor(Math.random() * 4); // 1..4
+    const combos: { s1: '+' | '-'; s2: '+' | '-' }[] = [
+      { s1: '+', s2: '-' },
+      { s1: '-', s2: '+' },
+      { s1: '+', s2: '+' },
+      { s1: '-', s2: '-' },
+    ];
+    const validCombos = combos.filter((cb) => {
+      const r1 = cb.s1 === '+' ? a + b : a - b;
+      const r2 = cb.s2 === '+' ? r1 + c : r1 - c;
+      return r1 >= 0 && r2 >= 0;
+    });
+    const pick = validCombos[Math.floor(Math.random() * validCombos.length)];
+    const target = (pick.s1 === '+' ? a + b : a - b) + (pick.s2 === '+' ? c : -c);
+    const ansStr = `${pick.s1} 和 ${pick.s2}`;
+    return {
+      id: `calc-${Date.now()}`,
+      tier,
+      expression: `${a} ○ ${b} ○ ${c} = ${target}`,
+      options: combos.map((cb) => ({
+        label: `${cb.s1} 和 ${cb.s2}`,
+        value: `${cb.s1} 和 ${cb.s2}`,
+      })),
+      answer: ansStr,
+      hint: `先试试前面填“${pick.s1}”，算出 ${a} ${pick.s1} ${b} = ${pick.s1 === '+' ? a + b : a - b}，再看后面该加还是减 ${c}！`,
+      explanation: `${a} ${pick.s1} ${b} ${pick.s2} ${c} = ${target}，填符号小侦探真棒！`,
+    };
+  }
+}

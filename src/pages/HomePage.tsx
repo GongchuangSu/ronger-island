@@ -248,7 +248,7 @@ export const HomePage: React.FC = () => {
               </div>
               <h3 className="mt-5 text-2xl font-extrabold text-[#1F2D3A]">趣味汉字岛</h3>
               <p className="mt-2 text-[17px] text-[#4A5B6B]">
-                象形口诀趣认、听音找泡泡、配对连线与米字格笔顺描红，轻松衔接小学语文。
+                96 个部编高频字象形趣认、魔法泡泡、米字格笔顺描红与高阶「组词连连看」。
               </p>
             </div>
             <div className="mt-5 flex items-center gap-1.5 text-[#C45B0B] font-bold text-base">
@@ -274,7 +274,7 @@ export const HomePage: React.FC = () => {
               </div>
               <h3 className="mt-5 text-2xl font-extrabold text-[#1F2D3A]">思维数学岛</h3>
               <p className="mt-2 text-[17px] text-[#4A5B6B]">
-                4×4 / 6×6 萌趣数独、魔法天平等量代换、规律小火车与排队移多补少奥数思维。
+                4×4 / 6×6 / 9×9 无限数独（含铅笔笔记）、等量代换、规律数列、鸡兔同笼与巧算闯关。
               </p>
             </div>
             <div className="mt-5 flex items-center gap-1.5 text-[#B04120] font-bold text-base">
@@ -326,7 +326,7 @@ export const HomePage: React.FC = () => {
               </div>
               <h3 className="mt-5 text-2xl font-extrabold text-[#1F2D3A]">快乐英语角</h3>
               <p className="mt-2 text-[17px] text-[#4A5B6B]">
-                26 字母自然拼读、主题单词点读，搭配听音寻宝与翻牌消消乐。
+                26 字母自然拼读、10 大主题 76 词点读，搭配高阶 CVC 拼词工坊与翻牌消消乐。
               </p>
             </div>
             <div className="mt-5 flex items-center gap-1.5 text-[#1D5B99] font-bold text-base">

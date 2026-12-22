@@ -1,12 +1,12 @@
 import React, { useMemo, useState } from 'react';
-import { CheckCircle2, Gamepad2, Mic, RefreshCw, Sparkles, Volume2 } from 'lucide-react';
-import { ENGLISH_CATEGORIES, ENGLISH_WORDS, PHONICS_LIST } from '../data/englishData';
+import { ArrowRight, CheckCircle2, Gamepad2, Mic, RefreshCw, RotateCcw, Sparkles, Volume2 } from 'lucide-react';
+import { CVC_SPELLING_LIST, ENGLISH_CATEGORIES, ENGLISH_WORDS, PHONICS_LIST } from '../data/englishData';
 import { useApp } from '../store/AppContext';
 import type { EnglishWord, PhonicsItem } from '../types';
 import { playCelebration, playSuccess, playTap, playTryAgain } from '../utils/sound';
 import { speakEn } from '../utils/speech';
 
-type EnglishSubTab = 'phonics' | 'words' | 'listen-game' | 'memory-game';
+type EnglishSubTab = 'phonics' | 'words' | 'spell' | 'listen-game' | 'memory-game';
 
 function shuffle<T>(arr: T[]): T[] {
   const copy = [...arr];
@@ -36,6 +36,54 @@ export const EnglishCorner: React.FC = () => {
   // Words category
   const [categoryId, setCategoryId] = useState<string>(ENGLISH_CATEGORIES[0].id);
   const [activeWord, setActiveWord] = useState<EnglishWord | null>(null);
+
+  // CVC Phonics Spelling Workshop state (高阶拼词工坊)
+  const [spellIdx, setSpellIdx] = useState(0);
+  const [spellInput, setSpellInput] = useState<string[]>([]);
+  const [spellSolved, setSpellSolved] = useState(false);
+  const [spellFeedback, setSpellFeedback] = useState('');
+
+  const activeSpell = CVC_SPELLING_LIST[spellIdx];
+  const spellTilePool = useMemo(() => {
+    const letters = activeSpell.word.toUpperCase().split('');
+    const extras = ['A', 'E', 'I', 'O', 'U', 'M', 'S', 'T', 'P', 'R', 'N', 'B'].filter(
+      (l) => !letters.includes(l)
+    );
+    return shuffle([...letters, extras[0], extras[1]]);
+  }, [activeSpell]);
+
+  const handleSpellTile = (ch: string) => {
+    if (spellSolved) return;
+    playTap();
+    speakEn(ch.toLowerCase());
+    const next = [...spellInput, ch];
+    if (next.length <= activeSpell.word.length) {
+      setSpellInput(next);
+      if (next.length === activeSpell.word.length) {
+        const built = next.join('').toLowerCase();
+        if (built === activeSpell.word) {
+          playCelebration();
+          setSpellSolved(true);
+          setSpellFeedback(`Awesome! 你拼出了 ${activeSpell.word.toUpperCase()} (${activeSpell.zh})!`);
+          speakEn(`${activeSpell.word}! Great job!`);
+          awardStars(3, `拼词工坊拼出 "${activeSpell.word}"！`);
+        } else {
+          playTryAgain();
+          setSpellFeedback('顺序差一点点，点击“清空重拼”再听一遍拼读吧！');
+          speakEn(activeSpell.word);
+        }
+      }
+    }
+  };
+
+  const nextSpellWord = (idx: number) => {
+    playTap();
+    setSpellIdx(idx);
+    setSpellInput([]);
+    setSpellSolved(false);
+    setSpellFeedback('');
+    speakEn(CVC_SPELLING_LIST[idx].word);
+  };
 
   // Listen & Pick game
   const [quizTarget, setQuizTarget] = useState<EnglishWord>(() => ENGLISH_WORDS[0]);
@@ -77,6 +125,11 @@ export const EnglishCorner: React.FC = () => {
     setSpeakResult('');
     if (tab === 'listen-game') {
       startNextListenRound(true);
+    } else if (tab === 'spell') {
+      setSpellInput([]);
+      setSpellSolved(false);
+      setSpellFeedback('');
+      speakEn(CVC_SPELLING_LIST[spellIdx].word);
     } else if (tab === 'memory-game') {
       setMemoryCards(buildMemoryDeck());
       setFlippedUids([]);
@@ -202,11 +255,12 @@ export const EnglishCorner: React.FC = () => {
           </p>
         </div>
 
-        {/* Connected Segmented Mode Switcher (2x2 full-visibility grid on mobile!) */}
-        <div className="grid grid-cols-2 sm:inline-flex gap-1 bg-[#EFEAE0] p-1.5 rounded-2xl w-full sm:w-auto">
+        {/* Connected Segmented Mode Switcher (5 modes including CVC Spelling!) */}
+        <div className="grid grid-cols-3 sm:inline-flex gap-1 bg-[#EFEAE0] p-1.5 rounded-2xl w-full sm:w-auto">
           {[
             { id: 'phonics', label: '🔤 自然拼读' },
             { id: 'words', label: '🍎 主题单词' },
+            { id: 'spell', label: '🚂 拼词工坊' },
             { id: 'listen-game', label: '🎯 听音寻宝' },
             { id: 'memory-game', label: '🃏 翻牌消消乐' },
           ].map((t) => {
@@ -216,7 +270,7 @@ export const EnglishCorner: React.FC = () => {
                 key={t.id}
                 type="button"
                 onClick={() => switchSubTab(t.id as EnglishSubTab)}
-                className={`px-3 sm:px-4 py-2.5 sm:py-2 rounded-xl text-sm font-extrabold whitespace-nowrap cursor-pointer transition-colors duration-150 ${
+                className={`px-2.5 sm:px-3.5 py-2 rounded-xl text-xs sm:text-sm font-extrabold whitespace-nowrap cursor-pointer transition-colors duration-150 ${
                   active ? 'bg-[#2B72B8] text-white shadow-xs' : 'text-[#4A5B6B] hover:text-[#1F2D3A]'
                 }`}
               >
@@ -400,6 +454,105 @@ export const EnglishCorner: React.FC = () => {
               );
             })}
           </div>
+        </div>
+      )}
+
+      {/* SUBTAB 2.5: HIGH-TIER CVC PHONICS SPELLING WORKSHOP */}
+      {subTab === 'spell' && (
+        <div className="max-w-2xl mx-auto bg-white rounded-[2rem] p-5 sm:p-9 border border-[#E6DFD1] shadow-sm text-center animate-pop-in">
+          <p className="text-sm font-extrabold text-[#2B72B8] tabular-nums">
+            高阶自然拼读拼词 · {spellIdx + 1} / {CVC_SPELLING_LIST.length}
+          </p>
+          <h2 className="mt-1 text-2xl font-extrabold text-[#1F2D3A]">听音拼出英语单词</h2>
+
+          <div className="mt-5 flex flex-col items-center">
+            <button
+              type="button"
+              onClick={() => speakEn(activeSpell.word)}
+              className="btn-tactile w-28 h-28 rounded-3xl bg-[#FFF4E6] border-2 border-[#F5D3A0] flex flex-col items-center justify-center cursor-pointer"
+            >
+              <span className="text-5xl">{activeSpell.emoji}</span>
+              <span className="mt-1 text-sm font-bold text-[#B85408]">{activeSpell.zh}</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => speakEn(activeSpell.word)}
+              className="btn-tactile mt-3 inline-flex items-center gap-1.5 px-5 py-2 rounded-full bg-[#EBF6FF] text-[#1D5B99] font-bold text-sm cursor-pointer"
+            >
+              <Volume2 className="w-4 h-4" />
+              <span>听发音（{activeSpell.phonicsHint}）</span>
+            </button>
+          </div>
+
+          {/* Letter Slots */}
+          <div className="mt-6 flex items-center justify-center gap-3">
+            {Array.from({ length: activeSpell.word.length }, (_, i) => {
+              const ch = spellInput[i] || '';
+              return (
+                <div
+                  key={i}
+                  className={`w-16 h-18 sm:w-20 sm:h-20 rounded-2xl border-2 flex items-center justify-center text-4xl font-extrabold ${
+                    spellSolved
+                      ? 'bg-[#ECF9F2] border-[#248F5F] text-[#1C754D]'
+                      : ch
+                        ? 'bg-[#EBF6FF] border-[#2B72B8] text-[#1D5B99]'
+                        : 'bg-[#FFFDF7] border-dashed border-[#CBD5E1] text-[#94A3B8]'
+                  }`}
+                >
+                  {ch || '_'}
+                </div>
+              );
+            })}
+          </div>
+
+          {/* Letter Tiles */}
+          {!spellSolved ? (
+            <>
+              <div className="mt-6 flex flex-wrap justify-center gap-3">
+                {spellTilePool.map((ch, idx) => (
+                  <button
+                    key={`${ch}-${idx}`}
+                    type="button"
+                    onClick={() => handleSpellTile(ch)}
+                    className="btn-tactile w-15 h-15 rounded-2xl bg-[#FFFDF7] hover:bg-[#EBF6FF] border-2 border-[#E6DFD1] hover:border-[#2B72B8] text-2xl font-extrabold text-[#1F2D3A] cursor-pointer shadow-xs"
+                  >
+                    {ch}
+                  </button>
+                ))}
+              </div>
+              <div className="mt-4">
+                <button
+                  type="button"
+                  onClick={() => {
+                    playTap();
+                    setSpellInput([]);
+                    setSpellFeedback('');
+                  }}
+                  className="inline-flex items-center gap-1.5 px-4 py-2 rounded-full bg-[#F3EFE6] text-[#526475] font-bold text-sm cursor-pointer"
+                >
+                  <RotateCcw className="w-4 h-4" />
+                  <span>清空重拼</span>
+                </button>
+              </div>
+            </>
+          ) : (
+            <div className="mt-6 animate-pop-in">
+              <button
+                type="button"
+                onClick={() => nextSpellWord((spellIdx + 1) % CVC_SPELLING_LIST.length)}
+                className="btn-tactile inline-flex items-center gap-2 px-8 py-3.5 rounded-full bg-[#248F5F] text-white font-extrabold text-base cursor-pointer"
+              >
+                <span>拼下一个单词</span>
+                <ArrowRight className="w-5 h-5" />
+              </button>
+            </div>
+          )}
+
+          {spellFeedback && (
+            <p className={`mt-4 text-base font-extrabold ${spellSolved ? 'text-[#248F5F]' : 'text-[#C45B0B]'}`}>
+              {spellFeedback}
+            </p>
+          )}
         </div>
       )}
 

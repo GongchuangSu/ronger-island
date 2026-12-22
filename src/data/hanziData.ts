@@ -49,6 +49,54 @@ export const HANZI_ISLANDS: HanziIslandGroup[] = [
     accentColor: '#D9534F',
     softBg: '#FFF0F0',
   },
+  {
+    id: 'seasons',
+    name: '方位四季岛',
+    subtitle: '东西南北 · 春夏秋冬认方向',
+    emoji: '🧭',
+    accentColor: '#D97706',
+    softBg: '#FEF7E6',
+  },
+  {
+    id: 'colors',
+    name: '彩虹色彩岛',
+    subtitle: '红黄蓝绿 · 发现五彩斑斓世界',
+    emoji: '🎨',
+    accentColor: '#DB2777',
+    softBg: '#FDF2F8',
+  },
+  {
+    id: 'actions',
+    name: '活力动作岛',
+    subtitle: '看听说读 · 动起来学动词',
+    emoji: '🏃',
+    accentColor: '#059669',
+    softBg: '#ECFDF5',
+  },
+  {
+    id: 'school',
+    name: '小学启航岛',
+    subtitle: '书本笔画 · 一年级开学必备',
+    emoji: '🎒',
+    accentColor: '#2563EB',
+    softBg: '#EFF6FF',
+  },
+  {
+    id: 'harvest',
+    name: '田园丰收岛',
+    subtitle: '米果瓜豆 · 认识粮食与森林',
+    emoji: '🍉',
+    accentColor: '#16A34A',
+    softBg: '#F0FDF4',
+  },
+  {
+    id: 'growth',
+    name: '快乐成长岛',
+    subtitle: '乐笑好长 · 表达心情与比较',
+    emoji: '🌟',
+    accentColor: '#7C3AED',
+    softBg: '#F5F3FF',
+  },
 ];
 
 export const HANZI_LIST: HanziItem[] = [
@@ -639,6 +687,66 @@ export const HANZI_LIST: HanziItem[] = [
     islandId: 'life',
     strokeCount: 10,
   },
+
+  // 7. 方位四季岛
+  { char: '东', pinyin: 'dōng', meaning: '东方、太阳升起的方向', visualEmoji: '🌅', visualHint: '太阳从东方树林后面升起来啦。', rhyme: '太阳升起在东方，东西南北分得清。', words: ['东方', '东西', '东风'], sentence: '早晨，太阳公公从东方升起来。', islandId: 'seasons', strokeCount: 5 },
+  { char: '西', pinyin: 'xī', meaning: '西方、太阳落下的方向', visualEmoji: '🌇', visualHint: '傍晚小鸟飞回西方树梢上的鸟窝休息。', rhyme: '傍晚晚霞挂西边，小鸟飞回温暖窝。', words: ['西瓜', '西方', '东西'], sentence: '夏天吃一口冰凉的大西瓜真甜呀。', islandId: 'seasons', strokeCount: 6 },
+  { char: '南', pinyin: 'nán', meaning: '南方、温暖的方向', visualEmoji: '🧭', visualHint: '指南针稳稳指着温暖的南方。', rhyme: '大雁秋天往南飞，春天再来把家回。', words: ['南方', '南瓜', '指南针'], sentence: '大雁排成一字形飞向温暖的南方。', islandId: 'seasons', strokeCount: 9 },
+  { char: '北', pinyin: 'běi', meaning: '北方、北极星方向', visualEmoji: '❄️', visualHint: '两个人背靠着背站在一起，抵挡呼呼的北风。', rhyme: '两人背靠背，冬天吹北风。', words: ['北方', '北极', '北京'], sentence: '夜空里的北斗七星能帮我们找北方。', islandId: 'seasons', strokeCount: 5 },
+  { char: '春', pinyin: 'chūn', meaning: '春天、温暖花开', visualEmoji: '🌷', visualHint: '三个人迎着春天的太阳去草地上放风筝。', rhyme: '三人沐春阳，草绿百花香。', words: ['春天', '春风', '春雨'], sentence: '春天到了，小草从泥土里探出头来。', islandId: 'seasons', strokeCount: 9 },
+  { char: '夏', pinyin: 'xià', meaning: '夏天、荷花盛开', visualEmoji: '☀️', visualHint: '夏天太阳热辣辣，知了在树上唱起歌。', rhyme: '夏天荷花开，西瓜甜又脆。', words: ['夏天', '夏日', '夏季'], sentence: '夏天的池塘里开满了粉红的荷花。', islandId: 'seasons', strokeCount: 10 },
+  { char: '秋', pinyin: 'qiū', meaning: '秋天、丰收季节', visualEmoji: '🍁', visualHint: '禾苗成熟变成金黄色，枫叶像小火苗一样红。', rhyme: '禾苗遇上火，秋天大丰收。', words: ['秋天', '秋风', '秋千'], sentence: '秋天到了，果园里的苹果红彤彤的。', islandId: 'seasons', strokeCount: 9 },
+  { char: '冬', pinyin: 'dōng', meaning: '冬天、白雪皑皑', visualEmoji: '⛄', visualHint: '下面两点像晶莹的冰凌，冬天到了要穿暖。', rhyme: '下面两点冰，冬天堆雪人。', words: ['冬天', '冬眠', '冬季'], sentence: '冬天来了，小熊在暖和的山洞里冬眠。', islandId: 'seasons', strokeCount: 5 },
+
+  // 8. 彩虹色彩岛
+  { char: '红', pinyin: 'hóng', meaning: '红色、红彤彤', visualEmoji: '🍎', visualHint: '绞丝旁加个工，像染得鲜艳的红丝带。', rhyme: '绞丝配个工，苹果红彤彤。', words: ['红色', '红日', '红花'], sentence: '小兔子的书包上挂着一朵小红花。', islandId: 'colors', strokeCount: 6 },
+  { char: '黄', pinyin: 'huáng', meaning: '黄色、金灿灿', visualEmoji: '🍌', visualHint: '像阳光照在金黄色的稻田和油菜花上。', rhyme: '香蕉黄澄澄，稻谷金黄黄。', words: ['黄色', '金黄', '黄瓜'], sentence: '秋天里，银杏叶变成了金黄色的小扇子。', islandId: 'colors', strokeCount: 11 },
+  { char: '蓝', pinyin: 'lán', meaning: '蓝色、蔚蓝天空', visualEmoji: '🌊', visualHint: '草字头下的蓝草，古人用它染出漂亮的蓝色。', rhyme: '草字头上戴，大海蓝汪汪。', words: ['蓝天', '蓝色', '蔚蓝'], sentence: '雨过天晴，蓝天像被清水洗过一样。', islandId: 'colors', strokeCount: 13 },
+  { char: '绿', pinyin: 'lǜ', meaning: '绿色、生机勃勃', visualEmoji: '🌿', visualHint: '像春天里嫩绿的柳条和柔软的小草。', rhyme: '绞丝织绿叶，草地绿油油。', words: ['绿色', '绿叶', '绿草'], sentence: '春天来了，大树长出了嫩绿的新叶子。', islandId: 'colors', strokeCount: 11 },
+  { char: '白', pinyin: 'bái', meaning: '白色、洁白无瑕', visualEmoji: '☁️', visualHint: '“日”字头上多一撇，像光芒四射的洁白亮光。', rhyme: '日字戴小撇，白云雪白白。', words: ['白云', '白色', '白雪'], sentence: '小兔子绒绒有一身雪白柔软的毛。', islandId: 'colors', strokeCount: 5 },
+  { char: '黑', pinyin: 'hēi', meaning: '黑色、夜晚天空', visualEmoji: '🌌', visualHint: '烟囱冒出黑烟，下面四点像燃烧的炭火。', rhyme: '四点小炭火，夜空黑漆漆。', words: ['黑色', '天黑', '黑板'], sentence: '天黑了，弯弯的月亮和星星出来值班啦。', islandId: 'colors', strokeCount: 12 },
+  { char: '金', pinyin: 'jīn', meaning: '金色、闪亮金属', visualEmoji: '🪙', visualHint: '大山下面埋藏着两块亮闪闪的金子。', rhyme: '人字盖王字，两点金闪闪。', words: ['金色', '金鱼', '金黄'], sentence: '金色的阳光洒在草地上暖洋洋的。', islandId: 'colors', strokeCount: 8 },
+  { char: '光', pinyin: 'guāng', meaning: '光芒、阳光', visualEmoji: '✨', visualHint: '像一个人头顶着一团明亮的小火焰照亮前方。', rhyme: '小字站在儿字上，发出耀眼的光芒。', words: ['阳光', '月光', '灯光'], sentence: '清晨的第一缕阳光照进了小窗户。', islandId: 'colors', strokeCount: 6 },
+
+  // 9. 活力动作岛
+  { char: '看', pinyin: 'kàn', meaning: '观看、看见', visualEmoji: '👀', visualHint: '一只小手搭在眼睛（目）上面，向远处仔细望去！', rhyme: '手搭眼睛上，向着远处看。', words: ['看见', '看书', '好看'], sentence: '小兔子站在山顶，看见了一道七色彩虹。', islandId: 'actions', strokeCount: 9 },
+  { char: '听', pinyin: 'tīng', meaning: '倾听、听故事', visualEmoji: '🎧', visualHint: '左边一个口在讲故事，右边认真听讲。', rhyme: '竖起小耳朵，认真听故事。', words: ['听讲', '好听', '听歌'], sentence: '我最喜欢每天睡前听一个互动故事。', islandId: 'actions', strokeCount: 7 },
+  { char: '说', pinyin: 'shuō', meaning: '说话、讲故事', visualEmoji: '💬', visualHint: '言字旁代表话语，笑眯眯地把心里话说出来。', rhyme: '言字旁加兑，礼貌会说话。', words: ['说话', '说明', '听说'], sentence: '见到老师和同学，要大声说早上好。', islandId: 'actions', strokeCount: 9 },
+  { char: '读', pinyin: 'dú', meaning: '朗读、阅读', visualEmoji: '📖', visualHint: '言字旁加卖，大声把书本上的好词好句读出来。', rhyme: '翻开故事书，大声来朗读。', words: ['读书', '朗读', '阅读'], sentence: '每天坚持读书，就能认识越来越多的新字。', islandId: 'actions', strokeCount: 10 },
+  { char: '写', pinyin: 'xiě', meaning: '写字、书写', visualEmoji: '✏️', visualHint: '握好小铅笔，在米字格里工工整整写汉字。', rhyme: '秃宝盖下与，认真来写字。', words: ['写字', '书写', '听写'], sentence: '按照正确笔顺写字，汉字写得真漂亮。', islandId: 'actions', strokeCount: 5 },
+  { char: '走', pinyin: 'zǒu', meaning: '走路、行走', visualEmoji: '🚶', visualHint: '上面是土，下面迈开脚步在大地上稳稳走。', rhyme: '土字底下迈大步，昂首挺胸向前走。', words: ['走路', '行走', '走开'], sentence: '过马路时要牵着大人的手慢慢走。', islandId: 'actions', strokeCount: 7 },
+  { char: '跑', pinyin: 'pǎo', meaning: '奔跑、跑步', visualEmoji: '🏃', visualHint: '足字旁表示用脚丫，撒开小腿飞快地奔跑！', rhyme: '足字旁加包，操场快乐跑。', words: ['跑步', '奔跑', '快跑'], sentence: '小兔子和好朋友在绿绿的草坪上赛跑。', islandId: 'actions', strokeCount: 12 },
+  { char: '飞', pinyin: 'fēi', meaning: '飞翔、飞机', visualEmoji: '🦋', visualHint: '像一只小鸟展开宽宽的翅膀，轻轻飞上蓝天。', rhyme: '展开小翅膀，飞上大蓝天。', words: ['飞机', '飞翔', '飞鸟'], sentence: '五彩的蝴蝶在花丛中自由自在地飞。', islandId: 'actions', strokeCount: 3 },
+
+  // 10. 小学启航岛
+  { char: '书', pinyin: 'shū', meaning: '书本、图书', visualEmoji: '📚', visualHint: '像一只手握着毛笔，在纸上记下精彩的故事。', rhyme: '横折横折钩，一竖加一点，书本真好看。', words: ['书本', '书包', '读书'], sentence: '书包里整整齐齐装着我心爱的绘本书。', islandId: 'school', strokeCount: 4 },
+  { char: '本', pinyin: 'běn', meaning: '本子、树根', visualEmoji: '📓', visualHint: '“木”字树干底下画一短横，指着大树最重要的根部。', rhyme: '木字底下一短横，作业本子写工整。', words: ['本子', '书本', '本来'], sentence: '我在田字格本子上写满了工整的汉字。', islandId: 'school', strokeCount: 5 },
+  { char: '笔', pinyin: 'bǐ', meaning: '铅笔、画笔', visualEmoji: '🖍️', visualHint: '上面竹字头是竹笔杆，下面毛字是柔软笔尖！', rhyme: '竹字头下是个毛，写字画画全靠它。', words: ['铅笔', '画笔', '毛笔'], sentence: '用彩色画笔把奇幻岛画在纸上吧。', islandId: 'school', strokeCount: 10 },
+  { char: '画', pinyin: 'huà', meaning: '画画、图画', visualEmoji: '🖼️', visualHint: '框框里装着一块田野风景，变成了一幅美丽的画！', rhyme: '大框框里画田野，挂在墙上真好看。', words: ['画画', '图画', '画家'], sentence: '我给小兔子绒绒画了一顶漂亮的小草帽。', islandId: 'school', strokeCount: 8 },
+  { char: '字', pinyin: 'zì', meaning: '汉字、写字', visualEmoji: '🔤', visualHint: '宝盖头小屋顶下面，住着一个爱学习的小孩子（子）。', rhyme: '屋顶底下小孩子，天天快乐认汉字。', words: ['汉字', '写字', '识字'], sentence: '每个中国汉字背后都藏着有趣的故事。', islandId: 'school', strokeCount: 6 },
+  { char: '学', pinyin: 'xué', meaning: '学习、小学', visualEmoji: '🎓', visualHint: '小孩子在屋檐下开心学习新知识，马上就要上小学啦！', rhyme: '三点小火花，屋檐下小学娃。', words: ['小学', '学习', '同学'], sentence: '背上新书包，我马上要成为小学生啦！', islandId: 'school', strokeCount: 8 },
+  { char: '生', pinyin: 'shēng', meaning: '生长、学生、生日', visualEmoji: '🌱', visualHint: '小草芽冲破泥土，努力向上生长的样子。', rhyme: '小芽破土长，快乐小学生。', words: ['学生', '生日', '生长'], sentence: '祝你生日快乐，天天开心健康成长！', islandId: 'school', strokeCount: 5 },
+  { char: '友', pinyin: 'yǒu', meaning: '朋友、友好', visualEmoji: '🤝', visualHint: '两只温暖的小手紧紧拉在一起，就是好朋友。', rhyme: '横撇加个又，牵手好朋友。', words: ['朋友', '友好', '友谊'], sentence: '在小学里，我会交到许多热情的新朋友。', islandId: 'school', strokeCount: 4 },
+
+  // 11. 田园丰收岛
+  { char: '米', pinyin: 'mǐ', meaning: '大米、米饭', visualEmoji: '🍚', visualHint: '中间十字像稻穗，四周四粒饱满洁白的米粒。', rhyme: '中间一个木，四粒香米粒。', words: ['大米', '米饭', '玉米'], sentence: '粒粒皆辛苦，香喷喷的大米饭要吃光光。', islandId: 'harvest', strokeCount: 6 },
+  { char: '果', pinyin: 'guǒ', meaning: '水果、果实', visualEmoji: '🍎', visualHint: '一棵大树（木）的树梢上，结出了圆圆甜甜的果实（日/田）！', rhyme: '木字上面结圆果，水果甜甜营养多。', words: ['水果', '苹果', '果实'], sentence: '每天吃点新鲜水果，身体棒棒不生病。', islandId: 'harvest', strokeCount: 8 },
+  { char: '瓜', pinyin: 'guā', meaning: '西瓜、南瓜', visualEmoji: '🍉', visualHint: '弯弯的瓜藤中间，吊着一个圆滚滚的大甜瓜。', rhyme: '两根绿瓜藤，中间结大瓜。', words: ['西瓜', '南瓜', '黄瓜'], sentence: '院子里的瓜藤上结出了圆滚滚的大西瓜。', islandId: 'harvest', strokeCount: 5 },
+  { char: '豆', pinyin: 'dòu', meaning: '豆子、土豆', visualEmoji: '🫘', visualHint: '像古时候盛放美味豆子的小高脚碗。', rhyme: '一横一口两小点，下面长横稳托碗。', words: ['豆子', '土豆', '红豆'], sentence: '妈妈煮的红豆粥喝起来又暖又甜。', islandId: 'harvest', strokeCount: 7 },
+  { char: '草', pinyin: 'cǎo', meaning: '小草、草地', visualEmoji: '🌱', visualHint: '草字头下面是个“早”，清晨太阳一照，小草最早醒来！', rhyme: '草字头下是个早，绿绿草地任我跑。', words: ['小草', '草地', '草莓'], sentence: '春雨过后，软软的草地像绿色的大地毯。', islandId: 'harvest', strokeCount: 9 },
+  { char: '叶', pinyin: 'yè', meaning: '树叶、叶子', visualEmoji: '🍃', visualHint: '左边一口右边十，一片片树叶在风中沙沙跳舞。', rhyme: '一口加上十，翠绿小树叶。', words: ['树叶', '叶子', '荷叶'], sentence: '小青蛙把圆圆的荷叶当成大舞台。', islandId: 'harvest', strokeCount: 5 },
+  { char: '林', pinyin: 'lín', meaning: '树林、森林', visualEmoji: '🌲', visualHint: '两棵“木”并排站在一起，变成了一片小树林！', rhyme: '双木成林，小鸟在林中唱歌。', words: ['树林', '竹林', '森林'], sentence: '阳光穿过绿色的树林，洒下点点光斑。', islandId: 'harvest', strokeCount: 8 },
+  { char: '森', pinyin: 'sēn', meaning: '大森林、茂密', visualEmoji: '🌳', visualHint: '三棵“木”叠在一起，树木多得数不清，就是大森林！', rhyme: '三木变成森，动物快乐住森林。', words: ['森林', '大森林'], sentence: '茂密的大森林里住着小兔、小熊和小鸟。', islandId: 'harvest', strokeCount: 12 },
+
+  // 12. 快乐成长岛
+  { char: '乐', pinyin: 'lè', meaning: '快乐、开心', visualEmoji: '😄', visualHint: '像古代悦耳的乐器，敲起来大家都很快乐！', rhyme: '每天哈哈笑，快乐没烦恼。', words: ['快乐', '开心', '乐园'], sentence: '在绒耳奇幻岛边玩边学，真是太快乐了！', islandId: 'growth', strokeCount: 5 },
+  { char: '笑', pinyin: 'xiào', meaning: '微笑、大笑', visualEmoji: '😊', visualHint: '上面竹字头弯弯的，像开心时眯成月牙的两只眼睛！', rhyme: '竹字头下是个夭，眉眼弯弯哈哈笑。', words: ['笑脸', '微笑', '大笑'], sentence: '小兔子露出甜甜的笑脸向大家打招呼。', islandId: 'growth', strokeCount: 10 },
+  { char: '好', pinyin: 'hǎo', meaning: '美好、友好', visualEmoji: '👍', visualHint: '左边妈妈（女）温柔地抱着小宝宝（子），多么美好！', rhyme: '女字配子字，大家都是好朋友。', words: ['好看', '好朋友', '早上好'], sentence: '互相帮助、懂得分享就是好孩子。', islandId: 'growth', strokeCount: 6 },
+  { char: '多', pinyin: 'duō', meaning: '很多、丰富', visualEmoji: '✨', visualHint: '两个“夕”叠在一起，星星多得一闪一闪数不完！', rhyme: '两个夕字叠一起，星星多得数不清。', words: ['很多', '多少', '多多'], sentence: '今天的冒险让我学会了好多新知识。', islandId: 'growth', strokeCount: 6 },
+  { char: '少', pinyin: 'shǎo', meaning: '很少、少年', visualEmoji: '🎈', visualHint: '“小”字下面斜斜一撇，表示数量不多，也指少年儿童。', rhyme: '小字底下加一撇，不多不少刚正好。', words: ['多少', '少年', '很少'], sentence: '少吃糖果多刷牙，牙齿健康白又亮。', islandId: 'growth', strokeCount: 4 },
+  { char: '长', pinyin: 'cháng', meaning: '长长的、长大', visualEmoji: '🦒', visualHint: '像飘逸的长头发，也表示小宝宝一天天长大！', rhyme: '撇横竖提加一捺，小兔长着长耳朵。', words: ['长大', '长颈鹿', '长短'], sentence: '小兔子绒绒有一对长长的毛绒大耳朵。', islandId: 'growth', strokeCount: 4 },
+  { char: '高', pinyin: 'gāo', meaning: '高大、高兴', visualEmoji: '🏔️', visualHint: '像一座层层叠叠、耸入云霄的高高小楼塔！', rhyme: '点横口字盖高楼，山高楼高个子高。', words: ['高兴', '高山', '高大'], sentence: '解开一道数独难题，我心里真高兴！', islandId: 'growth', strokeCount: 10 },
+  { char: '快', pinyin: 'kuài', meaning: '快速、快乐', visualEmoji: '🚀', visualHint: '竖心旁代表心情，心情爽快跑得又快！', rhyme: '竖心旁加夬，快乐跑得快。', words: ['快乐', '快跑', '飞快'], sentence: '小火车呜呜响，飞快地开往下一站。', islandId: 'growth', strokeCount: 7 },
 ];
 
 export const HANZI_MAP: Record<string, HanziItem> = Object.fromEntries(

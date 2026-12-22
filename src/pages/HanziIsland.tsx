@@ -28,6 +28,37 @@ function shuffle<T>(arr: T[]): T[] {
   return copy;
 }
 
+// Curated high-frequency 2-char vocabulary pairs built from our 96 characters for "组词连连看"
+const WORD_PAIRS: [string, string, string][] = [
+  ['日', '出', '🌅'], ['白', '云', '☁️'], ['大', '山', '⛰️'], ['小', '鱼', '🐟'],
+  ['西', '瓜', '🍉'], ['春', '天', '🌷'], ['夏', '天', '☀️'], ['秋', '风', '🍁'],
+  ['冬', '天', '⛄'], ['蓝', '天', '🌤️'], ['绿', '叶', '🍃'], ['红', '花', '🌸'],
+  ['月', '光', '🌙'], ['阳', '光', '✨'], ['水', '果', '🍎'], ['小', '鸟', '🐦'],
+  ['书', '本', '📚'], ['写', '字', '✏️'], ['读', '书', '📖'], ['森', '林', '🌳'],
+  ['快', '乐', '😄'], ['高', '山', '🏔️'], ['长', '大', '🌱'], ['小', '学', '🎓'],
+  ['好', '友', '🤝'], ['大', '米', '🍚'], ['小', '草', '🌿'], ['白', '雪', '❄️'],
+  ['下', '雨', '🌧️'], ['上', '学', '🎒'], ['飞', '鸟', '🕊️'], ['火', '山', '🌋'],
+];
+
+interface WordTile {
+  uid: string;
+  char: string;
+  pairId: number;
+  word: string;
+  emoji: string;
+}
+
+function buildWordConnectRound(): WordTile[] {
+  const picked = shuffle(WORD_PAIRS).slice(0, 4);
+  const tiles: WordTile[] = [];
+  picked.forEach(([a, b, emoji], idx) => {
+    const word = `${a}${b}`;
+    tiles.push({ uid: `${idx}-a`, char: a, pairId: idx, word, emoji });
+    tiles.push({ uid: `${idx}-b`, char: b, pairId: idx, word, emoji });
+  });
+  return shuffle(tiles);
+}
+
 export const HanziIsland: React.FC = () => {
   const { state, recordHanziMastery, awardStars, setImmersiveMode, triggerConfetti } = useApp();
   const [selectedIslandId, setSelectedIslandId] = useState<string>(HANZI_ISLANDS[0].id);
@@ -37,11 +68,18 @@ export const HanziIsland: React.FC = () => {
   // Review bubble game state
   const [reviewMode, setReviewMode] = useState(false);
 
+  // Higher-tier Word Connect ("组词连连看") game state
+  const [wordGameMode, setWordGameMode] = useState(false);
+  const [wordTiles, setWordTiles] = useState<WordTile[]>(() => buildWordConnectRound());
+  const [pickedUid, setPickedUid] = useState<string | null>(null);
+  const [matchedPairs, setMatchedPairs] = useState<number[]>([]);
+  const [wordGameMsg, setWordGameMsg] = useState('点两个汉字把它们拼成词语吧！');
+
   // Auto-enable distraction-free immersive focus during character lesson or review challenge
   useEffect(() => {
-    setImmersiveMode(Boolean(activeChar) || reviewMode);
+    setImmersiveMode(Boolean(activeChar) || reviewMode || wordGameMode);
     return () => setImmersiveMode(false);
-  }, [activeChar, reviewMode, setImmersiveMode]);
+  }, [activeChar, reviewMode, wordGameMode, setImmersiveMode]);
   const [reviewIndex, setReviewIndex] = useState(0);
   const [reviewFeedback, setReviewFeedback] = useState<string>('');
 
@@ -191,6 +229,119 @@ export const HanziIsland: React.FC = () => {
       speakZh(`这是${picked.char}，再找找${currentReviewTarget.char}`);
     }
   };
+
+  const startWordGame = () => {
+    playTap();
+    setWordGameMode(true);
+    setWordTiles(buildWordConnectRound());
+    setPickedUid(null);
+    setMatchedPairs([]);
+    setWordGameMsg('点两个汉字把它们拼成词语吧！');
+  };
+
+  const handleWordTileTap = (tile: WordTile) => {
+    if (matchedPairs.includes(tile.pairId)) return;
+    if (pickedUid === tile.uid) {
+      setPickedUid(null);
+      return;
+    }
+    playTap();
+    if (!pickedUid) {
+      setPickedUid(tile.uid);
+      setWordGameMsg(`选了「${tile.char}」，快找哪个字能和它组成词语？`);
+      return;
+    }
+    const first = wordTiles.find((t) => t.uid === pickedUid);
+    if (!first) {
+      setPickedUid(tile.uid);
+      return;
+    }
+    if (first.pairId === tile.pairId) {
+      playSuccess();
+      const nextMatched = [...matchedPairs, tile.pairId];
+      setMatchedPairs(nextMatched);
+      setPickedUid(null);
+      setWordGameMsg(`太棒啦！拼出了词语「${tile.word}」${tile.emoji}！`);
+      speakZh(tile.word);
+      if (nextMatched.length === 4) {
+        playCelebration();
+        awardStars(4, '完成高阶组词连连看！');
+      }
+    } else {
+      playTryAgain();
+      setPickedUid(null);
+      setWordGameMsg(`「${first.char}」和「${tile.char}」不是一对哦，换个组合试试！`);
+    }
+  };
+
+  // Higher-Tier Word Connect Game View
+  if (wordGameMode) {
+    const allCleared = matchedPairs.length === 4;
+    return (
+      <div className="max-w-3xl mx-auto px-4 sm:px-6 pt-5 pb-20">
+        <button
+          type="button"
+          onClick={() => setWordGameMode(false)}
+          className="btn-tactile inline-flex items-center gap-2 px-4 h-10 rounded-full bg-white border border-[#E6DFD1] text-sm font-bold text-[#334656] cursor-pointer mb-4"
+        >
+          <ArrowLeft className="w-4 h-4" />
+          <span>返回汉字岛</span>
+        </button>
+
+        <div className="bg-white rounded-[2rem] p-5 sm:p-8 border border-[#E6DFD1] shadow-sm text-center">
+          <p className="text-sm font-extrabold text-[#E06D14] tabular-nums">
+            高阶词汇挑战 · 已拼出 {matchedPairs.length} / 4 组词语
+          </p>
+          <h2 className="mt-1 text-2xl font-extrabold text-[#1F2D3A]">汉字组词连连看</h2>
+
+          <div className="mt-4 max-w-md mx-auto">
+            <RongrongGuide
+              mood={allCleared ? 'cheer' : 'idle'}
+              message={wordGameMsg}
+            />
+          </div>
+
+          <div className="mt-6 grid grid-cols-4 gap-2.5 sm:gap-4 max-w-lg mx-auto">
+            {wordTiles.map((tile) => {
+              const isMatched = matchedPairs.includes(tile.pairId);
+              const isSelected = pickedUid === tile.uid;
+              return (
+                <button
+                  key={tile.uid}
+                  type="button"
+                  onClick={() => handleWordTileTap(tile)}
+                  disabled={isMatched}
+                  className={`btn-tactile aspect-square rounded-2xl sm:rounded-3xl border-2 font-hanzi text-4xl sm:text-5xl font-bold flex flex-col items-center justify-center cursor-pointer ${
+                    isMatched
+                      ? 'bg-[#ECF9F2] border-[#BFE6D0] text-[#248F5F] opacity-55'
+                      : isSelected
+                        ? 'bg-[#FFF4E4] border-[#E06D14] text-[#C45B0B] scale-105 shadow-md'
+                        : 'bg-[#FFFDF7] border-[#E6DFD1] text-[#1F2D3A] hover:border-[#248F5F]'
+                  }`}
+                >
+                  <span>{tile.char}</span>
+                  {isMatched && <span className="text-base mt-0.5">{tile.emoji}</span>}
+                </button>
+              );
+            })}
+          </div>
+
+          {allCleared && (
+            <div className="mt-6 flex justify-center gap-3 animate-pop-in">
+              <button
+                type="button"
+                onClick={startWordGame}
+                className="btn-tactile inline-flex items-center gap-2 px-7 py-3.5 rounded-full bg-[#248F5F] text-white font-extrabold text-base cursor-pointer"
+              >
+                <Sparkles className="w-5 h-5" />
+                <span>再来一组新词语</span>
+              </button>
+            </div>
+          )}
+        </div>
+      </div>
+    );
+  }
 
   // Review Challenge View
   if (reviewMode && currentReviewTarget) {
@@ -569,20 +720,31 @@ export const HanziIsland: React.FC = () => {
         <div>
           <h1 className="text-3xl font-extrabold text-[#1F2D3A]">趣味汉字岛</h1>
           <p className="mt-1 text-[17px] text-[#526475]">
-            精选 48 个幼小衔接高频启蒙字，每字 4 步微游戏（已掌握 {masteredCount} / {HANZI_LIST.length} 字）。
+            精选 {HANZI_LIST.length} 个部编版幼小衔接高频字（12 大主题岛），已掌握 {masteredCount} / {HANZI_LIST.length} 字。
           </p>
         </div>
 
-        {reviewQueue.length > 0 && (
+        <div className="flex flex-wrap gap-2">
           <button
             type="button"
-            onClick={startReviewGame}
-            className="btn-tactile inline-flex items-center gap-2 px-5 py-3 rounded-full bg-[#FFF4E4] hover:bg-[#FDE8C8] text-[#B85408] font-extrabold text-sm border border-[#F5D3A0] cursor-pointer shrink-0"
+            onClick={startWordGame}
+            className="btn-tactile inline-flex items-center gap-2 px-5 py-2.5 rounded-full bg-[#248F5F] hover:bg-[#1C754D] text-white font-extrabold text-sm cursor-pointer shrink-0"
           >
-            <RefreshCw className="w-4 h-4" />
-            <span>今日复习泡泡（{reviewQueue.length} 字）</span>
+            <Sparkles className="w-4 h-4" />
+            <span>高阶：组词连连看</span>
           </button>
-        )}
+
+          {reviewQueue.length > 0 && (
+            <button
+              type="button"
+              onClick={startReviewGame}
+              className="btn-tactile inline-flex items-center gap-2 px-5 py-2.5 rounded-full bg-[#FFF4E4] hover:bg-[#FDE8C8] text-[#B85408] font-extrabold text-sm border border-[#F5D3A0] cursor-pointer shrink-0"
+            >
+              <RefreshCw className="w-4 h-4" />
+              <span>复习泡泡（{reviewQueue.length}）</span>
+            </button>
+          )}
+        </div>
       </div>
 
       {/* Island Theme Selector (Segmented Tabs) */}

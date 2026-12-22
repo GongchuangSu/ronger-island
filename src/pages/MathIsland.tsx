@@ -3,37 +3,59 @@ import {
   ArrowRight,
   Brain,
   CheckCircle2,
+  Dices,
   Eraser,
   Lightbulb,
+  Pencil,
   RotateCcw,
   Sparkles,
   Volume2,
+  Zap,
 } from 'lucide-react';
 import {
   BALANCE_PROBLEMS,
   LOGIC_PROBLEMS,
   PATTERN_PROBLEMS,
   SUDOKU_ICONS,
-  SUDOKU_PUZZLES,
-  type SudokuPuzzle,
+  generateCalcProblem,
+  generateRandomBalance,
+  generateRandomPattern,
+  type BalanceProblem,
+  type CalcProblem,
+  type CalcTier,
+  type PatternProblem,
 } from '../data/mathData';
+import {
+  generateSudoku,
+  type GeneratedSudoku,
+  type SudokuDifficulty,
+  type SudokuSize,
+} from '../utils/sudokuGenerator';
 import { useApp } from '../store/AppContext';
 import { RongrongGuide } from '../components/RongrongGuide';
 import { PinyinText } from '../components/PinyinText';
 import { playCelebration, playSuccess, playTap, playTryAgain } from '../utils/sound';
 import { speakZh } from '../utils/speech';
 
-type MathSubTab = 'sudoku' | 'balance' | 'pattern' | 'logic';
+type MathSubTab = 'sudoku' | 'balance' | 'pattern' | 'logic' | 'calc';
+
+const SUDOKU_PRESETS: { size: SudokuSize; difficulty: SudokuDifficulty; label: string }[] = [
+  { size: 4, difficulty: '启蒙', label: '4×4 启蒙' },
+  { size: 4, difficulty: '进阶', label: '4×4 进阶' },
+  { size: 6, difficulty: '进阶', label: '6×6 进阶' },
+  { size: 6, difficulty: '高手', label: '6×6 高手' },
+  { size: 9, difficulty: '高手', label: '9×9 挑战' },
+  { size: 9, difficulty: '大师', label: '9×9 大师' },
+];
 
 function cloneBoard(grid: number[][]): number[][] {
   return grid.map((row) => [...row]);
 }
 
-function getConflicts(puzzle: SudokuPuzzle, board: number[][]): Set<string> {
+function getConflicts(puzzle: GeneratedSudoku, board: number[][]): Set<string> {
   const conflicts = new Set<string>();
   const n = puzzle.size;
 
-  // Row & column checks
   for (let i = 0; i < n; i++) {
     const rowSeen = new Map<number, [number, number][]>();
     const colSeen = new Map<number, [number, number][]>();
@@ -59,7 +81,6 @@ function getConflicts(puzzle: SudokuPuzzle, board: number[][]): Set<string> {
     });
   }
 
-  // Box checks
   for (let br = 0; br < n; br += puzzle.boxRows) {
     for (let bc = 0; bc < n; bc += puzzle.boxCols) {
       const boxSeen = new Map<number, [number, number][]>();
@@ -83,42 +104,60 @@ function getConflicts(puzzle: SudokuPuzzle, board: number[][]): Set<string> {
 }
 
 export const MathIsland: React.FC = () => {
-  const { state, recordSudokuComplete, recordMathSolved } = useApp();
+  const { state, recordSudokuComplete, recordMathSolved, awardStars } = useApp();
   const [subTab, setSubTab] = useState<MathSubTab>('sudoku');
 
-  // --- SUDOKU STATE ---
-  const [puzzleIdx, setPuzzleIdx] = useState(0);
-  const puzzle = SUDOKU_PUZZLES[puzzleIdx];
+  // --- INFINITE SUDOKU STATE (4x4 / 6x6 / 9x9 + Pencil Notes) ---
+  const [presetIdx, setPresetIdx] = useState(0);
+  const [puzzle, setPuzzle] = useState<GeneratedSudoku>(() => generateSudoku(4, '启蒙'));
   const [sudokuSkin, setSudokuSkin] = useState<'emoji' | 'number'>('emoji');
-  const [board, setBoard] = useState<number[][]>(() => cloneBoard(SUDOKU_PUZZLES[0].initial));
+  const [board, setBoard] = useState<number[][]>(() => cloneBoard(puzzle.initial));
+  const [notes, setNotes] = useState<Record<string, number[]>>({});
+  const [pencilMode, setPencilMode] = useState(false);
   const [selectedCell, setSelectedCell] = useState<[number, number] | null>(null);
-  const [sudokuMsg, setSudokuMsg] = useState('先点一个空白格子，再从下面选图案放进去，每行、每列和每个小房子都不能重复哦！');
+  const [sudokuMsg, setSudokuMsg] = useState(
+    '先点一个空白格子，再从下面选图案放进去，每行、每列和每个小房子都不能重复哦！'
+  );
   const [sudokuSolved, setSudokuSolved] = useState(false);
 
   const conflicts = useMemo(() => getConflicts(puzzle, board), [puzzle, board]);
+  const effectiveSkin = puzzle.size === 9 ? 'number' : sudokuSkin;
+  const highlightedValue =
+    selectedCell && board[selectedCell[0]]?.[selectedCell[1]] !== 0
+      ? board[selectedCell[0]][selectedCell[1]]
+      : null;
 
-  const loadPuzzle = (idx: number) => {
+  const startSudokuPreset = (idx: number) => {
     playTap();
-    const target = SUDOKU_PUZZLES[idx];
-    setPuzzleIdx(idx);
-    setBoard(cloneBoard(target.initial));
+    const preset = SUDOKU_PRESETS[idx];
+    const nextPuzzle = generateSudoku(preset.size, preset.difficulty);
+    setPresetIdx(idx);
+    setPuzzle(nextPuzzle);
+    setBoard(cloneBoard(nextPuzzle.initial));
+    setNotes({});
     setSelectedCell(null);
     setSudokuSolved(false);
-    setSudokuMsg(`挑战${target.title}！点一个空格子开始吧。`);
-    if (target.size === 6 && sudokuSkin === 'emoji') {
-      // Both emoji and number work for 6x6 too! Keep user preference
-    }
+    setPencilMode(false);
+    setSudokuMsg(`新的一局「${nextPuzzle.title}」来啦！点一个空格子开始推理吧。`);
+  };
+
+  const resetCurrentSudoku = () => {
+    playTap();
+    setBoard(cloneBoard(puzzle.initial));
+    setNotes({});
+    setSelectedCell(null);
+    setSudokuSolved(false);
+    setSudokuMsg('已清空本局重来，再试一次吧！');
   };
 
   const handleCellClick = (r: number, c: number) => {
-    if (sudokuSolved) return;
-    if (puzzle.initial[r][c] !== 0) {
-      playTap();
-      setSudokuMsg('这是题目送给你的固定线索，点白色空格子来填哦！');
-      return;
-    }
     playTap();
     setSelectedCell([r, c]);
+    if (puzzle.initial[r][c] !== 0) {
+      const val = board[r][c];
+      const label = effectiveSkin === 'emoji' ? SUDOKU_ICONS[val]?.name || val : `数字 ${val}`;
+      setSudokuMsg(`已高亮全部「${label}」，看看哪个小房子还缺它！`);
+    }
   };
 
   const handlePlaceValue = (val: number) => {
@@ -129,46 +168,76 @@ export const MathIsland: React.FC = () => {
       return;
     }
     const [r, c] = selectedCell;
+    if (puzzle.initial[r][c] !== 0) {
+      playTryAgain();
+      setSudokuMsg('这是题目固定的线索格，点白色空格子来填哦！');
+      return;
+    }
+
+    const cellKey = `${r}-${c}`;
+
+    // Pencil notes mode (candidate drafting for 6x6 / 9x9 higher-tier play)
+    if (pencilMode && val !== 0) {
+      playTap();
+      setNotes((prev) => {
+        const curr = prev[cellKey] || [];
+        const nextList = curr.includes(val)
+          ? curr.filter((x) => x !== val)
+          : [...curr, val].sort((a, b) => a - b);
+        return { ...prev, [cellKey]: nextList };
+      });
+      setSudokuMsg('已用铅笔做好候选小记号，关闭铅笔即可正式填入！');
+      return;
+    }
+
     const next = cloneBoard(board);
     next[r][c] = val;
     setBoard(next);
+    if (val !== 0) {
+      setNotes((prev) => {
+        const copy = { ...prev };
+        delete copy[cellKey];
+        return copy;
+      });
+    }
 
-    const nextConflicts = getConflicts(puzzle, next);
     if (val === 0) {
       playTap();
+      setNotes((prev) => {
+        const copy = { ...prev };
+        delete copy[cellKey];
+        return copy;
+      });
       setSudokuMsg('已经擦掉啦，换一个试试吧！');
       return;
     }
 
-    if (nextConflicts.has(`${r}-${c}`)) {
+    const nextConflicts = getConflicts(puzzle, next);
+    if (nextConflicts.has(cellKey)) {
       playTryAgain();
-      const label = sudokuSkin === 'emoji' ? SUDOKU_ICONS[val].name : `数字 ${val}`;
+      const label = effectiveSkin === 'emoji' ? SUDOKU_ICONS[val]?.name || val : `数字 ${val}`;
       const msg = `呀，同一行、同一列或小房子里已经有「${label}」啦，换一个试试吧！`;
       setSudokuMsg(msg);
-      speakZh(msg);
       return;
     }
 
     playSuccess();
 
-    // Check if complete with zero conflicts
     const allFilled = next.every((row) => row.every((cell) => cell !== 0));
     if (allFilled && nextConflicts.size === 0) {
       setSudokuSolved(true);
       playCelebration();
-      const doneMsg = `太厉害啦！你成功解开了${puzzle.title}，绒绒送你 5 颗小星星！`;
-      setSudokuMsg(doneMsg);
-      speakZh(doneMsg);
-      recordSudokuComplete(puzzle.title);
+      const rewardLabel = puzzle.size === 9 ? '9×9 大师数独' : puzzle.title;
+      setSudokuMsg(`太厉害啦！你成功解开了${rewardLabel}！点“随机换新局”可以无限挑战！`);
+      recordSudokuComplete(rewardLabel);
     } else {
-      setSudokuMsg('放得真准！继续找下一个空格子吧！');
+      setSudokuMsg('放得真准！继续推理下一个空格子吧！');
     }
   };
 
   const handleSudokuHint = () => {
     if (sudokuSolved) return;
     playTap();
-    // Prefer selected empty/wrong cell, otherwise find first empty or wrong cell
     let target: [number, number] | null = null;
     if (
       selectedCell &&
@@ -195,10 +264,8 @@ export const MathIsland: React.FC = () => {
     setBoard(next);
     setSelectedCell([r, c]);
 
-    const label = sudokuSkin === 'emoji' ? SUDOKU_ICONS[correctVal].name : `数字 ${correctVal}`;
-    const msg = `绒绒悄悄帮你填好了第 ${r + 1} 行第 ${c + 1} 列的「${label}」！`;
-    setSudokuMsg(msg);
-    speakZh(msg);
+    const label = effectiveSkin === 'emoji' ? SUDOKU_ICONS[correctVal]?.name || correctVal : `数字 ${correctVal}`;
+    setSudokuMsg(`绒绒帮你填好了第 ${r + 1} 行第 ${c + 1} 列的「${label}」！`);
 
     const nextConflicts = getConflicts(puzzle, next);
     if (next.every((row) => row.every((cell) => cell !== 0)) && nextConflicts.size === 0) {
@@ -208,12 +275,13 @@ export const MathIsland: React.FC = () => {
     }
   };
 
-  // --- BALANCE (等量代换) STATE ---
+  // --- BALANCE (等量代换 + 无限随机) ---
   const [balIdx, setBalIdx] = useState(0);
+  const [customBal, setCustomBal] = useState<BalanceProblem | null>(null);
   const [balSolved, setBalSolved] = useState(false);
   const [balHintOpen, setBalHintOpen] = useState(false);
   const [balFeedback, setBalFeedback] = useState('');
-  const balProblem = BALANCE_PROBLEMS[balIdx];
+  const balProblem = customBal || BALANCE_PROBLEMS[balIdx];
 
   const handleBalancePick = (val: number) => {
     if (balSolved) return;
@@ -227,12 +295,13 @@ export const MathIsland: React.FC = () => {
       playTryAgain();
       setBalHintOpen(true);
       setBalFeedback(`差一点点哦！小提示：${balProblem.hint}`);
-      speakZh(`再想一想哦，${balProblem.hint}`);
+      speakZh(balProblem.hint);
     }
   };
 
   const goBalance = (nextIdx: number) => {
     playTap();
+    setCustomBal(null);
     setBalIdx(nextIdx);
     setBalSolved(false);
     setBalHintOpen(false);
@@ -240,12 +309,22 @@ export const MathIsland: React.FC = () => {
     speakZh(BALANCE_PROBLEMS[nextIdx].questionSpeech);
   };
 
-  // --- PATTERN TRAIN (规律小火车) STATE ---
+  const nextRandomBalance = () => {
+    playTap();
+    const p = generateRandomBalance();
+    setCustomBal(p);
+    setBalSolved(false);
+    setBalHintOpen(false);
+    setBalFeedback('');
+  };
+
+  // --- PATTERN TRAIN (规律小火车 + 无限随机) ---
   const [patIdx, setPatIdx] = useState(0);
+  const [customPat, setCustomPat] = useState<PatternProblem | null>(null);
   const [patSolved, setPatSolved] = useState(false);
   const [patHintOpen, setPatHintOpen] = useState(false);
   const [patFeedback, setPatFeedback] = useState('');
-  const patProblem = PATTERN_PROBLEMS[patIdx];
+  const patProblem = customPat || PATTERN_PROBLEMS[patIdx];
 
   const handlePatternPick = (opt: string) => {
     if (patSolved) return;
@@ -259,19 +338,28 @@ export const MathIsland: React.FC = () => {
       playTryAgain();
       setPatHintOpen(true);
       setPatFeedback(`不对哦！绒绒提示：${patProblem.hint}`);
-      speakZh(`再仔细看看规律哦，${patProblem.hint}`);
+      speakZh(patProblem.hint);
     }
   };
 
   const goPattern = (nextIdx: number) => {
     playTap();
+    setCustomPat(null);
     setPatIdx(nextIdx);
     setPatSolved(false);
     setPatHintOpen(false);
     setPatFeedback('');
   };
 
-  // --- LOGIC THEATER (排队/移多补少/间隔思维) STATE ---
+  const nextRandomPattern = () => {
+    playTap();
+    setCustomPat(generateRandomPattern());
+    setPatSolved(false);
+    setPatHintOpen(false);
+    setPatFeedback('');
+  };
+
+  // --- LOGIC THEATER (排队 / 移多补少 / 间隔 / 鸡兔同笼 / 年龄 / 巧算) ---
   const [logIdx, setLogIdx] = useState(0);
   const [logSolved, setLogSolved] = useState(false);
   const [logHintOpen, setLogHintOpen] = useState(false);
@@ -290,7 +378,7 @@ export const MathIsland: React.FC = () => {
       playTryAgain();
       setLogHintOpen(true);
       setLogFeedback(`差一点点哦！看看图画提示：${logProblem.hint}`);
-      speakZh(`再数一数图画吧，${logProblem.hint}`);
+      speakZh(logProblem.hint);
     }
   };
 
@@ -303,27 +391,72 @@ export const MathIsland: React.FC = () => {
     speakZh(LOGIC_PROBLEMS[nextIdx].story);
   };
 
+  // --- CLEVER CALCULATION (⚡ 巧算大闯关 · 无限动态出题) ---
+  const [calcTier, setCalcTier] = useState<CalcTier>('basic20');
+  const [calcProblem, setCalcProblem] = useState<CalcProblem>(() => generateCalcProblem('basic20'));
+  const [calcStreak, setCalcStreak] = useState(0);
+  const [calcSolved, setCalcSolved] = useState(false);
+  const [calcHintOpen, setCalcHintOpen] = useState(false);
+  const [calcFeedback, setCalcFeedback] = useState('');
+
+  const switchCalcTier = (tier: CalcTier) => {
+    playTap();
+    setCalcTier(tier);
+    setCalcProblem(generateCalcProblem(tier));
+    setCalcSolved(false);
+    setCalcHintOpen(false);
+    setCalcFeedback('');
+  };
+
+  const handleCalcPick = (val: string) => {
+    if (calcSolved) return;
+    if (val === calcProblem.answer) {
+      playSuccess();
+      setCalcSolved(true);
+      const nextStreak = calcStreak + 1;
+      setCalcStreak(nextStreak);
+      setCalcFeedback(calcProblem.explanation);
+      if (nextStreak % 3 === 0) {
+        awardStars(3, `巧算连对 ${nextStreak} 题！`);
+      }
+    } else {
+      playTryAgain();
+      setCalcStreak(0);
+      setCalcHintOpen(true);
+      setCalcFeedback(`再算一次看看！${calcProblem.hint}`);
+    }
+  };
+
+  const nextCalc = () => {
+    playTap();
+    setCalcProblem(generateCalcProblem(calcTier));
+    setCalcSolved(false);
+    setCalcHintOpen(false);
+    setCalcFeedback('');
+  };
+
   const totalOlympiadCount =
     BALANCE_PROBLEMS.length + PATTERN_PROBLEMS.length + LOGIC_PROBLEMS.length;
 
   return (
-    <div className="max-w-6xl mx-auto px-4 sm:px-6 pt-6 pb-28">
-      <div className="flex flex-col md:flex-row md:items-end justify-between gap-4 mb-6">
+    <div className="max-w-6xl mx-auto px-4 sm:px-6 pt-5 sm:pt-6 pb-28">
+      <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-4 mb-5 sm:mb-6">
         <div>
           <h1 className="text-3xl font-extrabold text-[#1F2D3A]">思维数学岛</h1>
-          <p className="mt-1 text-[17px] text-[#526475]">
-            萌趣数独与一年级奥数思维启蒙（已通关 {state.completedSudoku} 局数独，攻克{' '}
-            {state.solvedMathIds.length}/{totalOlympiadCount} 道思维题）。
+          <p className="mt-1 text-base sm:text-[17px] text-[#526475]">
+            4×4 / 6×6 / 9×9 无限数独 + 五大奥数阶梯训练（已通关 {state.completedSudoku} 局数独，攻克{' '}
+            {state.solvedMathIds.length}/{totalOlympiadCount} 关）。
           </p>
         </div>
 
-        {/* Connected Mode Switcher (2x2 full-visibility grid on mobile, single row on sm+) */}
-        <div className="grid grid-cols-2 sm:inline-flex gap-1 bg-[#EFEAE0] p-1.5 rounded-2xl w-full sm:w-auto">
+        {/* 5-Mode Switcher (clean 3+2 wrap on mobile, single row on lg) */}
+        <div className="grid grid-cols-3 sm:inline-flex gap-1 bg-[#EFEAE0] p-1.5 rounded-2xl w-full sm:w-auto">
           {[
-            { id: 'sudoku', label: '🧩 萌趣数独' },
+            { id: 'sudoku', label: '🧩 无限数独' },
             { id: 'balance', label: '⚖️ 魔法天平' },
             { id: 'pattern', label: '🚂 规律火车' },
-            { id: 'logic', label: '🌳 思维剧场' },
+            { id: 'logic', label: '🌳 奥数剧场' },
+            { id: 'calc', label: '⚡ 巧算闯关' },
           ].map((t) => {
             const active = subTab === t.id;
             return (
@@ -334,7 +467,7 @@ export const MathIsland: React.FC = () => {
                   playTap();
                   setSubTab(t.id as MathSubTab);
                 }}
-                className={`px-3 sm:px-4 py-2.5 sm:py-2 rounded-xl text-sm font-extrabold whitespace-nowrap cursor-pointer transition-colors duration-150 ${
+                className={`px-2.5 sm:px-3.5 py-2 rounded-xl text-xs sm:text-sm font-extrabold whitespace-nowrap cursor-pointer transition-colors duration-150 ${
                   active ? 'bg-[#D95D39] text-white shadow-xs' : 'text-[#4A5B6B] hover:text-[#1F2D3A]'
                 }`}
               >
@@ -345,136 +478,191 @@ export const MathIsland: React.FC = () => {
         </div>
       </div>
 
-      {/* ================= TAB 1: KIDS SUDOKU ================= */}
+      {/* ================= TAB 1: INFINITE 4x4 / 6x6 / 9x9 SUDOKU ================= */}
       {subTab === 'sudoku' && (
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 sm:gap-6 items-start">
-          {/* Desktop Left Sidebar (on mobile, moves below board so Sudoku opens immediately above the fold!) */}
+          {/* Desktop Left Sidebar */}
           <div className="order-2 lg:order-1 lg:col-span-4 space-y-5">
             <div className="hidden lg:block bg-white rounded-[1.75rem] p-5 border border-[#E6DFD1] shadow-sm">
               <div className="flex items-center justify-between gap-2 mb-3">
-                <h2 className="text-lg font-extrabold text-[#1F2D3A]">选择数独关卡</h2>
-                {/* Skin Toggle: Emoji vs Numbers */}
-                <div className="inline-flex bg-[#F3EFE6] p-1 rounded-xl">
-                  {[
-                    { id: 'emoji', label: '🥕 图案' },
-                    { id: 'number', label: '123 数字' },
-                  ].map((sk) => (
-                    <button
-                      key={sk.id}
-                      type="button"
-                      onClick={() => {
-                        playTap();
-                        setSudokuSkin(sk.id as 'emoji' | 'number');
-                      }}
-                      className={`px-2.5 py-1 rounded-lg text-xs font-extrabold cursor-pointer ${
-                        sudokuSkin === sk.id ? 'bg-[#1F2D3A] text-white' : 'text-[#526475]'
-                      }`}
-                    >
-                      {sk.label}
-                    </button>
-                  ))}
-                </div>
+                <h2 className="text-lg font-extrabold text-[#1F2D3A]">数独难度阶梯</h2>
+                {puzzle.size !== 9 && (
+                  <div className="inline-flex bg-[#F3EFE6] p-1 rounded-xl">
+                    {[
+                      { id: 'emoji', label: '🥕 图案' },
+                      { id: 'number', label: '123 数字' },
+                    ].map((sk) => (
+                      <button
+                        key={sk.id}
+                        type="button"
+                        onClick={() => {
+                          playTap();
+                          setSudokuSkin(sk.id as 'emoji' | 'number');
+                        }}
+                        className={`px-2.5 py-1 rounded-lg text-xs font-extrabold cursor-pointer ${
+                          sudokuSkin === sk.id ? 'bg-[#1F2D3A] text-white' : 'text-[#526475]'
+                        }`}
+                      >
+                        {sk.label}
+                      </button>
+                    ))}
+                  </div>
+                )}
               </div>
 
-              <div className="space-y-2">
-                {SUDOKU_PUZZLES.map((p, idx) => {
-                  const active = idx === puzzleIdx;
+              <div className="grid grid-cols-2 gap-2">
+                {SUDOKU_PRESETS.map((p, idx) => {
+                  const active = idx === presetIdx;
                   return (
                     <button
-                      key={p.id}
+                      key={p.label}
                       type="button"
-                      onClick={() => loadPuzzle(idx)}
-                      className={`btn-tactile w-full px-4 py-3 rounded-2xl border text-left flex items-center justify-between cursor-pointer ${
+                      onClick={() => startSudokuPreset(idx)}
+                      className={`btn-tactile px-3.5 py-3 rounded-2xl border text-center cursor-pointer font-extrabold text-sm ${
                         active
-                          ? 'bg-[#FFF3EC] border-[#D95D39] text-[#1F2D3A]'
+                          ? 'bg-[#FFF3EC] border-[#D95D39] text-[#B04120]'
                           : 'bg-[#FFFDF7] border-[#E6DFD1] text-[#334656] hover:border-[#D95D39]'
                       }`}
                     >
-                      <span className="font-extrabold text-sm">{p.title}</span>
-                      <span className="text-xs font-bold text-[#B85408]">{p.difficulty}</span>
+                      {p.label}
                     </button>
                   );
                 })}
               </div>
+
+              <button
+                type="button"
+                onClick={() => startSudokuPreset(presetIdx)}
+                className="btn-tactile mt-3 w-full inline-flex items-center justify-center gap-2 px-4 py-3 rounded-2xl bg-[#248F5F] hover:bg-[#1C754D] text-white font-extrabold text-sm cursor-pointer"
+              >
+                <Dices className="w-4 h-4" />
+                <span>随机生成全新一局（无限题库）</span>
+              </button>
             </div>
 
             <div className="bg-[#FFF4E6] rounded-[1.75rem] p-5 border border-[#F3D7B6]">
-              <p className="font-extrabold text-base text-[#1F2D3A]">🐰 绒绒教你玩数独</p>
+              <p className="font-extrabold text-base text-[#1F2D3A]">🐰 绒绒高阶数独秘籍</p>
               <p className="mt-1.5 text-sm text-[#4A5B6B] leading-relaxed">
-                每一横排、每一竖排，还有粗线框起来的每个小房子里，每种{sudokuSkin === 'emoji' ? '图案' : '数字'}都只能出现一次哦！
+                1. 点任意已填{effectiveSkin === 'emoji' ? '图案' : '数字'}，棋盘会自动高亮相同项方便排除！
+                <br />
+                2. 玩 6×6 或 9×9 时可点「✏️ 笔记」在空格里先标出候选数再推理！
               </p>
             </div>
           </div>
 
           {/* Interactive Sudoku Board (FIRST on mobile!) */}
-          <div className="order-1 lg:order-2 lg:col-span-8 bg-white rounded-[2rem] p-4 sm:p-8 border border-[#E6DFD1] shadow-sm flex flex-col items-center">
-            {/* Compact Mobile Level & Skin Bar right above the board */}
-            <div className="lg:hidden w-full mb-4 space-y-2.5">
+          <div className="order-1 lg:order-2 lg:col-span-8 bg-white rounded-[2rem] p-4 sm:p-7 border border-[#E6DFD1] shadow-sm flex flex-col items-center">
+            {/* Compact Mobile Level & Controls Bar */}
+            <div className="lg:hidden w-full mb-3.5 space-y-2.5">
               <div className="no-scrollbar flex gap-2 overflow-x-auto pb-1">
-                {SUDOKU_PUZZLES.map((p, idx) => {
-                  const active = idx === puzzleIdx;
+                {SUDOKU_PRESETS.map((p, idx) => {
+                  const active = idx === presetIdx;
                   return (
                     <button
-                      key={p.id}
+                      key={p.label}
                       type="button"
-                      onClick={() => loadPuzzle(idx)}
+                      onClick={() => startSudokuPreset(idx)}
                       className={`shrink-0 px-3.5 py-2 rounded-full text-xs font-extrabold border cursor-pointer ${
                         active
                           ? 'bg-[#D95D39] text-white border-[#D95D39]'
                           : 'bg-[#FFFDF7] text-[#334656] border-[#E6DFD1]'
                       }`}
                     >
-                      {p.title}
+                      {p.label}
                     </button>
                   );
                 })}
               </div>
-              <div className="flex items-center justify-between gap-2">
-                <div className="inline-flex bg-[#F3EFE6] p-1 rounded-xl">
-                  {[
-                    { id: 'emoji', label: '🥕 图案' },
-                    { id: 'number', label: '123 数字' },
-                  ].map((sk) => (
-                    <button
-                      key={sk.id}
-                      type="button"
-                      onClick={() => {
-                        playTap();
-                        setSudokuSkin(sk.id as 'emoji' | 'number');
-                      }}
-                      className={`px-3 py-1.5 rounded-lg text-xs font-extrabold cursor-pointer ${
-                        sudokuSkin === sk.id ? 'bg-[#1F2D3A] text-white' : 'text-[#526475]'
-                      }`}
-                    >
-                      {sk.label}
-                    </button>
-                  ))}
-                </div>
+              <div className="flex flex-wrap items-center justify-between gap-2">
                 <div className="flex items-center gap-1.5">
+                  {puzzle.size !== 9 && (
+                    <div className="inline-flex bg-[#F3EFE6] p-1 rounded-xl">
+                      {[
+                        { id: 'emoji', label: '🥕 图案' },
+                        { id: 'number', label: '123' },
+                      ].map((sk) => (
+                        <button
+                          key={sk.id}
+                          type="button"
+                          onClick={() => {
+                            playTap();
+                            setSudokuSkin(sk.id as 'emoji' | 'number');
+                          }}
+                          className={`px-2.5 py-1 rounded-lg text-xs font-extrabold cursor-pointer ${
+                            sudokuSkin === sk.id ? 'bg-[#1F2D3A] text-white' : 'text-[#526475]'
+                          }`}
+                        >
+                          {sk.label}
+                        </button>
+                      ))}
+                    </div>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => startSudokuPreset(presetIdx)}
+                    className="btn-tactile inline-flex items-center gap-1 px-3 py-1.5 rounded-full bg-[#ECF9F2] text-[#1C754D] font-extrabold text-xs border border-[#BFE6D0] cursor-pointer"
+                  >
+                    <Dices className="w-3.5 h-3.5" />
+                    <span>换新局</span>
+                  </button>
+                </div>
+
+                <div className="flex items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      playTap();
+                      setPencilMode(!pencilMode);
+                    }}
+                    className={`btn-tactile inline-flex items-center gap-1 px-3 py-1.5 rounded-full font-bold text-xs border cursor-pointer ${
+                      pencilMode
+                        ? 'bg-[#2B72B8] text-white border-[#2B72B8]'
+                        : 'bg-white text-[#334656] border-[#E6DFD1]'
+                    }`}
+                  >
+                    <Pencil className="w-3.5 h-3.5" />
+                    <span>笔记</span>
+                  </button>
                   <button
                     type="button"
                     onClick={handleSudokuHint}
                     disabled={sudokuSolved}
-                    className="btn-tactile inline-flex items-center gap-1 px-3 py-2 rounded-full bg-[#FFF4E4] text-[#B85408] font-bold text-xs border border-[#F5D3A0] cursor-pointer disabled:opacity-50"
+                    className="btn-tactile inline-flex items-center gap-1 px-3 py-1.5 rounded-full bg-[#FFF4E4] text-[#B85408] font-bold text-xs border border-[#F5D3A0] cursor-pointer disabled:opacity-50"
                   >
                     <Lightbulb className="w-3.5 h-3.5" />
                     <span>提示</span>
                   </button>
                   <button
                     type="button"
-                    onClick={() => loadPuzzle(puzzleIdx)}
-                    className="btn-tactile inline-flex items-center gap-1 px-3 py-2 rounded-full bg-[#F3EFE6] text-[#334656] font-bold text-xs cursor-pointer"
+                    onClick={resetCurrentSudoku}
+                    className="btn-tactile inline-flex items-center gap-1 px-2.5 py-1.5 rounded-full bg-[#F3EFE6] text-[#334656] font-bold text-xs cursor-pointer"
+                    aria-label="重玩本局"
                   >
                     <RotateCcw className="w-3.5 h-3.5" />
-                    <span>重玩</span>
                   </button>
                 </div>
               </div>
             </div>
 
+            {/* Desktop Board Top Controls */}
             <div className="hidden lg:flex w-full flex-wrap items-center justify-between gap-3 mb-5">
               <h2 className="text-xl font-extrabold text-[#1F2D3A]">{puzzle.title}</h2>
               <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    playTap();
+                    setPencilMode(!pencilMode);
+                  }}
+                  className={`btn-tactile inline-flex items-center gap-1.5 px-4 py-2 rounded-full font-bold text-sm border cursor-pointer ${
+                    pencilMode
+                      ? 'bg-[#2B72B8] text-white border-[#2B72B8]'
+                      : 'bg-white text-[#334656] border-[#E6DFD1]'
+                  }`}
+                >
+                  <Pencil className="w-4 h-4" />
+                  <span>{pencilMode ? '笔记模式中' : '铅笔笔记'}</span>
+                </button>
                 <button
                   type="button"
                   onClick={handleSudokuHint}
@@ -486,7 +674,7 @@ export const MathIsland: React.FC = () => {
                 </button>
                 <button
                   type="button"
-                  onClick={() => loadPuzzle(puzzleIdx)}
+                  onClick={resetCurrentSudoku}
                   className="btn-tactile inline-flex items-center gap-1.5 px-4 py-2 rounded-full bg-[#F3EFE6] text-[#334656] font-bold text-sm cursor-pointer"
                 >
                   <RotateCcw className="w-4 h-4" />
@@ -495,13 +683,13 @@ export const MathIsland: React.FC = () => {
               </div>
             </div>
 
-            {/* Uniform Nested-Box Sudoku Grid (exact 3px box borders & 1px inner lines, identical cell sizes) */}
+            {/* Uniform Nested-Box Sudoku Grid (4x4, 6x6, AND 9x9!) */}
             <div
               className="grid bg-[#23303D] p-[3px] gap-[3px] rounded-2xl shadow-inner select-none overflow-hidden"
               style={{
                 gridTemplateColumns: `repeat(${puzzle.size / puzzle.boxCols}, minmax(0, 1fr))`,
                 width: '100%',
-                maxWidth: puzzle.size === 4 ? '352px' : '420px',
+                maxWidth: puzzle.size === 4 ? '352px' : puzzle.size === 6 ? '410px' : '468px',
               }}
             >
               {Array.from({ length: puzzle.size / puzzle.boxRows }, (_, boxR) =>
@@ -520,30 +708,51 @@ export const MathIsland: React.FC = () => {
                         const val = board[r][c];
                         const isGiven = puzzle.initial[r][c] !== 0;
                         const isSelected = selectedCell?.[0] === r && selectedCell?.[1] === c;
+                        const isSameVal =
+                          highlightedValue !== null && val === highlightedValue && !isSelected;
                         const isConflict = conflicts.has(`${r}-${c}`);
+                        const cellNotes = notes[`${r}-${c}`] || [];
 
                         return (
                           <button
                             key={`${r}-${c}`}
                             type="button"
                             onClick={() => handleCellClick(r, c)}
-                            className={`aspect-square w-full flex items-center justify-center font-extrabold cursor-pointer transition-colors duration-150 ${
-                              puzzle.size === 4 ? 'text-4xl sm:text-5xl' : 'text-2xl sm:text-3xl'
+                            className={`aspect-square w-full flex items-center justify-center font-extrabold cursor-pointer transition-colors duration-150 p-0.5 ${
+                              puzzle.size === 4
+                                ? 'text-4xl sm:text-5xl'
+                                : puzzle.size === 6
+                                  ? 'text-2xl sm:text-3xl'
+                                  : 'text-lg sm:text-2xl'
                             } ${
                               isConflict
                                 ? 'bg-[#FFE5E5] text-[#C94440] animate-gentle-shake'
                                 : isSelected
                                   ? 'bg-[#DDF3E8] text-[#1C754D] ring-3 ring-inset ring-[#248F5F]'
-                                  : isGiven
-                                    ? 'bg-[#F6F1E7] text-[#1F2D3A]'
-                                    : 'bg-white text-[#D95D39] hover:bg-[#FFF8F2]'
+                                  : isSameVal
+                                    ? 'bg-[#FFF0D6] text-[#B85408]'
+                                    : isGiven
+                                      ? 'bg-[#F6F1E7] text-[#1F2D3A]'
+                                      : 'bg-white text-[#D95D39] hover:bg-[#FFF8F2]'
                             }`}
                           >
-                            {val === 0
-                              ? ''
-                              : sudokuSkin === 'emoji'
-                                ? SUDOKU_ICONS[val].emoji
-                                : val}
+                            {val !== 0 ? (
+                              effectiveSkin === 'emoji' ? (
+                                SUDOKU_ICONS[val]?.emoji
+                              ) : (
+                                val
+                              )
+                            ) : cellNotes.length > 0 ? (
+                              <span className="grid grid-cols-3 gap-0 text-[9px] sm:text-[10px] leading-none font-bold text-[#2B72B8] w-full text-center">
+                                {cellNotes.slice(0, 9).map((nv) => (
+                                  <span key={nv}>
+                                    {effectiveSkin === 'emoji' ? SUDOKU_ICONS[nv]?.emoji : nv}
+                                  </span>
+                                ))}
+                              </span>
+                            ) : (
+                              ''
+                            )}
                           </button>
                         );
                       })
@@ -554,48 +763,70 @@ export const MathIsland: React.FC = () => {
             </div>
 
             {/* Interactive Rongrong Companion Cheer Bar */}
-            <div className="mt-5 w-full max-w-md">
+            <div className="mt-4 w-full max-w-md">
               <RongrongGuide
                 mood={sudokuSolved ? 'cheer' : conflicts.size > 0 ? 'encourage' : 'idle'}
                 message={sudokuMsg}
               />
             </div>
 
-            {/* Tactile Picker Pad */}
+            {/* Tactile Picker Pad (adapts cleanly to 4, 6, or 9 symbols!) */}
             {!sudokuSolved ? (
-              <div className="mt-4 flex flex-wrap items-center justify-center gap-2.5">
+              <div className="mt-4 flex flex-wrap items-center justify-center gap-2 max-w-md">
                 {Array.from({ length: puzzle.size }, (_, idx) => idx + 1).map((num) => (
                   <button
                     key={num}
                     type="button"
                     onClick={() => handlePlaceValue(num)}
-                    className="btn-tactile w-15 h-15 sm:w-16 sm:h-16 rounded-2xl bg-[#FFFDF7] hover:bg-[#ECF9F2] border-2 border-[#E6DFD1] hover:border-[#248F5F] flex flex-col items-center justify-center cursor-pointer shadow-xs"
+                    className={`btn-tactile rounded-2xl bg-[#FFFDF7] hover:bg-[#ECF9F2] border-2 flex items-center justify-center cursor-pointer shadow-xs ${
+                      pencilMode ? 'border-[#93C5FD]' : 'border-[#E6DFD1] hover:border-[#248F5F]'
+                    } ${
+                      puzzle.size === 9
+                        ? 'w-11 h-12 sm:w-12 sm:h-13 text-xl font-extrabold'
+                        : 'w-14 h-14 sm:w-15 sm:h-15'
+                    }`}
                   >
-                    <span className={sudokuSkin === 'emoji' ? 'text-3xl leading-none' : 'text-2xl font-extrabold text-[#1F2D3A]'}>
-                      {sudokuSkin === 'emoji' ? SUDOKU_ICONS[num].emoji : num}
+                    <span
+                      className={
+                        effectiveSkin === 'emoji'
+                          ? 'text-3xl leading-none'
+                          : 'text-xl sm:text-2xl font-extrabold text-[#1F2D3A]'
+                      }
+                    >
+                      {effectiveSkin === 'emoji' ? SUDOKU_ICONS[num]?.emoji : num}
                     </span>
                   </button>
                 ))}
                 <button
                   type="button"
                   onClick={() => handlePlaceValue(0)}
-                  className="btn-tactile w-15 h-15 sm:w-16 sm:h-16 rounded-2xl bg-[#F3EFE6] hover:bg-[#E6DFD1] text-[#526475] flex flex-col items-center justify-center cursor-pointer"
+                  className={`btn-tactile rounded-2xl bg-[#F3EFE6] hover:bg-[#E6DFD1] text-[#526475] flex items-center justify-center cursor-pointer ${
+                    puzzle.size === 9 ? 'w-11 h-12 sm:w-12 sm:h-13' : 'w-14 h-14 sm:w-15 sm:h-15'
+                  }`}
                   title="擦除格子"
                   aria-label="擦除格子"
                 >
-                  <Eraser className="w-6 h-6" />
+                  <Eraser className="w-5 h-5" />
                 </button>
               </div>
             ) : (
-              <div className="mt-5 flex gap-3 animate-pop-in">
-                {puzzleIdx + 1 < SUDOKU_PUZZLES.length && (
+              <div className="mt-5 flex flex-wrap justify-center gap-3 animate-pop-in">
+                <button
+                  type="button"
+                  onClick={() => startSudokuPreset(presetIdx)}
+                  className="btn-tactile inline-flex items-center gap-2 px-7 py-3.5 rounded-full bg-[#248F5F] text-white font-extrabold text-base cursor-pointer"
+                >
+                  <Dices className="w-5 h-5" />
+                  <span>再来一局全新的</span>
+                </button>
+                {presetIdx + 1 < SUDOKU_PRESETS.length && (
                   <button
                     type="button"
-                    onClick={() => loadPuzzle(puzzleIdx + 1)}
-                    className="btn-tactile inline-flex items-center gap-2 px-7 py-3.5 rounded-full bg-[#248F5F] text-white font-extrabold text-[17px] cursor-pointer"
+                    onClick={() => startSudokuPreset(presetIdx + 1)}
+                    className="btn-tactile inline-flex items-center gap-2 px-6 py-3.5 rounded-full bg-[#FFF4E4] text-[#B85408] border border-[#F5D3A0] font-extrabold text-base cursor-pointer"
                   >
-                    <span>挑战下一关数独</span>
-                    <ArrowRight className="w-5 h-5" />
+                    <span>升级挑战 {SUDOKU_PRESETS[presetIdx + 1].label}</span>
+                    <ArrowRight className="w-4 h-4" />
                   </button>
                 )}
               </div>
@@ -604,32 +835,43 @@ export const MathIsland: React.FC = () => {
         </div>
       )}
 
-      {/* ================= TAB 2: MAGIC BALANCE (等量代换) ================= */}
+      {/* ================= TAB 2: MAGIC BALANCE (12 关 + 无限随机) ================= */}
       {subTab === 'balance' && (
-        <div className="max-w-3xl mx-auto bg-white rounded-[2rem] p-6 sm:p-9 border border-[#E6DFD1] shadow-sm animate-pop-in">
-          <div className="flex items-center justify-between gap-3 mb-5">
+        <div className="max-w-3xl mx-auto bg-white rounded-[2rem] p-5 sm:p-9 border border-[#E6DFD1] shadow-sm animate-pop-in">
+          <div className="flex flex-wrap items-center justify-between gap-3 mb-5">
             <div>
               <p className="text-sm font-extrabold text-[#D95D39] tabular-nums">
-                等量代换奥数 · {balIdx + 1} / {BALANCE_PROBLEMS.length}
+                {customBal
+                  ? '无限随机等量代换'
+                  : `等量代换奥数 · ${balIdx + 1} / ${BALANCE_PROBLEMS.length}`}
               </p>
               <h2 className="text-2xl font-extrabold text-[#1F2D3A] mt-0.5">{balProblem.level}</h2>
             </div>
-            <button
-              type="button"
-              onClick={() => speakZh(balProblem.questionSpeech)}
-              className="btn-tactile inline-flex items-center gap-1.5 px-4 py-2.5 rounded-full bg-[#FFF4E4] text-[#B85408] font-bold text-sm border border-[#F5D3A0] cursor-pointer shrink-0"
-            >
-              <Volume2 className="w-4 h-4" />
-              <span>听题</span>
-            </button>
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={nextRandomBalance}
+                className="btn-tactile inline-flex items-center gap-1.5 px-3.5 py-2.5 rounded-full bg-[#ECF9F2] text-[#1C754D] font-bold text-sm border border-[#BFE6D0] cursor-pointer"
+              >
+                <Dices className="w-4 h-4" />
+                <span>随机出题</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => speakZh(balProblem.questionSpeech)}
+                className="btn-tactile inline-flex items-center gap-1.5 px-4 py-2.5 rounded-full bg-[#FFF4E4] text-[#B85408] font-bold text-sm border border-[#F5D3A0] cursor-pointer"
+              >
+                <Volume2 className="w-4 h-4" />
+                <span>听题</span>
+              </button>
+            </div>
           </div>
 
-          {/* Visual Balance Clues */}
-          <div className="space-y-3 bg-[#FFF8F2] p-5 sm:p-6 rounded-3xl border border-[#F5D8C4]">
+          <div className="space-y-3 bg-[#FFF8F2] p-4 sm:p-6 rounded-3xl border border-[#F5D8C4]">
             {balProblem.clues.map((clue, i) => (
               <div
                 key={i}
-                className="flex items-center justify-center gap-4 bg-white rounded-2xl py-4 px-5 border border-[#EFEAE0] text-3xl sm:text-4xl font-extrabold text-[#1F2D3A]"
+                className="flex items-center justify-center gap-4 bg-white rounded-2xl py-3.5 px-4 border border-[#EFEAE0] text-2xl sm:text-4xl font-extrabold text-[#1F2D3A]"
               >
                 <span>{clue.left}</span>
                 <span className="text-[#D95D39] text-2xl">=</span>
@@ -638,7 +880,6 @@ export const MathIsland: React.FC = () => {
             ))}
           </div>
 
-          {/* Question Banner */}
           <div className="mt-6 text-center">
             <p className="text-sm font-bold text-[#526475]">开动小脑筋算一算：</p>
             <div className="mt-2 text-3xl sm:text-4xl font-extrabold text-[#1F2D3A]">
@@ -646,8 +887,7 @@ export const MathIsland: React.FC = () => {
             </div>
           </div>
 
-          {/* Options */}
-          <div className="mt-6 grid grid-cols-3 gap-3.5 max-w-lg mx-auto">
+          <div className="mt-6 grid grid-cols-3 gap-3 max-w-lg mx-auto">
             {balProblem.options.map((opt) => {
               const isCorrectSolved = balSolved && opt.value === balProblem.answer;
               return (
@@ -667,7 +907,6 @@ export const MathIsland: React.FC = () => {
             })}
           </div>
 
-          {/* Hint & Feedback */}
           <div className="mt-6 flex flex-col items-center gap-3">
             {!balSolved && !balHintOpen && (
               <button
@@ -697,17 +936,20 @@ export const MathIsland: React.FC = () => {
                 </p>
                 <button
                   type="button"
-                  onClick={() => goBalance((balIdx + 1) % BALANCE_PROBLEMS.length)}
+                  onClick={() =>
+                    customBal
+                      ? nextRandomBalance()
+                      : goBalance((balIdx + 1) % BALANCE_PROBLEMS.length)
+                  }
                   className="btn-tactile inline-flex items-center gap-2 px-8 py-3.5 rounded-full bg-[#248F5F] text-white font-extrabold text-[17px] cursor-pointer"
                 >
-                  <span>{balIdx + 1 < BALANCE_PROBLEMS.length ? '下一关天平挑战' : '再玩一遍巩固'}</span>
+                  <span>{customBal ? '再来一道随机题' : '下一关天平挑战'}</span>
                   <ArrowRight className="w-5 h-5" />
                 </button>
               </div>
             )}
           </div>
 
-          {/* Quick Level Jump Dots */}
           <div className="mt-7 pt-5 border-t border-[#EFEAE0] flex flex-wrap justify-center gap-2">
             {BALANCE_PROBLEMS.map((p, i) => {
               const done = state.solvedMathIds.includes(p.id);
@@ -717,7 +959,7 @@ export const MathIsland: React.FC = () => {
                   type="button"
                   onClick={() => goBalance(i)}
                   className={`w-9 h-9 rounded-full text-sm font-extrabold cursor-pointer transition-colors ${
-                    i === balIdx
+                    !customBal && i === balIdx
                       ? 'bg-[#D95D39] text-white'
                       : done
                         ? 'bg-[#ECF9F2] text-[#1C754D] border border-[#BFE6D0]'
@@ -732,31 +974,42 @@ export const MathIsland: React.FC = () => {
         </div>
       )}
 
-      {/* ================= TAB 3: PATTERN TRAIN (规律小火车) ================= */}
+      {/* ================= TAB 3: PATTERN TRAIN (14 关 + 无限随机) ================= */}
       {subTab === 'pattern' && (
-        <div className="max-w-4xl mx-auto bg-white rounded-[2rem] p-6 sm:p-9 border border-[#E6DFD1] shadow-sm animate-pop-in">
-          <div className="flex items-center justify-between gap-3 mb-6">
+        <div className="max-w-4xl mx-auto bg-white rounded-[2rem] p-5 sm:p-9 border border-[#E6DFD1] shadow-sm animate-pop-in">
+          <div className="flex flex-wrap items-center justify-between gap-3 mb-6">
             <div>
               <p className="text-sm font-extrabold text-[#2B72B8] tabular-nums">
-                找规律奥数 · {patIdx + 1} / {PATTERN_PROBLEMS.length}
+                {customPat
+                  ? '无限随机数列'
+                  : `找规律奥数 · ${patIdx + 1} / ${PATTERN_PROBLEMS.length}`}
               </p>
               <h2 className="text-2xl font-extrabold text-[#1F2D3A] mt-0.5">{patProblem.level}</h2>
             </div>
-            <button
-              type="button"
-              onClick={() => {
-                playTap();
-                setPatHintOpen(true);
-                speakZh(patProblem.hint);
-              }}
-              className="btn-tactile inline-flex items-center gap-1.5 px-4 py-2.5 rounded-full bg-[#FFF4E4] text-[#B85408] font-bold text-sm border border-[#F5D3A0] cursor-pointer shrink-0"
-            >
-              <Lightbulb className="w-4 h-4" />
-              <span>小提示</span>
-            </button>
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={nextRandomPattern}
+                className="btn-tactile inline-flex items-center gap-1.5 px-3.5 py-2.5 rounded-full bg-[#ECF9F2] text-[#1C754D] font-bold text-sm border border-[#BFE6D0] cursor-pointer"
+              >
+                <Dices className="w-4 h-4" />
+                <span>随机出题</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  playTap();
+                  setPatHintOpen(true);
+                  speakZh(patProblem.hint);
+                }}
+                className="btn-tactile inline-flex items-center gap-1.5 px-4 py-2.5 rounded-full bg-[#FFF4E4] text-[#B85408] font-bold text-sm border border-[#F5D3A0] cursor-pointer"
+              >
+                <Lightbulb className="w-4 h-4" />
+                <span>小提示</span>
+              </button>
+            </div>
           </div>
 
-          {/* Train Track Stage — fits cleanly on mobile without awkward horizontal dragging */}
           <div className="bg-[#EBF6FF] rounded-3xl p-3.5 sm:p-7 border border-[#C3E0FA]">
             <div className="flex items-center justify-center gap-1 sm:gap-3 flex-wrap sm:flex-nowrap mx-auto">
               <div className="text-3xl sm:text-5xl mr-0.5 sm:mr-1" aria-hidden="true">
@@ -826,10 +1079,14 @@ export const MathIsland: React.FC = () => {
                 </p>
                 <button
                   type="button"
-                  onClick={() => goPattern((patIdx + 1) % PATTERN_PROBLEMS.length)}
+                  onClick={() =>
+                    customPat
+                      ? nextRandomPattern()
+                      : goPattern((patIdx + 1) % PATTERN_PROBLEMS.length)
+                  }
                   className="btn-tactile inline-flex items-center gap-2 px-8 py-3.5 rounded-full bg-[#248F5F] text-white font-extrabold text-[17px] cursor-pointer"
                 >
-                  <span>{patIdx + 1 < PATTERN_PROBLEMS.length ? '开往下一站' : '重温第一站'}</span>
+                  <span>{customPat ? '再来一道随机数列' : '开往下一站'}</span>
                   <ArrowRight className="w-5 h-5" />
                 </button>
               </div>
@@ -845,7 +1102,7 @@ export const MathIsland: React.FC = () => {
                   type="button"
                   onClick={() => goPattern(i)}
                   className={`w-9 h-9 rounded-full text-sm font-extrabold cursor-pointer transition-colors ${
-                    i === patIdx
+                    !customPat && i === patIdx
                       ? 'bg-[#2B72B8] text-white'
                       : done
                         ? 'bg-[#ECF9F2] text-[#1C754D] border border-[#BFE6D0]'
@@ -860,9 +1117,9 @@ export const MathIsland: React.FC = () => {
         </div>
       )}
 
-      {/* ================= TAB 4: LOGIC THEATER (排队/移多补少/间隔思维) ================= */}
+      {/* ================= TAB 4: LOGIC THEATER (12 关经典奥数名题) ================= */}
       {subTab === 'logic' && (
-        <div className="max-w-3xl mx-auto bg-white rounded-[2rem] p-6 sm:p-9 border border-[#E6DFD1] shadow-sm animate-pop-in">
+        <div className="max-w-3xl mx-auto bg-white rounded-[2rem] p-5 sm:p-9 border border-[#E6DFD1] shadow-sm animate-pop-in">
           <div className="flex items-center justify-between gap-3 mb-4">
             <div>
               <p className="text-sm font-extrabold text-[#248F5F] tabular-nums">
@@ -884,16 +1141,14 @@ export const MathIsland: React.FC = () => {
             <PinyinText text={logProblem.story} />
           </p>
 
-          {/* Visualized Scene Diagram */}
-          <div className="mt-5 bg-[#FFF9EB] rounded-3xl p-5 sm:p-6 border border-[#F3D7B6] text-center space-y-2.5">
+          <div className="mt-5 bg-[#FFF9EB] rounded-3xl p-4 sm:p-6 border border-[#F3D7B6] text-center space-y-2.5">
             {logProblem.visualLines.map((line, i) => (
-              <div key={i} className="text-2xl sm:text-3xl font-bold text-[#1F2D3A] tracking-wide">
+              <div key={i} className="text-xl sm:text-3xl font-bold text-[#1F2D3A] tracking-wide">
                 {line}
               </div>
             ))}
           </div>
 
-          {/* Options */}
           <div
             className={`mt-6 grid gap-3.5 max-w-lg mx-auto ${
               logProblem.options.length === 2 ? 'grid-cols-2' : 'grid-cols-3'
@@ -906,7 +1161,7 @@ export const MathIsland: React.FC = () => {
                   key={opt.value}
                   type="button"
                   onClick={() => handleLogicPick(opt.value)}
-                  className={`btn-tactile py-5 rounded-3xl border-2 text-xl font-extrabold cursor-pointer ${
+                  className={`btn-tactile py-5 rounded-3xl border-2 text-lg sm:text-xl font-extrabold cursor-pointer ${
                     isCorrectSolved
                       ? 'bg-[#ECF9F2] border-[#248F5F] text-[#1C754D]'
                       : 'bg-[#FFFDF7] border-[#E6DFD1] text-[#1F2D3A] hover:border-[#248F5F]'
@@ -951,7 +1206,7 @@ export const MathIsland: React.FC = () => {
                   onClick={() => goLogic((logIdx + 1) % LOGIC_PROBLEMS.length)}
                   className="btn-tactile inline-flex items-center gap-2 px-8 py-3.5 rounded-full bg-[#248F5F] text-white font-extrabold text-[17px] cursor-pointer"
                 >
-                  <span>{logIdx + 1 < LOGIC_PROBLEMS.length ? '挑战下一道思维题' : '回到第 1 题'}</span>
+                  <span>{logIdx + 1 < LOGIC_PROBLEMS.length ? '挑战下一道奥数题' : '回到第 1 题'}</span>
                   <ArrowRight className="w-5 h-5" />
                 </button>
               </div>
@@ -978,6 +1233,101 @@ export const MathIsland: React.FC = () => {
                 </button>
               );
             })}
+          </div>
+        </div>
+      )}
+
+      {/* ================= TAB 5: INFINITE CLEVER CALCULATION (⚡ 巧算大闯关) ================= */}
+      {subTab === 'calc' && (
+        <div className="max-w-2xl mx-auto bg-white rounded-[2rem] p-5 sm:p-9 border border-[#E6DFD1] shadow-sm text-center animate-pop-in">
+          <div className="flex flex-wrap items-center justify-between gap-2 mb-5">
+            <div className="inline-flex bg-[#F3EFE6] p-1 rounded-2xl">
+              {[
+                { id: 'basic20', label: '20以内进退位' },
+                { id: 'make10', label: '凑十巧算' },
+                { id: 'fillSign', label: '填 + / - 符号' },
+              ].map((t) => (
+                <button
+                  key={t.id}
+                  type="button"
+                  onClick={() => switchCalcTier(t.id as CalcTier)}
+                  className={`px-3 py-1.5 rounded-xl text-xs sm:text-sm font-extrabold cursor-pointer ${
+                    calcTier === t.id ? 'bg-[#E06D14] text-white' : 'text-[#526475]'
+                  }`}
+                >
+                  {t.label}
+                </button>
+              ))}
+            </div>
+
+            <span className="inline-flex items-center gap-1 text-sm font-extrabold text-[#248F5F] tabular-nums">
+              <Zap className="w-4 h-4 fill-current" />
+              连对 {calcStreak} 题
+            </span>
+          </div>
+
+          <div className="py-7 px-4 rounded-3xl bg-[#FFF8F2] border border-[#F5D8C4]">
+            <p className="text-4xl sm:text-5xl font-extrabold text-[#1F2D3A] tabular-nums tracking-wide">
+              {calcProblem.expression}
+            </p>
+          </div>
+
+          <div className="mt-6 grid grid-cols-2 gap-3.5 max-w-md mx-auto">
+            {calcProblem.options.map((opt) => {
+              const isCorrectSolved = calcSolved && opt.value === calcProblem.answer;
+              return (
+                <button
+                  key={opt.value}
+                  type="button"
+                  onClick={() => handleCalcPick(opt.value)}
+                  className={`btn-tactile py-5 rounded-3xl border-2 text-2xl font-extrabold cursor-pointer tabular-nums ${
+                    isCorrectSolved
+                      ? 'bg-[#ECF9F2] border-[#248F5F] text-[#1C754D]'
+                      : 'bg-[#FFFDF7] border-[#E6DFD1] text-[#1F2D3A] hover:border-[#E06D14]'
+                  }`}
+                >
+                  {opt.label}
+                </button>
+              );
+            })}
+          </div>
+
+          <div className="mt-6 flex flex-col items-center gap-3">
+            {!calcSolved && !calcHintOpen && (
+              <button
+                type="button"
+                onClick={() => {
+                  playTap();
+                  setCalcHintOpen(true);
+                }}
+                className="inline-flex items-center gap-1.5 text-sm font-bold text-[#B85408] hover:underline cursor-pointer"
+              >
+                <Lightbulb className="w-4 h-4" />
+                <span>看巧算小妙招</span>
+              </button>
+            )}
+
+            {calcHintOpen && !calcSolved && (
+              <p className="text-center text-[17px] font-bold text-[#B85408] bg-[#FFF4E4] px-5 py-3 rounded-2xl">
+                💡 <PinyinText text={calcProblem.hint} />
+              </p>
+            )}
+
+            {calcSolved && (
+              <div className="w-full space-y-4 animate-pop-in">
+                <p className="text-[17px] font-extrabold text-[#1C754D] bg-[#ECF9F2] px-5 py-3.5 rounded-2xl">
+                  ⚡ <PinyinText text={calcFeedback} />
+                </p>
+                <button
+                  type="button"
+                  onClick={nextCalc}
+                  className="btn-tactile inline-flex items-center gap-2 px-8 py-3.5 rounded-full bg-[#248F5F] text-white font-extrabold text-[17px] cursor-pointer"
+                >
+                  <span>下一题（无限挑战）</span>
+                  <ArrowRight className="w-5 h-5" />
+                </button>
+              </div>
+            )}
           </div>
         </div>
       )}

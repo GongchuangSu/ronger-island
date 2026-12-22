@@ -36,6 +36,10 @@ export const ENGLISH_CATEGORIES: EnglishCategory[] = [
   { id: 'nature', name: '神奇自然', nameEn: 'Nature', emoji: '☀️', accentColor: '#E87A1E', softBg: '#FFF4E6' },
   { id: 'body', name: '小小身体', nameEn: 'My Body', emoji: '🖐️', accentColor: '#3B82C4', softBg: '#EDF6FF' },
   { id: 'daily', name: '日常上学', nameEn: 'School & Home', emoji: '🎒', accentColor: '#1F8A70', softBg: '#E9F7F4' },
+  { id: 'vehicles', name: '交通工具', nameEn: 'Vehicles', emoji: '🚗', accentColor: '#D97706', softBg: '#FEF7E6' },
+  { id: 'clothes', name: '穿衣打扮', nameEn: 'Clothes', emoji: '👕', accentColor: '#DB2777', softBg: '#FDF2F8' },
+  { id: 'family', name: '温暖一家', nameEn: 'Family', emoji: '👨‍👩‍👧', accentColor: '#7C3AED', softBg: '#F5F3FF' },
+  { id: 'actions', name: '活力动作', nameEn: 'Actions', emoji: '🏃', accentColor: '#059669', softBg: '#ECFDF5' },
 ];
 
 export const ENGLISH_WORDS: EnglishWord[] = [
@@ -92,4 +96,74 @@ export const ENGLISH_WORDS: EnglishWord[] = [
   { id: 'home', word: 'Home', zh: '家', emoji: '🏠', categoryId: 'daily', sentence: 'My home is warm and cozy.', sentenceZh: '我的家温暖又舒适。' },
   { id: 'friend', word: 'Friend', zh: '朋友', emoji: '🤝', categoryId: 'daily', sentence: 'You are my best friend!', sentenceZh: '你是我最好的朋友！' },
   { id: 'hello', word: 'Hello', zh: '你好', emoji: '👋', categoryId: 'daily', sentence: 'Hello! Nice to meet you!', sentenceZh: '你好！很高兴认识你！' },
+  { id: 'desk', word: 'Desk', zh: '课桌', emoji: '🪑', categoryId: 'daily', sentence: 'Put your book on the desk.', sentenceZh: '把你的书放在课桌上。' },
+  { id: 'clock', word: 'Clock', zh: '时钟', emoji: '⏰', categoryId: 'daily', sentence: 'The clock says eight o’clock.', sentenceZh: '时钟指向八点了。' },
+
+  // Vehicles
+  { id: 'car', word: 'Car', zh: '小汽车', emoji: '🚗', categoryId: 'vehicles', sentence: 'The red car goes beep beep!', sentenceZh: '红色小汽车滴滴响！' },
+  { id: 'bus', word: 'Bus', zh: '公交车', emoji: '🚌', categoryId: 'vehicles', sentence: 'We take the yellow bus to school.', sentenceZh: '我们坐黄色校车去上学。' },
+  { id: 'train', word: 'Train', zh: '火车', emoji: '🚂', categoryId: 'vehicles', sentence: 'The fast train runs on tracks.', sentenceZh: '快火车在铁轨上飞驰。' },
+  { id: 'plane', word: 'Plane', zh: '飞机', emoji: '✈️', categoryId: 'vehicles', sentence: 'The plane flies high in the sky.', sentenceZh: '飞机高高飞在蓝天上。' },
+  { id: 'bike', word: 'Bike', zh: '自行车', emoji: '🚲', categoryId: 'vehicles', sentence: 'I can ride my little bike.', sentenceZh: '我会骑我的小自行车。' },
+  { id: 'boat', word: 'Boat', zh: '小船', emoji: '⛵', categoryId: 'vehicles', sentence: 'The wooden boat sails on the river.', sentenceZh: '木叶小船在河面上航行。' },
+  { id: 'rocket', word: 'Rocket', zh: '火箭', emoji: '🚀', categoryId: 'vehicles', sentence: 'Three, two, one, rocket launch!', sentenceZh: '三、二、一，火箭发射！' },
+  { id: 'truck', word: 'Truck', zh: '卡车', emoji: '🚚', categoryId: 'vehicles', sentence: 'The big truck carries fresh fruit.', sentenceZh: '大卡车运送着新鲜水果。' },
+
+  // Clothes
+  { id: 'hat', word: 'Hat', zh: '帽子', emoji: '🎩', categoryId: 'clothes', sentence: 'Wear a hat on sunny days.', sentenceZh: '晴天出门要戴小帽子。' },
+  { id: 'shirt', word: 'Shirt', zh: 'T恤衫', emoji: '👕', categoryId: 'clothes', sentence: 'I like my blue shirt.', sentenceZh: '我喜欢我的蓝色T恤衫。' },
+  { id: 'shoes', word: 'Shoes', zh: '鞋子', emoji: '👟', categoryId: 'clothes', sentence: 'Tie your shoes before you run.', sentenceZh: '跑步前系好鞋带哦。' },
+  { id: 'socks', word: 'Socks', zh: '袜子', emoji: '🧦', categoryId: 'clothes', sentence: 'My warm socks have little stars.', sentenceZh: '我的暖袜子上有小星星。' },
+  { id: 'coat', word: 'Coat', zh: '外套', emoji: '🧥', categoryId: 'clothes', sentence: 'Put on your coat, it is windy.', sentenceZh: '起风了，穿上外套吧。' },
+  { id: 'scarf', word: 'Scarf', zh: '围巾', emoji: '🧣', categoryId: 'clothes', sentence: 'Rongrong wears a green scarf.', sentenceZh: '绒绒围着一条绿色小围巾。' },
+  { id: 'glasses', word: 'Glasses', zh: '眼镜', emoji: '👓', categoryId: 'clothes', sentence: 'Smart glasses look so cool!', sentenceZh: '聪明圆眼镜看起来真酷！' },
+  { id: 'dress', word: 'Dress', zh: '连衣裙', emoji: '👗', categoryId: 'clothes', sentence: 'What a pretty pink dress!', sentenceZh: '多漂亮的粉色连衣裙呀！' },
+
+  // Family
+  { id: 'mom', word: 'Mom', zh: '妈妈', emoji: '👩', categoryId: 'family', sentence: 'I love my sweet mom.', sentenceZh: '我爱我温柔的妈妈。' },
+  { id: 'dad', word: 'Dad', zh: '爸爸', emoji: '👨', categoryId: 'family', sentence: 'Dad reads stories with me.', sentenceZh: '爸爸陪我一起读故事。' },
+  { id: 'grandma', word: 'Grandma', zh: '奶奶/外婆', emoji: '👵', categoryId: 'family', sentence: 'Grandma makes yummy soup.', sentenceZh: '奶奶煮的汤真好喝。' },
+  { id: 'grandpa', word: 'Grandpa', zh: '爷爷/外公', emoji: '👴', categoryId: 'family', sentence: 'Grandpa walks with me in the park.', sentenceZh: '爷爷陪我在公园散步。' },
+  { id: 'sister', word: 'Sister', zh: '姐姐/妹妹', emoji: '👧', categoryId: 'family', sentence: 'My sister shares her toys.', sentenceZh: '姐姐和我分享玩具。' },
+  { id: 'brother', word: 'Brother', zh: '哥哥/弟弟', emoji: '👦', categoryId: 'family', sentence: 'My brother plays soccer with me.', sentenceZh: '哥哥和我一起踢足球。' },
+  { id: 'baby', word: 'Baby', zh: '小宝宝', emoji: '👶', categoryId: 'family', sentence: 'The little baby has a bright smile.', sentenceZh: '小宝宝笑得真灿烂。' },
+  { id: 'teacher', word: 'Teacher', zh: '老师', emoji: '👩‍🏫', categoryId: 'family', sentence: 'Good morning, teacher!', sentenceZh: '老师早上好！' },
+
+  // Actions
+  { id: 'run', word: 'Run', zh: '跑', emoji: '🏃', categoryId: 'actions', sentence: 'Rabbits can run very fast.', sentenceZh: '小兔子跑得非常快。' },
+  { id: 'jump', word: 'Jump', zh: '跳', emoji: '🦘', categoryId: 'actions', sentence: 'Jump up high like a bunny!', sentenceZh: '像小兔子一样高高跳起来！' },
+  { id: 'read', word: 'Read', zh: '阅读', emoji: '📖', categoryId: 'actions', sentence: 'I read a picture book every day.', sentenceZh: '我每天都读一本绘本。' },
+  { id: 'write', word: 'Write', zh: '写字', emoji: '✍️', categoryId: 'actions', sentence: 'Let us write a new character.', sentenceZh: '我们一起来写一个新汉字吧。' },
+  { id: 'sing', word: 'Sing', zh: '唱歌', emoji: '🎤', categoryId: 'actions', sentence: 'Birds sing happily in the morning.', sentenceZh: '小鸟在清晨快乐地唱歌。' },
+  { id: 'draw', word: 'Draw', zh: '画画', emoji: '🎨', categoryId: 'actions', sentence: 'I draw a rainbow in the sky.', sentenceZh: '我在天空画了一道彩虹。' },
+  { id: 'swim', word: 'Swim', zh: '游泳', emoji: '🏊', categoryId: 'actions', sentence: 'Little fish swim in the brook.', sentenceZh: '小鱼在小溪里游泳。' },
+  { id: 'sleep', word: 'Sleep', zh: '睡觉', emoji: '😴', categoryId: 'actions', sentence: 'Good night! Time to sleep.', sentenceZh: '晚安！该睡觉啦。' },
+];
+
+export interface CvcSpellItem {
+  word: string;
+  zh: string;
+  emoji: string;
+  phonicsHint: string;
+}
+
+export const CVC_SPELLING_LIST: CvcSpellItem[] = [
+  { word: 'cat', zh: '小猫', emoji: '🐱', phonicsHint: '/k/ - /æ/ - /t/' },
+  { word: 'dog', zh: '小狗', emoji: '🐶', phonicsHint: '/d/ - /ɒ/ - /g/' },
+  { word: 'sun', zh: '太阳', emoji: '☀️', phonicsHint: '/s/ - /ʌ/ - /n/' },
+  { word: 'bus', zh: '公交车', emoji: '🚌', phonicsHint: '/b/ - /ʌ/ - /s/' },
+  { word: 'pig', zh: '小猪', emoji: '🐷', phonicsHint: '/p/ - /ɪ/ - /g/' },
+  { word: 'fox', zh: '小狐狸', emoji: '🦊', phonicsHint: '/f/ - /ɒ/ - /ks/' },
+  { word: 'hat', zh: '帽子', emoji: '🎩', phonicsHint: '/h/ - /æ/ - /t/' },
+  { word: 'bed', zh: '小床', emoji: '🛏️', phonicsHint: '/b/ - /e/ - /d/' },
+  { word: 'cup', zh: '杯子', emoji: '🥤', phonicsHint: '/k/ - /ʌ/ - /p/' },
+  { word: 'box', zh: '盒子', emoji: '📦', phonicsHint: '/b/ - /ɒ/ - /ks/' },
+  { word: 'red', zh: '红色', emoji: '❤️', phonicsHint: '/r/ - /e/ - /d/' },
+  { word: 'pen', zh: '钢笔', emoji: '🖊️', phonicsHint: '/p/ - /e/ - /n/' },
+  { word: 'map', zh: '地图', emoji: '🗺️', phonicsHint: '/m/ - /æ/ - /p/' },
+  { word: 'bug', zh: '小虫', emoji: '🐛', phonicsHint: '/b/ - /ʌ/ - /g/' },
+  { word: 'hen', zh: '母鸡', emoji: '🐔', phonicsHint: '/h/ - /e/ - /n/' },
+  { word: 'jam', zh: '果酱', emoji: '🍓', phonicsHint: '/dʒ/ - /æ/ - /m/' },
+  { word: 'car', zh: '小汽车', emoji: '🚗', phonicsHint: '/k/ - /ɑːr/' },
+  { word: 'run', zh: '跑', emoji: '🏃', phonicsHint: '/r/ - /ʌ/ - /n/' },
 ];
