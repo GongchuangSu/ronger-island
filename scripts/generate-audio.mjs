@@ -88,6 +88,22 @@ for (const m of englishSrc.matchAll(wordRegex)) {
   add('en-US', `${word}. ${sentence}`);
   add('en-US', `Awesome! ${word}!`);
 }
+// CVC Spelling words + single lowercase letters for letter tiles
+const cvcRegex = /\{\s*word:\s*'([a-z]+)',\s*zh:/g;
+for (const m of englishSrc.matchAll(cvcRegex)) {
+  const w = m[1];
+  add('en-US', w);
+  add('en-US', `${w}! Great job!`);
+}
+for (let c = 97; c <= 122; c++) {
+  add('en-US', String.fromCharCode(c));
+}
+
+// Word Connect pairs from HanziIsland
+const hanziPageSrc = fs.readFileSync(path.join(root, 'src/pages/HanziIsland.tsx'), 'utf8');
+for (const m of hanziPageSrc.matchAll(/\['([^']+)',\s*'([^']+)',\s*'[^']+'\]/g)) {
+  add('zh-CN', `${m[1]}${m[2]}`);
+}
 
 // 4. Parse Math Olympiad
 for (const m of mathSrc.matchAll(/questionSpeech:\s*'([^']+)'/g)) add('zh-CN', m[1]);
