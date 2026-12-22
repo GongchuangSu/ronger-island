@@ -1,11 +1,12 @@
 import React, { useMemo, useState } from 'react';
-import { Download, Lock, RotateCcw, ShieldCheck, Upload, Volume2 } from 'lucide-react';
+import { Download, Lock, Printer, RotateCcw, ShieldCheck, Upload, Volume2 } from 'lucide-react';
 import { useApp } from '../store/AppContext';
 import { HANZI_LIST } from '../data/hanziData';
 import { ENGLISH_WORDS } from '../data/englishData';
 import { BUILTIN_STORIES } from '../data/storyData';
 import { playSuccess, playTap, playTryAgain } from '../utils/sound';
 import { speakEn, speakZh } from '../utils/speech';
+import { printFlashcards, printHanziWorksheet, printSudokuSheet } from '../utils/printableSheets';
 
 export const ParentCenter: React.FC = () => {
   const { state, sessionSeconds, updateSettings, importStateJson, resetAllProgress } = useApp();
@@ -194,6 +195,75 @@ export const ParentCenter: React.FC = () => {
             </p>
           </div>
         )}
+      </section>
+
+      {/* One-Click A4 Printable Offline Worksheets */}
+      <section className="bg-white rounded-[2rem] p-6 sm:p-7 border border-[#E6DFD1] space-y-4">
+        <div className="flex items-center gap-2.5">
+          <div className="w-10 h-10 rounded-2xl bg-[#FFF4E6] text-[#E06D14] flex items-center justify-center shrink-0">
+            <Printer className="w-5 h-5" />
+          </div>
+          <div>
+            <h2 className="text-xl font-extrabold text-[#1F2D3A]">一键打印 A4 离线纸质教具</h2>
+            <p className="text-sm text-[#526475]">
+              保护视力、把线上启蒙延伸到纸笔练习！支持直接打印或“存储为 PDF”。
+            </p>
+          </div>
+        </div>
+
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3.5">
+          <button
+            type="button"
+            onClick={() => {
+              playTap();
+              const targetChars =
+                masteredList.length >= 4 ? masteredList.slice(-8) : HANZI_LIST.slice(0, 8);
+              printHanziWorksheet(targetChars, state.settings.childName);
+            }}
+            className="btn-tactile text-left p-4 rounded-2xl bg-[#FFFDF7] border border-[#E6DFD1] hover:border-[#E06D14] cursor-pointer space-y-1"
+          >
+            <div className="text-base font-extrabold text-[#1F2D3A]">✍️ 汉字田字格描红纸</div>
+            <p className="text-xs text-[#526475]">
+              自动选取{masteredList.length >= 4 ? '宝宝最近掌握的 8 个汉字' : '前 8 个启蒙汉字'}，含拼音、词组与范字描红格。
+            </p>
+          </button>
+
+          <div className="p-4 rounded-2xl bg-[#FFFDF7] border border-[#E6DFD1] space-y-2">
+            <div className="text-base font-extrabold text-[#1F2D3A]">🧩 纸质数独闯关单</div>
+            <p className="text-xs text-[#526475]">每次点击即时生成全新不重复题单，底部附倒置参考答案：</p>
+            <div className="flex flex-wrap gap-1.5 pt-0.5">
+              {([4, 6, 9] as const).map((sz) => (
+                <button
+                  key={sz}
+                  type="button"
+                  onClick={() => {
+                    playTap();
+                    printSudokuSheet(sz, state.settings.childName);
+                  }}
+                  className="px-3 py-1.5 rounded-full bg-[#248F5F] hover:bg-[#1C754D] text-white text-xs font-extrabold cursor-pointer"
+                >
+                  打印 {sz}×{sz}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          <button
+            type="button"
+            onClick={() => {
+              playTap();
+              const learned = ENGLISH_WORDS.filter((w) => state.learnedEnglishWords.includes(w.id));
+              const targetWords = learned.length >= 4 ? learned.slice(-8) : ENGLISH_WORDS.slice(0, 8);
+              printFlashcards(targetWords, state.settings.childName);
+            }}
+            className="btn-tactile text-left p-4 rounded-2xl bg-[#FFFDF7] border border-[#E6DFD1] hover:border-[#2B72B8] cursor-pointer space-y-1"
+          >
+            <div className="text-base font-extrabold text-[#1F2D3A]">✂️ 可裁剪双语单词闪卡</div>
+            <p className="text-xs text-[#526475]">
+              8 张虚线裁剪卡片（含图、英语、中文与例句），可贴在家中物品上玩寻宝。
+            </p>
+          </button>
+        </div>
       </section>
 
       {/* Child Profile, Eye-care & Audio Controls */}

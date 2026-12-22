@@ -17,6 +17,7 @@ import { HANZI_MAP } from '../data/hanziData';
 import { useApp } from '../store/AppContext';
 import type { HanziItem, StoryBook, StoryChoice } from '../types';
 import { getPinyinTokens, PinyinText } from '../components/PinyinText';
+import { CreativeStudio } from '../components/CreativeStudio';
 import { generateAiStory } from '../utils/aiStory';
 import { assetUrl } from '../utils/asset';
 import { playCelebration, playPageFlip, playSuccess, playTap, playTryAgain } from '../utils/sound';
@@ -28,6 +29,7 @@ export const StoryHouse: React.FC = () => {
   const allStories = useMemo(() => [...state.aiStories, ...BUILTIN_STORIES], [state.aiStories]);
 
   const [activeStory, setActiveStory] = useState<StoryBook | null>(null);
+  const [houseTab, setHouseTab] = useState<'books' | 'studio'>('books');
   const [currentPageId, setCurrentPageId] = useState<string>('p1');
   const [choiceFeedback, setChoiceFeedback] = useState<string | null>(null);
   const [isReading, setIsReading] = useState(false);
@@ -515,32 +517,70 @@ export const StoryHouse: React.FC = () => {
     );
   }
 
-  // Story Shelf View
+  // Story Shelf & Creative Studio View
   return (
     <div className="max-w-6xl mx-auto px-4 sm:px-6 pt-6 pb-28">
-      <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 mb-7">
+      <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 mb-6">
         <div>
           <h1 className="text-3xl font-extrabold text-[#1F2D3A]">互动故事屋</h1>
           <p className="mt-1 text-[17px] text-[#526475]">
-            边听有声绘本边认汉字，还能自己决定绒绒的探险路线。
+            边听有声绘本边认汉字，还能在画板上创作属于自己的故事！
           </p>
         </div>
 
-        <button
-          type="button"
-          onClick={() => {
-            playTap();
-            setAiError('');
-            setShowAiModal(true);
-          }}
-          className="btn-tactile self-start sm:self-auto inline-flex items-center gap-2 px-5 py-3 rounded-full bg-[#1F2D3A] hover:bg-[#334656] text-white font-bold text-sm cursor-pointer shrink-0"
-        >
-          <Wand2 className="w-4 h-4 text-[#FDE68A]" />
-          <span>AI 魔法故事机</span>
-        </button>
+        <div className="flex flex-wrap items-center gap-2">
+          <div className="inline-flex bg-[#EFEAE0] p-1 rounded-2xl">
+            <button
+              type="button"
+              onClick={() => {
+                playTap();
+                setHouseTab('books');
+              }}
+              className={`px-4 py-2 rounded-xl text-sm font-extrabold transition cursor-pointer ${
+                houseTab === 'books'
+                  ? 'bg-[#248F5F] text-white shadow-xs'
+                  : 'text-[#4A5B6B] hover:text-[#1F2D3A]'
+              }`}
+            >
+              📚 互动绘本
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                playTap();
+                setHouseTab('studio');
+              }}
+              className={`px-4 py-2 rounded-xl text-sm font-extrabold transition cursor-pointer ${
+                houseTab === 'studio'
+                  ? 'bg-[#E06D14] text-white shadow-xs'
+                  : 'text-[#4A5B6B] hover:text-[#1F2D3A]'
+              }`}
+            >
+              🎨 小小创作家
+            </button>
+          </div>
+
+          {houseTab === 'books' && (
+            <button
+              type="button"
+              onClick={() => {
+                playTap();
+                setAiError('');
+                setShowAiModal(true);
+              }}
+              className="btn-tactile inline-flex items-center gap-2 px-4 py-2.5 rounded-full bg-[#1F2D3A] hover:bg-[#334656] text-white font-bold text-sm cursor-pointer shrink-0"
+            >
+              <Wand2 className="w-4 h-4 text-[#FDE68A]" />
+              <span>AI 魔法故事机</span>
+            </button>
+          )}
+        </div>
       </div>
 
-      <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+      {houseTab === 'studio' ? (
+        <CreativeStudio />
+      ) : (
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
         {allStories.map((story) => {
           const isDone = state.completedStories.includes(story.id);
           return (
@@ -581,7 +621,8 @@ export const StoryHouse: React.FC = () => {
             </button>
           );
         })}
-      </div>
+        </div>
+      )}
 
       {/* Optional AI Story Maker Modal */}
       {showAiModal && (

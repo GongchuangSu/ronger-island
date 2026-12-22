@@ -15,13 +15,21 @@ import { HANZI_LIST } from '../data/hanziData';
 import { BUILTIN_STORIES } from '../data/storyData';
 import { ENGLISH_WORDS } from '../data/englishData';
 import { BALANCE_PROBLEMS, LOGIC_PROBLEMS, PATTERN_PROBLEMS } from '../data/mathData';
+import { getTodayLifeTask } from '../data/lifeTasksData';
 import { playTap } from '../utils/sound';
 import { speakZh } from '../utils/speech';
 import { assetUrl } from '../utils/asset';
 import type { TabId } from '../types';
 
 export const HomePage: React.FC = () => {
-  const { state, setActiveTab, claimDailyChest } = useApp();
+  const { state, setActiveTab, claimDailyChest, completeTodayLifeTask } = useApp();
+
+  const todayLifeTask = getTodayLifeTask();
+  const todayStr = (() => {
+    const d = new Date();
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+  })();
+  const lifeTaskDone = (state.completedLifeTaskDates || []).includes(todayStr);
 
   const masteredHanzi = Object.values(state.hanziProgress).filter((h) => h.mastered).length;
   const totalHanzi = HANZI_LIST.length;
@@ -217,6 +225,56 @@ export const HomePage: React.FC = () => {
                 )}
               </button>
             ))}
+          </div>
+        </div>
+      </section>
+
+      {/* Off-Screen Real-Life Detective Mission (Healthy screen-to-life transfer) */}
+      <section className="max-w-6xl mx-auto px-4 sm:px-6 mt-5">
+        <div className="bg-gradient-to-r from-[#ECF9F2] via-[#FFFDF7] to-[#FFF4E6] rounded-[2rem] p-5 sm:p-6 border border-[#D4E9DC] shadow-xs flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+          <div className="flex items-start gap-3.5">
+            <div className="w-13 h-13 rounded-2xl bg-white border border-[#D4E9DC] flex items-center justify-center text-3xl shrink-0 shadow-xs">
+              {todayLifeTask.emoji}
+            </div>
+            <div>
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="px-2.5 py-0.5 rounded-full bg-[#248F5F] text-white text-xs font-extrabold">
+                  🌿 每日生活小侦探 · 离屏任务
+                </span>
+                <span className="text-xs font-bold text-[#B85408]">{todayLifeTask.category}</span>
+              </div>
+              <h3 className="mt-1.5 text-lg sm:text-xl font-extrabold text-[#1F2D3A]">
+                {todayLifeTask.title}
+              </h3>
+              <p className="mt-1 text-sm sm:text-[15px] text-[#3D5266] leading-relaxed">
+                {todayLifeTask.description}
+              </p>
+              <p className="mt-1.5 text-xs text-[#526475]">
+                💡 家长小贴士：{todayLifeTask.parentTip}
+              </p>
+            </div>
+          </div>
+
+          <div className="shrink-0 flex sm:flex-col items-center gap-2">
+            {lifeTaskDone ? (
+              <span className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-full bg-white border border-[#248F5F] text-[#248F5F] text-sm font-extrabold">
+                <CheckCircle2 className="w-4 h-4" />
+                今日现实任务已完成
+              </span>
+            ) : (
+              <button
+                type="button"
+                onClick={() => {
+                  const ok = completeTodayLifeTask();
+                  if (ok) {
+                    speakZh('太棒啦！你把学到的本领用到了真实生活里，奖励你五颗大星星！');
+                  }
+                }}
+                className="btn-tactile px-5 py-2.5 rounded-full bg-[#248F5F] hover:bg-[#1C754D] text-white font-extrabold text-sm shadow-sm cursor-pointer whitespace-nowrap"
+              >
+                我完成啦！（+5 星）
+              </button>
+            )}
           </div>
         </div>
       </section>

@@ -1,5 +1,5 @@
 import React, { createContext, useContext, useEffect, useMemo, useState, useCallback } from 'react';
-import type { AppSettings, DailyQuestState, PersistedState, StoryBook, TabId } from '../types';
+import type { AppSettings, ArtworkItem, DailyQuestState, PersistedState, StoryBook, TabId } from '../types';
 import { setSoundEnabled, playCelebration, playStarCollect } from '../utils/sound';
 import { setBgmEnabled, unlockBgmOnGesture } from '../utils/bgm';
 import { setGlobalSpeechRate } from '../utils/speech';
@@ -30,6 +30,9 @@ const DEFAULT_STATE: PersistedState = {
   learnedEnglishWords: [],
   completedSudoku: 0,
   solvedMathIds: [],
+  bestSchulteSec: {},
+  artworks: [],
+  completedLifeTaskDates: [],
   unlockedStickers: [],
   pet: {
     xp: 10,
@@ -96,6 +99,9 @@ function computeUnlockedStickers(state: PersistedState): string[] {
   if (state.learnedEnglishWords.length >= 10) set.add('english-10');
   if (state.completedSudoku >= 1) set.add('sudoku-master');
   if (state.solvedMathIds.length >= 5) set.add('math-star');
+  if (Object.keys(state.bestSchulteSec || {}).length >= 1) set.add('focus-master');
+  if ((state.artworks || []).length >= 1) set.add('little-creator');
+  if ((state.completedLifeTaskDates || []).length >= 1) set.add('life-detective');
   if (state.pet.fedCount >= 3) set.add('pet-friend');
   return Array.from(set);
 }
@@ -121,6 +127,10 @@ interface AppContextValue {
   recordEnglishWordLearned: (wordId: string) => void;
   recordSudokuComplete: (puzzleLabel: string) => void;
   recordMathSolved: (problemId: string, starsEarned?: number) => void;
+  recordSchulteComplete: (modeKey: string, seconds: number) => boolean;
+  saveArtwork: (sentence: string, imageDataUrl: string) => void;
+  deleteArtwork: (id: string) => void;
+  completeTodayLifeTask: () => boolean;
   feedPet: (cost: number, xpGain: number) => boolean;
   buyOrToggleAccessory: (id: string, slot: 'hat' | 'glasses', cost: number) => 'equipped' | 'unequipped' | 'insufficient';
   updateSettings: (partial: Partial<AppSettings>) => void;
@@ -376,10 +386,92 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         nextState.unlockedStickers = computeUnlockedStickers(nextState);
         return nextState;
       });
-      showToast('思维小天才！答对啦！', starsEarned);
+      showToast('认真思考用对方法啦！', starsEarned);
     },
     [showToast, triggerConfetti]
   );
+
+  const recordSchulteComplete = useCallback(
+    (modeKey: string, seconds: number): boolean => {
+      let isNewBest = false;
+      playStarCollect();
+      triggerConfetti();
+      setState((prev) => {
+        const prevBest = prev.bestSchulteSec?.[modeKey];
+        isNewBest = prevBest === undefined || seconds < prevBest;
+        const q = prev.dailyQuest.date === todayKey() ? prev.dailyQuest : emptyDailyQuest();
+        const nextState: PersistedState = {
+          ...prev,
+          stars: prev.stars + 3,
+          dailyQuest: { ...q, mathDone: true },
+          bestSchulteSec: {
+            ...(prev.bestSchulteSec || {}),
+            [modeKey]: isNewBest ? seconds : prevBest,
+          },
+        };
+        nextState.unlockedStickers = computeUnlockedStickers(nextState);
+        return nextState;
+      });
+      showToast(isNewBest ? '专注力刷新个人新纪录！' : '全神贯注完成专注力训练！', 3);
+      return isNewBest;
+    },
+    [showToast, triggerConfetti]
+  );
+
+  const saveArtwork = useCallback(
+    (sentence: string, imageDataUrl: string) => {
+      playStarCollect();
+      triggerConfetti();
+      const item: ArtworkItem = {
+        id: `art-${Date.now()}`,
+        sentence: sentence.trim() || '我的奇幻岛小画作',
+        imageDataUrl,
+        createdAt: Date.now(),
+      };
+      setState((prev) => {
+        const q = prev.dailyQuest.date === todayKey() ? prev.dailyQuest : emptyDailyQuest();
+        const nextState: PersistedState = {
+          ...prev,
+          stars: prev.stars + 4,
+          dailyQuest: { ...q, storyOrEnglishDone: true },
+          artworks: [item, ...(prev.artworks || [])].slice(0, 16),
+        };
+        nextState.unlockedStickers = computeUnlockedStickers(nextState);
+        return nextState;
+      });
+      showToast('原创绘本作品已保存！', 4);
+    },
+    [showToast, triggerConfetti]
+  );
+
+  const deleteArtwork = useCallback((id: string) => {
+    setState((prev) => ({
+      ...prev,
+      artworks: (prev.artworks || []).filter((a) => a.id !== id),
+    }));
+  }, []);
+
+  const completeTodayLifeTask = useCallback((): boolean => {
+    const key = todayKey();
+    let newlyDone = false;
+    setState((prev) => {
+      if ((prev.completedLifeTaskDates || []).includes(key)) return prev;
+      newlyDone = true;
+      const nextState: PersistedState = {
+        ...prev,
+        stars: prev.stars + 5,
+        completedLifeTaskDates: [...(prev.completedLifeTaskDates || []), key],
+      };
+      nextState.unlockedStickers = computeUnlockedStickers(nextState);
+      return nextState;
+    });
+    if (newlyDone) {
+      playCelebration();
+      triggerConfetti();
+      showToast('生活小侦探在现实中完成挑战啦！', 5);
+    }
+    return newlyDone;
+  }, [showToast, triggerConfetti]);
 
   const feedPet = useCallback((cost: number, xpGain: number): boolean => {
     let success = false;
@@ -497,6 +589,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       recordEnglishWordLearned,
       recordSudokuComplete,
       recordMathSolved,
+      recordSchulteComplete,
+      saveArtwork,
+      deleteArtwork,
+      completeTodayLifeTask,
       feedPet,
       buyOrToggleAccessory,
       updateSettings,
@@ -522,6 +618,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       recordEnglishWordLearned,
       recordSudokuComplete,
       recordMathSolved,
+      recordSchulteComplete,
+      saveArtwork,
+      deleteArtwork,
+      completeTodayLifeTask,
       feedPet,
       buyOrToggleAccessory,
       updateSettings,

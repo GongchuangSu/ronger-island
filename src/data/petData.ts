@@ -44,6 +44,9 @@ export const STICKERS: StickerDef[] = [
   { id: 'phonics-5', name: '拼读小能手', emoji: '🔤', description: '点亮 5 个自然拼读字母' },
   { id: 'english-10', name: '英语小达人', emoji: '🌍', description: '掌握 10 个英语单词' },
   { id: 'sudoku-master', name: '数独小侦探', emoji: '🧩', description: '完成第 1 局萌趣数独' },
-  { id: 'math-star', name: '思维小天才', emoji: '🧠', description: '答对 5 道奥数思维题' },
+  { id: 'math-star', name: '推理小达人', emoji: '🧠', description: '坚持攻克 5 道奥数思维题' },
+  { id: 'focus-master', name: '专注小超人', emoji: '🎯', description: '完成 1 次舒尔特方格或听指令训练' },
+  { id: 'little-creator', name: '小小绘本家', emoji: '🎨', description: '在创作画板保存第 1 幅原创作品' },
+  { id: 'life-detective', name: '生活小侦探', emoji: '🔍', description: '完成 1 次离屏生活探索任务' },
   { id: 'pet-friend', name: '绒绒好伙伴', emoji: '🐰', description: '给小兔子绒绒喂食 3 次' },
 ];

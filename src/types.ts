@@ -143,6 +143,13 @@ export interface DailyQuestState {
   chestClaimed: boolean;
 }
 
+export interface ArtworkItem {
+  id: string;
+  sentence: string;
+  imageDataUrl: string;
+  createdAt: number;
+}
+
 export interface PetState {
   xp: number;
   level: number;
@@ -161,6 +168,9 @@ export interface PersistedState {
   learnedEnglishWords: string[];
   completedSudoku: number;
   solvedMathIds: string[];
+  bestSchulteSec: Record<string, number>;
+  artworks: ArtworkItem[];
+  completedLifeTaskDates: string[];
   unlockedStickers: string[];
   pet: PetState;
   settings: AppSettings;

@@ -34,10 +34,11 @@ import {
 import { useApp } from '../store/AppContext';
 import { RongrongGuide } from '../components/RongrongGuide';
 import { PinyinText } from '../components/PinyinText';
+import { FocusCamp } from '../components/FocusCamp';
 import { playCelebration, playSuccess, playTap, playTryAgain } from '../utils/sound';
 import { speakZh } from '../utils/speech';
 
-type MathSubTab = 'sudoku' | 'balance' | 'pattern' | 'logic' | 'calc';
+type MathSubTab = 'sudoku' | 'balance' | 'pattern' | 'logic' | 'calc' | 'focus';
 
 const SUDOKU_PRESETS: { size: SudokuSize; difficulty: SudokuDifficulty; label: string }[] = [
   { size: 4, difficulty: '启蒙', label: '4×4 启蒙' },
@@ -115,6 +116,7 @@ export const MathIsland: React.FC = () => {
   const [notes, setNotes] = useState<Record<string, number[]>>({});
   const [pencilMode, setPencilMode] = useState(false);
   const [selectedCell, setSelectedCell] = useState<[number, number] | null>(null);
+  const [hintStepCell, setHintStepCell] = useState<[number, number] | null>(null);
   const [sudokuMsg, setSudokuMsg] = useState(
     '先点一个空白格子，再从下面选图案放进去，每行、每列和每个小房子都不能重复哦！'
   );
@@ -136,6 +138,7 @@ export const MathIsland: React.FC = () => {
     setBoard(cloneBoard(nextPuzzle.initial));
     setNotes({});
     setSelectedCell(null);
+    setHintStepCell(null);
     setSudokuSolved(false);
     setPencilMode(false);
     setSudokuMsg(`新的一局「${nextPuzzle.title}」来啦！点一个空格子开始推理吧。`);
@@ -146,6 +149,7 @@ export const MathIsland: React.FC = () => {
     setBoard(cloneBoard(puzzle.initial));
     setNotes({});
     setSelectedCell(null);
+    setHintStepCell(null);
     setSudokuSolved(false);
     setSudokuMsg('已清空本局重来，再试一次吧！');
   };
@@ -153,6 +157,7 @@ export const MathIsland: React.FC = () => {
   const handleCellClick = (r: number, c: number) => {
     playTap();
     setSelectedCell([r, c]);
+    setHintStepCell(null);
     if (puzzle.initial[r][c] !== 0) {
       const val = board[r][c];
       const label = effectiveSkin === 'emoji' ? SUDOKU_ICONS[val]?.name || val : `数字 ${val}`;
@@ -226,12 +231,14 @@ export const MathIsland: React.FC = () => {
     const allFilled = next.every((row) => row.every((cell) => cell !== 0));
     if (allFilled && nextConflicts.size === 0) {
       setSudokuSolved(true);
+      setHintStepCell(null);
       playCelebration();
       const rewardLabel = puzzle.size === 9 ? '9×9 大师数独' : puzzle.title;
-      setSudokuMsg(`太厉害啦！你成功解开了${rewardLabel}！点“随机换新局”可以无限挑战！`);
+      setSudokuMsg(`你一步步排除干扰、坚持思考，成功解开了${rewardLabel}！点“随机换新局”继续挑战吧！`);
       recordSudokuComplete(rewardLabel);
     } else {
-      setSudokuMsg('放得真准！继续推理下一个空格子吧！');
+      setHintStepCell(null);
+      setSudokuMsg('推理得真仔细！你的排除法用得越来越熟练了，继续看下一个空格子吧！');
     }
   };
 
@@ -258,14 +265,43 @@ export const MathIsland: React.FC = () => {
     if (!target) return;
 
     const [r, c] = target;
+    // 2-step Scaffolding: 1st click highlights the cell & gives an elimination guiding question;
+    // 2nd click on the same target cell reveals the answer.
+    const isSecondStep = hintStepCell && hintStepCell[0] === r && hintStepCell[1] === c;
+    if (!isSecondStep) {
+      setSelectedCell([r, c]);
+      setHintStepCell([r, c]);
+      const seen = new Set<number>();
+      for (let i = 0; i < puzzle.size; i++) {
+        if (board[r][i] !== 0) seen.add(board[r][i]);
+        if (board[i][c] !== 0) seen.add(board[i][c]);
+      }
+      const br = Math.floor(r / puzzle.boxRows) * puzzle.boxRows;
+      const bc = Math.floor(c / puzzle.boxCols) * puzzle.boxCols;
+      for (let rr = br; rr < br + puzzle.boxRows; rr++) {
+        for (let cc = bc; cc < bc + puzzle.boxCols; cc++) {
+          if (board[rr][cc] !== 0) seen.add(board[rr][cc]);
+        }
+      }
+      const seenLabels = Array.from(seen)
+        .sort((a, b) => a - b)
+        .map((v) => (effectiveSkin === 'emoji' ? SUDOKU_ICONS[v]?.name || v : v))
+        .join('、');
+      const guideMsg = `💡 阶梯提示（第1步）：请看第 ${r + 1} 行第 ${c + 1} 列！它的同行、同列和小房子里已经有「${seenLabels || '一些线索'}」了，排除它们想想还缺谁？再点一次“提示”绒绒就帮你填上！`;
+      setSudokuMsg(guideMsg);
+      speakZh(`请看看第${r + 1}行第${c + 1}列，把同行同列已经有的排除掉，想想还缺哪一个呀？`);
+      return;
+    }
+
     const correctVal = puzzle.solution[r][c];
     const next = cloneBoard(board);
     next[r][c] = correctVal;
     setBoard(next);
     setSelectedCell([r, c]);
+    setHintStepCell(null);
 
     const label = effectiveSkin === 'emoji' ? SUDOKU_ICONS[correctVal]?.name || correctVal : `数字 ${correctVal}`;
-    setSudokuMsg(`绒绒帮你填好了第 ${r + 1} 行第 ${c + 1} 列的「${label}」！`);
+    setSudokuMsg(`绒绒帮你填好了第 ${r + 1} 行第 ${c + 1} 列的「${label}」，接下来自己试试看下一个格子吧！`);
 
     const nextConflicts = getConflicts(puzzle, next);
     if (next.every((row) => row.every((cell) => cell !== 0)) && nextConflicts.size === 0) {
@@ -449,7 +485,7 @@ export const MathIsland: React.FC = () => {
           </p>
         </div>
 
-        {/* 5-Mode Switcher (clean 3+2 wrap on mobile, single row on lg) */}
+        {/* 6-Mode Switcher (clean 3x2 grid on mobile, single row on lg) */}
         <div className="grid grid-cols-3 sm:inline-flex gap-1 bg-[#EFEAE0] p-1.5 rounded-2xl w-full sm:w-auto">
           {[
             { id: 'sudoku', label: '🧩 无限数独' },
@@ -457,6 +493,7 @@ export const MathIsland: React.FC = () => {
             { id: 'pattern', label: '🚂 规律火车' },
             { id: 'logic', label: '🌳 奥数剧场' },
             { id: 'calc', label: '⚡ 巧算闯关' },
+            { id: 'focus', label: '🎯 专注力' },
           ].map((t) => {
             const active = subTab === t.id;
             return (
@@ -1331,6 +1368,9 @@ export const MathIsland: React.FC = () => {
           </div>
         </div>
       )}
+
+      {/* ================= TAB 6: FOCUS & WORKING MEMORY CAMP ================= */}
+      {subTab === 'focus' && <FocusCamp />}
     </div>
   );
 };
