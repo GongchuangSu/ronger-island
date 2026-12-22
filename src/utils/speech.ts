@@ -1,18 +1,33 @@
 import { setBgmDucked } from './bgm';
+import { assetUrl } from './asset';
+import { AUDIO_MANIFEST } from '../data/audioManifest';
 
-// Cross-platform Web Speech API wrapper (iOS Safari, Android Chrome, macOS/Windows)
-// Fixes: utterance GC cutoff, cancel-before-speak swallowing, paused queue stuck state,
-// stale onerror firing onEnd, and missing onend in mobile WebViews.
+// Dual-engine kid-friendly speech player:
+// 1. Primary: Pre-generated static AAC (.m4a) clips played via HTML5 <audio>
+//    -> 100% works in WeChat (iOS & Android), iOS Safari, Android Chrome, and Desktop!
+// 2. Fallback: Web Speech API (speechSynthesis) for dynamic/AI-generated text.
 
 let cachedVoices: SpeechSynthesisVoice[] = [];
 let globalSpeechRate = 0.9;
 let activeUtterance: SpeechSynthesisUtterance | null = null;
+let sharedAudio: HTMLAudioElement | null = null;
 let speakSeq = 0;
 let watchdogTimer: number | null = null;
 let keepAliveTimer: number | null = null;
 
 export function setGlobalSpeechRate(rate: number) {
   globalSpeechRate = rate;
+}
+
+function getSharedAudio(): HTMLAudioElement | null {
+  if (typeof window === 'undefined') return null;
+  if (!sharedAudio) {
+    sharedAudio = new Audio();
+    sharedAudio.preload = 'auto';
+    sharedAudio.setAttribute('playsinline', 'true');
+    sharedAudio.setAttribute('webkit-playsinline', 'true');
+  }
+  return sharedAudio;
 }
 
 function clearTimers() {
@@ -62,7 +77,6 @@ function pickBestVoice(langPrefix: 'zh' | 'en'): SpeechSynthesisVoice | null {
 
   if (!pool.length) return null;
 
-  // Prefer localService voices (most reliable on iOS/macOS/Android without network lag)
   const localPool = pool.filter((v) => v.localService);
   const searchPool = localPool.length > 0 ? localPool : pool;
 
@@ -84,6 +98,18 @@ export function stopSpeaking() {
   clearTimers();
   activeUtterance = null;
   setBgmDucked(false);
+
+  if (sharedAudio) {
+    try {
+      sharedAudio.onended = null;
+      sharedAudio.onerror = null;
+      sharedAudio.pause();
+      sharedAudio.currentTime = 0;
+    } catch {
+      // Ignore
+    }
+  }
+
   if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
     try {
       if (window.speechSynthesis.speaking || window.speechSynthesis.pending) {
@@ -95,20 +121,17 @@ export function stopSpeaking() {
   }
 }
 
-export function speak(
-  text: string,
-  lang: 'zh-CN' | 'en-US' = 'zh-CN',
+function speakViaWebSpeech(
+  cleanText: string,
+  lang: 'zh-CN' | 'en-US',
+  mySeq: number,
   options?: { rate?: number; pitch?: number; onEnd?: () => void }
 ) {
-  const cleanText = text.trim();
-  if (!cleanText || typeof window === 'undefined' || !('speechSynthesis' in window)) {
+  if (typeof window === 'undefined' || !('speechSynthesis' in window)) {
+    setBgmDucked(false);
     options?.onEnd?.();
     return;
   }
-
-  const mySeq = ++speakSeq;
-  clearTimers();
-  activeUtterance = null;
 
   const synth = window.speechSynthesis;
 
@@ -126,7 +149,6 @@ export function speak(
       utterance.voice = voice;
     }
 
-    // Retain strong reference so Chrome/iOS Safari doesn't GC mid-utterance
     activeUtterance = utterance;
     setBgmDucked(true);
 
@@ -146,20 +168,14 @@ export function speak(
 
     utterance.onend = () => done(true);
     utterance.onerror = (ev) => {
-      // Do NOT trigger onEnd callbacks when intentionally canceled/interrupted by a new speak()
       const err = ev.error;
       const wasCanceled = err === 'canceled' || err === 'interrupted';
       done(!wasCanceled);
     };
 
-    // Safety watchdog: if mobile WebView/WeChat silently swallows speech without firing onend,
-    // gracefully restore UI state so buttons never stay stuck on "正在朗读..."
     const estimatedMs = Math.max(4000, cleanText.length * 420 + 2500);
-    watchdogTimer = window.setTimeout(() => {
-      done(true);
-    }, estimatedMs);
+    watchdogTimer = window.setTimeout(() => done(true), estimatedMs);
 
-    // Workaround for Chrome desktop/Android 15s speechSynthesis pause bug on longer story pages
     keepAliveTimer = window.setInterval(() => {
       if (mySeq !== speakSeq) {
         clearTimers();
@@ -175,17 +191,13 @@ export function speak(
     }, 5000);
 
     try {
-      if (synth.paused) {
-        synth.resume();
-      }
+      if (synth.paused) synth.resume();
       synth.speak(utterance);
     } catch {
       done(true);
     }
   };
 
-  // Only cancel if something is actively speaking/pending; when canceling, wait 1 short tick
-  // so Chrome/Safari doesn't swallow the newly queued utterance.
   if (synth.speaking || synth.pending) {
     try {
       synth.cancel();
@@ -196,6 +208,89 @@ export function speak(
   } else {
     startUtterance();
   }
+}
+
+export function speak(
+  text: string,
+  lang: 'zh-CN' | 'en-US' = 'zh-CN',
+  options?: { rate?: number; pitch?: number; onEnd?: () => void }
+) {
+  const cleanText = text.trim();
+  if (!cleanText || typeof window === 'undefined') {
+    options?.onEnd?.();
+    return;
+  }
+
+  // Stop any previous audio cleanly
+  const mySeq = ++speakSeq;
+  clearTimers();
+  activeUtterance = null;
+  if (sharedAudio) {
+    try {
+      sharedAudio.onended = null;
+      sharedAudio.onerror = null;
+      sharedAudio.pause();
+    } catch {
+      // Ignore
+    }
+  }
+  if ('speechSynthesis' in window) {
+    try {
+      if (window.speechSynthesis.speaking || window.speechSynthesis.pending) {
+        window.speechSynthesis.cancel();
+      }
+    } catch {
+      // Ignore
+    }
+  }
+
+  // 1. Prefer static pre-generated AAC audio clip (100% WeChat / iOS / Android compatible!)
+  const manifestFile = AUDIO_MANIFEST[`${lang}|${cleanText}`];
+  const audio = manifestFile ? getSharedAudio() : null;
+
+  if (manifestFile && audio) {
+    setBgmDucked(true);
+    let finished = false;
+    const done = (notifyCaller: boolean) => {
+      if (finished) return;
+      finished = true;
+      clearTimers();
+      if (mySeq === speakSeq) {
+        setBgmDucked(false);
+        if (notifyCaller) {
+          options?.onEnd?.();
+        }
+      }
+    };
+
+    audio.src = assetUrl(`/audio/${manifestFile}`);
+    audio.playbackRate = (options?.rate ?? globalSpeechRate) < 0.85 ? 0.88 : 1.0;
+    audio.onended = () => done(true);
+    audio.onerror = () => {
+      // Fallback to Web Speech API if static file fails to load
+      if (mySeq === speakSeq && !finished) {
+        finished = true;
+        clearTimers();
+        speakViaWebSpeech(cleanText, lang, mySeq, options);
+      }
+    };
+
+    const estimatedMs = Math.max(5000, cleanText.length * 500 + 3000);
+    watchdogTimer = window.setTimeout(() => done(true), estimatedMs);
+
+    audio.play().catch(() => {
+      // Autoplay blocked or unsupported -> fallback cleanly
+      if (mySeq === speakSeq && !finished) {
+        finished = true;
+        clearTimers();
+        speakViaWebSpeech(cleanText, lang, mySeq, options);
+      }
+    });
+    return;
+  }
+
+  // 2. Dynamic text fallback (e.g. AI-generated custom story)
+  speakViaWebSpeech(cleanText, lang, mySeq, options);
 }
 
 export function speakZh(text: string, options?: { rate?: number; onEnd?: () => void }) {
@@ -210,7 +305,7 @@ export function speakEn(text: string, options?: { rate?: number; onEnd?: () => v
 }
 
 export function isSpeechSupported(): boolean {
-  return typeof window !== 'undefined' && 'speechSynthesis' in window;
+  return true;
 }
 
 export function isWeChatBrowser(): boolean {

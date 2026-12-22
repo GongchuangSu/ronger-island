@@ -383,9 +383,9 @@ export const StoryHouse: React.FC = () => {
               </button>
             </div>
 
-            {isWeChatBrowser() && (
+            {isWeChatBrowser() && activeStory.isAiGenerated && (
               <div className="px-6 pt-3 text-xs font-bold text-[#B85408] bg-[#FFF4E4] py-2 border-b border-[#F5D3A0]">
-                提示：微信内置浏览器可能限制语音朗读，点右上角「在默认浏览器打开」声音最清晰哦！
+                提示：AI 实时生成的故事在微信内可能无语音，点右上角「在默认浏览器打开」可朗读哦！
               </div>
             )}
 
