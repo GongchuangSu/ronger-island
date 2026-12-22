@@ -94,14 +94,14 @@ export const TopBar: React.FC = () => {
           <button
             type="button"
             onClick={() => handleNav('home')}
-            className="flex items-center gap-2.5 text-left cursor-pointer focus:outline-none shrink-0"
+            className="flex items-center gap-2 text-left cursor-pointer focus:outline-none shrink-0 min-h-11"
           >
             <img
               src={assetUrl('/favicon.svg')}
               alt="绒耳奇幻岛"
               className="w-9 h-9 rounded-xl shadow-xs shrink-0"
             />
-            <span className="text-xl sm:text-2xl font-extrabold tracking-tight text-[#1F2D3A]">
+            <span className="text-lg sm:text-2xl font-extrabold tracking-tight text-[#1F2D3A]">
               绒耳奇幻岛
             </span>
           </button>
@@ -137,10 +137,10 @@ export const TopBar: React.FC = () => {
               onClick={togglePinyin}
               title={state.settings.showPinyin ? '关闭汉字拼音标注' : '开启汉字拼音标注'}
               aria-label="切换汉字拼音显示"
-              className={`btn-tactile flex items-center gap-1 px-2.5 sm:px-3 h-9 sm:h-10 rounded-full border text-xs sm:text-sm font-extrabold cursor-pointer ${
+              className={`btn-tactile flex items-center justify-center gap-1 min-w-10 px-2.5 sm:px-3 h-10 rounded-full border text-sm font-extrabold cursor-pointer ${
                 state.settings.showPinyin
-                  ? 'bg-[#FFF4E4] text-[#B85408] border-[#F5D3A0]'
-                  : 'bg-white/90 text-[#526475] border-[#E6DFD1] hover:border-[#248F5F]'
+                  ? 'bg-[#E06D14] text-white border-[#E06D14] shadow-xs'
+                  : 'bg-white/95 text-[#526475] border-[#E6DFD1] hover:border-[#248F5F]'
               }`}
             >
               <span>拼</span>
@@ -152,10 +152,10 @@ export const TopBar: React.FC = () => {
               onClick={toggleBgm}
               title={state.settings.bgmEnabled ? '关闭轻柔八音盒背景音乐' : '开启轻柔八音盒背景音乐'}
               aria-label="切换背景音乐"
-              className={`btn-tactile flex items-center justify-center w-9 h-9 sm:w-10 sm:h-10 rounded-full border cursor-pointer ${
+              className={`btn-tactile flex items-center justify-center w-10 h-10 rounded-full border cursor-pointer ${
                 state.settings.bgmEnabled
-                  ? 'bg-[#ECF9F2] text-[#1C754D] border-[#BFE6D0]'
-                  : 'bg-white/90 text-[#526475] border-[#E6DFD1] hover:border-[#248F5F]'
+                  ? 'bg-[#248F5F] text-white border-[#248F5F] shadow-xs'
+                  : 'bg-white/95 text-[#526475] border-[#E6DFD1] hover:border-[#248F5F]'
               }`}
             >
               <Music className="w-4 h-4" />
@@ -169,7 +169,7 @@ export const TopBar: React.FC = () => {
               className={`btn-tactile hidden sm:flex items-center justify-center w-10 h-10 rounded-full border cursor-pointer ${
                 isFullscreen || immersiveMode
                   ? 'bg-[#248F5F] text-white border-[#248F5F]'
-                  : 'bg-white/90 text-[#526475] border-[#E6DFD1] hover:border-[#248F5F]'
+                  : 'bg-white/95 text-[#526475] border-[#E6DFD1] hover:border-[#248F5F]'
               }`}
             >
               {isFullscreen || immersiveMode ? (
@@ -183,7 +183,7 @@ export const TopBar: React.FC = () => {
               type="button"
               onClick={() => handleNav('pet')}
               title="查看小星星并去萌宠屋"
-              className="btn-tactile flex items-center gap-1.5 px-3 py-2 rounded-full bg-[#FFF4E4] border border-[#F5D3A0] text-[#B85408] font-bold text-sm cursor-pointer tabular-nums"
+              className="btn-tactile flex items-center gap-1 px-3 h-10 rounded-full bg-[#FFF4E4] border border-[#F5D3A0] text-[#B85408] font-extrabold text-sm cursor-pointer tabular-nums"
             >
               <Star className="w-4 h-4 fill-[#F59E0B] text-[#F59E0B]" />
               <span>{state.stars}</span>
@@ -194,10 +194,11 @@ export const TopBar: React.FC = () => {
                 type="button"
                 onClick={() => handleNav('parent')}
                 title="家长中心"
-                className={`btn-tactile flex items-center gap-1.5 px-3 py-2 rounded-full text-sm font-semibold cursor-pointer border ${
+                aria-label="家长中心"
+                className={`btn-tactile flex items-center justify-center gap-1.5 min-w-10 px-2.5 sm:px-3 h-10 rounded-full text-sm font-semibold cursor-pointer border ${
                   activeTab === 'parent'
                     ? 'bg-[#1F2D3A] text-white border-[#1F2D3A]'
-                    : 'bg-white/90 text-[#526475] border-[#E6DFD1] hover:border-[#248F5F] hover:text-[#1F2D3A]'
+                    : 'bg-white/95 text-[#526475] border-[#E6DFD1] hover:border-[#248F5F] hover:text-[#1F2D3A]'
                 }`}
               >
                 <ShieldCheck className="w-4 h-4" />

@@ -508,7 +508,7 @@ export const StoryHouse: React.FC = () => {
             setAiError('');
             setShowAiModal(true);
           }}
-          className="btn-tactile inline-flex items-center gap-2 px-5 py-3 rounded-full bg-[#1F2D3A] hover:bg-[#334656] text-white font-bold text-sm cursor-pointer shrink-0"
+          className="btn-tactile self-start sm:self-auto inline-flex items-center gap-2 px-5 py-3 rounded-full bg-[#1F2D3A] hover:bg-[#334656] text-white font-bold text-sm cursor-pointer shrink-0"
         >
           <Wand2 className="w-4 h-4 text-[#FDE68A]" />
           <span>AI 魔法故事机</span>

@@ -247,23 +247,23 @@ export const HanziIsland: React.FC = () => {
     const nextCharInIsland = islandChars[islandIdx + 1];
 
     return (
-      <div className="max-w-3xl mx-auto px-4 sm:px-6 pt-6 pb-28">
-        <div className="flex items-center justify-between gap-3 mb-5">
+      <div className="max-w-3xl mx-auto px-4 sm:px-6 pt-4 sm:pt-6 pb-20">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-4 sm:mb-5">
           <button
             type="button"
             onClick={() => {
               playTap();
               setActiveChar(null);
             }}
-            className="btn-tactile inline-flex items-center gap-2 px-4 py-2 rounded-full bg-white border border-[#E6DFD1] text-sm font-bold text-[#334656] cursor-pointer"
+            className="btn-tactile self-start inline-flex items-center gap-1.5 px-4 h-10 rounded-full bg-white border border-[#E6DFD1] text-sm font-bold text-[#334656] cursor-pointer shrink-0"
           >
             <ArrowLeft className="w-4 h-4" />
             <span>返回{activeIsland.name}</span>
           </button>
 
-          {/* Connected Step Indicator (interactive segmented tabs) */}
+          {/* Connected Step Indicator (full-width 4-col grid on mobile, zero wrapping!) */}
           {step !== 'done' && (
-            <div className="flex items-center bg-[#F3EFE6] p-1 rounded-full">
+            <div className="grid grid-cols-4 sm:flex items-center gap-1 bg-[#F3EFE6] p-1 rounded-2xl sm:rounded-full w-full sm:w-auto">
               {STEP_LABELS.map((s) => {
                 const isCurrent = step === s.id;
                 return (
@@ -271,7 +271,7 @@ export const HanziIsland: React.FC = () => {
                     key={s.id}
                     type="button"
                     onClick={() => goToStep(s.id)}
-                    className={`px-3 sm:px-4 py-1.5 rounded-full text-sm font-bold cursor-pointer transition-colors duration-150 ${
+                    className={`px-2 sm:px-4 py-2 sm:py-1.5 rounded-xl sm:rounded-full text-sm font-bold whitespace-nowrap cursor-pointer transition-colors duration-150 ${
                       isCurrent ? 'bg-[#248F5F] text-white shadow-xs' : 'text-[#526475] hover:text-[#1F2D3A]'
                     }`}
                   >
@@ -586,7 +586,7 @@ export const HanziIsland: React.FC = () => {
       </div>
 
       {/* Island Theme Selector (Segmented Tabs) */}
-      <div className="flex gap-2.5 overflow-x-auto pb-2 mb-6 -mx-4 px-4 sm:mx-0 sm:px-0">
+      <div className="no-scrollbar flex gap-2.5 overflow-x-auto pb-2 mb-5 -mx-4 px-4 sm:mx-0 sm:px-0">
         {HANZI_ISLANDS.map((island) => {
           const isSelected = island.id === selectedIslandId;
           const charsInThis = HANZI_LIST.filter((c) => c.islandId === island.id);

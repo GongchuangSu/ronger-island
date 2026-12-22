@@ -28,6 +28,22 @@
   -webkit-tap-highlight-color: transparent;
 }
 
+button,
+a,
+select,
+input {
+  touch-action: manipulation;
+}
+
+/* Hide ugly native scrollbars on horizontal touch strips */
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+
 html,
 body {
   margin: 0;

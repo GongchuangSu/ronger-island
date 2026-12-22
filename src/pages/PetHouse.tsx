@@ -98,7 +98,7 @@ export const PetHouse: React.FC = () => {
           <button
             type="button"
             onClick={handlePatPet}
-            className="btn-tactile relative w-56 h-56 mx-auto rounded-[2rem] overflow-visible cursor-pointer block"
+            className="btn-tactile relative w-40 h-40 sm:w-56 sm:h-56 mx-auto rounded-[2rem] overflow-visible cursor-pointer block"
             aria-label="摸一摸小兔子绒绒"
           >
             <div className="w-full h-full rounded-[2rem] overflow-hidden border-4 border-[#F5D3A0] bg-[#FFF4E4] shadow-sm">

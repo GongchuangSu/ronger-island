@@ -202,8 +202,8 @@ export const EnglishCorner: React.FC = () => {
           </p>
         </div>
 
-        {/* Connected Segmented Mode Switcher */}
-        <div className="inline-flex bg-[#EFEAE0] p-1 rounded-2xl overflow-x-auto max-w-full">
+        {/* Connected Segmented Mode Switcher (2x2 full-visibility grid on mobile!) */}
+        <div className="grid grid-cols-2 sm:inline-flex gap-1 bg-[#EFEAE0] p-1.5 rounded-2xl w-full sm:w-auto">
           {[
             { id: 'phonics', label: '🔤 自然拼读' },
             { id: 'words', label: '🍎 主题单词' },
@@ -216,7 +216,7 @@ export const EnglishCorner: React.FC = () => {
                 key={t.id}
                 type="button"
                 onClick={() => switchSubTab(t.id as EnglishSubTab)}
-                className={`px-4 py-2 rounded-xl text-sm font-extrabold whitespace-nowrap cursor-pointer transition-colors duration-150 ${
+                className={`px-3 sm:px-4 py-2.5 sm:py-2 rounded-xl text-sm font-extrabold whitespace-nowrap cursor-pointer transition-colors duration-150 ${
                   active ? 'bg-[#2B72B8] text-white shadow-xs' : 'text-[#4A5B6B] hover:text-[#1F2D3A]'
                 }`}
               >
@@ -328,7 +328,7 @@ export const EnglishCorner: React.FC = () => {
       {/* SUBTAB 2: THEMED VOCABULARY */}
       {subTab === 'words' && (
         <div>
-          <div className="flex gap-2.5 overflow-x-auto pb-2 mb-5 -mx-4 px-4 sm:mx-0 sm:px-0">
+          <div className="no-scrollbar flex gap-2.5 overflow-x-auto pb-2 mb-5 -mx-4 px-4 sm:mx-0 sm:px-0">
             {ENGLISH_CATEGORIES.map((cat) => {
               const active = cat.id === categoryId;
               return (

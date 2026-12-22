@@ -73,8 +73,9 @@ export const HomePage: React.FC = () => {
       <section className="relative -mt-16 pt-24 pb-10 sm:pt-28 sm:pb-14 overflow-hidden bg-gradient-to-b from-[#DCEFFF] via-[#EBF6FF] to-[#FFFDF7]">
         <div className="max-w-6xl mx-auto px-4 sm:px-6">
           <div className="text-center max-w-3xl mx-auto mb-8">
-            <h1 className="text-3xl sm:text-5xl lg:text-6xl font-extrabold tracking-tight text-[#1F2D3A] leading-[1.12] text-balance">
-              和绒绒一起，边玩边学上小学
+            <h1 className="text-[1.85rem] sm:text-5xl lg:text-6xl font-extrabold tracking-tight text-[#1F2D3A] leading-[1.18]">
+              <span className="inline-block">和绒绒一起，</span>
+              <span className="inline-block">边玩边学上小学</span>
             </h1>
             <p className="mt-4 text-[17px] sm:text-lg text-[#3D5266] max-w-2xl mx-auto text-balance">
               认汉字、听互动绘本、玩自然拼读与奥数数独，每天十几分钟，快乐点亮幼小衔接新本领。

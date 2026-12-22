@@ -69,7 +69,7 @@ export const HanziStrokeCanvas: React.FC<HanziStrokeCanvasProps> = ({ char, onCo
     setStrokeProgress(null);
 
     let cancelled = false;
-    const size = Math.min(280, Math.max(220, window.innerWidth - 96));
+    const size = Math.min(280, Math.max(230, window.innerWidth - 88));
 
     const writer = HanziWriter.create(el, char, {
       width: size,
@@ -134,8 +134,8 @@ export const HanziStrokeCanvas: React.FC<HanziStrokeCanvasProps> = ({ char, onCo
 
   return (
     <div className="flex flex-col items-center">
-      <div className="relative rounded-3xl border-2 border-[#E8C89B] mizige-grid shadow-inner p-2 touch-none select-none">
-        <div ref={containerRef} className="cursor-crosshair" />
+      <div className="relative rounded-3xl border-2 border-[#E8C89B] mizige-grid shadow-inner p-2 touch-none overscroll-none select-none">
+        <div ref={containerRef} className="cursor-crosshair touch-none" />
         {completed && (
           <div className="absolute -top-3 -right-3 w-11 h-11 rounded-full bg-[#248F5F] text-white flex items-center justify-center shadow-md animate-pop-in">
             <Sparkles className="w-6 h-6" />

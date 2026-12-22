@@ -317,8 +317,8 @@ export const MathIsland: React.FC = () => {
           </p>
         </div>
 
-        {/* Connected Mode Switcher */}
-        <div className="inline-flex bg-[#EFEAE0] p-1 rounded-2xl overflow-x-auto max-w-full">
+        {/* Connected Mode Switcher (2x2 full-visibility grid on mobile, single row on sm+) */}
+        <div className="grid grid-cols-2 sm:inline-flex gap-1 bg-[#EFEAE0] p-1.5 rounded-2xl w-full sm:w-auto">
           {[
             { id: 'sudoku', label: '🧩 萌趣数独' },
             { id: 'balance', label: '⚖️ 魔法天平' },
@@ -334,7 +334,7 @@ export const MathIsland: React.FC = () => {
                   playTap();
                   setSubTab(t.id as MathSubTab);
                 }}
-                className={`px-4 py-2 rounded-xl text-sm font-extrabold whitespace-nowrap cursor-pointer transition-colors duration-150 ${
+                className={`px-3 sm:px-4 py-2.5 sm:py-2 rounded-xl text-sm font-extrabold whitespace-nowrap cursor-pointer transition-colors duration-150 ${
                   active ? 'bg-[#D95D39] text-white shadow-xs' : 'text-[#4A5B6B] hover:text-[#1F2D3A]'
                 }`}
               >
@@ -347,10 +347,10 @@ export const MathIsland: React.FC = () => {
 
       {/* ================= TAB 1: KIDS SUDOKU ================= */}
       {subTab === 'sudoku' && (
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
-          {/* Left: Puzzle selector & rules */}
-          <div className="lg:col-span-4 space-y-5">
-            <div className="bg-white rounded-[1.75rem] p-5 border border-[#E6DFD1] shadow-sm">
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 sm:gap-6 items-start">
+          {/* Desktop Left Sidebar (on mobile, moves below board so Sudoku opens immediately above the fold!) */}
+          <div className="order-2 lg:order-1 lg:col-span-4 space-y-5">
+            <div className="hidden lg:block bg-white rounded-[1.75rem] p-5 border border-[#E6DFD1] shadow-sm">
               <div className="flex items-center justify-between gap-2 mb-3">
                 <h2 className="text-lg font-extrabold text-[#1F2D3A]">选择数独关卡</h2>
                 {/* Skin Toggle: Emoji vs Numbers */}
@@ -406,9 +406,73 @@ export const MathIsland: React.FC = () => {
             </div>
           </div>
 
-          {/* Right: Interactive Sudoku Grid */}
-          <div className="lg:col-span-8 bg-white rounded-[2rem] p-5 sm:p-8 border border-[#E6DFD1] shadow-sm flex flex-col items-center">
-            <div className="w-full flex flex-wrap items-center justify-between gap-3 mb-5">
+          {/* Interactive Sudoku Board (FIRST on mobile!) */}
+          <div className="order-1 lg:order-2 lg:col-span-8 bg-white rounded-[2rem] p-4 sm:p-8 border border-[#E6DFD1] shadow-sm flex flex-col items-center">
+            {/* Compact Mobile Level & Skin Bar right above the board */}
+            <div className="lg:hidden w-full mb-4 space-y-2.5">
+              <div className="no-scrollbar flex gap-2 overflow-x-auto pb-1">
+                {SUDOKU_PUZZLES.map((p, idx) => {
+                  const active = idx === puzzleIdx;
+                  return (
+                    <button
+                      key={p.id}
+                      type="button"
+                      onClick={() => loadPuzzle(idx)}
+                      className={`shrink-0 px-3.5 py-2 rounded-full text-xs font-extrabold border cursor-pointer ${
+                        active
+                          ? 'bg-[#D95D39] text-white border-[#D95D39]'
+                          : 'bg-[#FFFDF7] text-[#334656] border-[#E6DFD1]'
+                      }`}
+                    >
+                      {p.title}
+                    </button>
+                  );
+                })}
+              </div>
+              <div className="flex items-center justify-between gap-2">
+                <div className="inline-flex bg-[#F3EFE6] p-1 rounded-xl">
+                  {[
+                    { id: 'emoji', label: '🥕 图案' },
+                    { id: 'number', label: '123 数字' },
+                  ].map((sk) => (
+                    <button
+                      key={sk.id}
+                      type="button"
+                      onClick={() => {
+                        playTap();
+                        setSudokuSkin(sk.id as 'emoji' | 'number');
+                      }}
+                      className={`px-3 py-1.5 rounded-lg text-xs font-extrabold cursor-pointer ${
+                        sudokuSkin === sk.id ? 'bg-[#1F2D3A] text-white' : 'text-[#526475]'
+                      }`}
+                    >
+                      {sk.label}
+                    </button>
+                  ))}
+                </div>
+                <div className="flex items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={handleSudokuHint}
+                    disabled={sudokuSolved}
+                    className="btn-tactile inline-flex items-center gap-1 px-3 py-2 rounded-full bg-[#FFF4E4] text-[#B85408] font-bold text-xs border border-[#F5D3A0] cursor-pointer disabled:opacity-50"
+                  >
+                    <Lightbulb className="w-3.5 h-3.5" />
+                    <span>提示</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => loadPuzzle(puzzleIdx)}
+                    className="btn-tactile inline-flex items-center gap-1 px-3 py-2 rounded-full bg-[#F3EFE6] text-[#334656] font-bold text-xs cursor-pointer"
+                  >
+                    <RotateCcw className="w-3.5 h-3.5" />
+                    <span>重玩</span>
+                  </button>
+                </div>
+              </div>
+            </div>
+
+            <div className="hidden lg:flex w-full flex-wrap items-center justify-between gap-3 mb-5">
               <h2 className="text-xl font-extrabold text-[#1F2D3A]">{puzzle.title}</h2>
               <div className="flex items-center gap-2">
                 <button
@@ -686,10 +750,10 @@ export const MathIsland: React.FC = () => {
             </button>
           </div>
 
-          {/* Train Track Stage */}
-          <div className="bg-[#EBF6FF] rounded-3xl p-5 sm:p-7 border border-[#C3E0FA] overflow-x-auto">
-            <div className="flex items-center justify-center gap-2 sm:gap-3 min-w-max mx-auto">
-              <div className="text-4xl sm:text-5xl mr-1" aria-hidden="true">
+          {/* Train Track Stage — fits cleanly on mobile without awkward horizontal dragging */}
+          <div className="bg-[#EBF6FF] rounded-3xl p-3.5 sm:p-7 border border-[#C3E0FA]">
+            <div className="flex items-center justify-center gap-1 sm:gap-3 flex-wrap sm:flex-nowrap mx-auto">
+              <div className="text-3xl sm:text-5xl mr-0.5 sm:mr-1" aria-hidden="true">
                 🚂
               </div>
               {patProblem.sequence.map((item, idx) => {
@@ -697,18 +761,18 @@ export const MathIsland: React.FC = () => {
                 return (
                   <React.Fragment key={idx}>
                     <div
-                      className={`w-16 h-16 sm:w-20 sm:h-20 rounded-2xl flex items-center justify-center border-2 font-extrabold shadow-xs ${
+                      className={`w-11 h-11 sm:w-20 sm:h-20 rounded-xl sm:rounded-2xl flex items-center justify-center border-2 font-extrabold shadow-xs ${
                         isMissing
                           ? patSolved
                             ? 'bg-[#ECF9F2] border-[#248F5F] text-[#1C754D] animate-pop-in'
                             : 'bg-[#FFF4E4] border-dashed border-[#D95D39] text-[#D95D39]'
                           : 'bg-white border-[#C3E0FA] text-[#1F2D3A]'
-                      } ${patProblem.kind === 'emoji' ? 'text-4xl' : 'text-3xl tabular-nums'}`}
+                      } ${patProblem.kind === 'emoji' ? 'text-2xl sm:text-4xl' : 'text-xl sm:text-3xl tabular-nums'}`}
                     >
                       {isMissing ? (patSolved ? patProblem.answer : '?') : item}
                     </div>
                     {idx < patProblem.sequence.length - 1 && (
-                      <span className="text-[#7FA9D6] font-extrabold">—</span>
+                      <span className="text-[#7FA9D6] font-extrabold text-xs sm:text-base">-</span>
                     )}
                   </React.Fragment>
                 );
