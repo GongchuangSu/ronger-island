@@ -14,6 +14,8 @@ import {
   Star,
   Sun,
   Volume2,
+  ZoomIn,
+  ZoomOut,
 } from 'lucide-react';
 import type { TabId } from '../types';
 import { useApp } from '../store/AppContext';
@@ -136,6 +138,7 @@ export const IslandMap3D: React.FC<IslandMap3DProps> = ({ onEnterIsland }) => {
     STAR_COORDS.map(() => false)
   );
   const [joyKnob, setJoyKnob] = useState<{ x: number; y: number }>({ x: 0, y: 0 });
+  const [walkZoom, setWalkZoom] = useState<number>(() => (typeof window !== 'undefined' && window.innerWidth < 520 ? 1.45 : 1.05));
   const [isNight, setIsNight] = useState(false);
   const [isFlying, setIsFlying] = useState(false);
   const [easterEggMsg, setEasterEggMsg] = useState<string | null>(null);
@@ -291,6 +294,20 @@ export const IslandMap3D: React.FC<IslandMap3DProps> = ({ onEnterIsland }) => {
   const cheerSpinRef = useRef(0);
   const lastEggAtRef = useRef(0);
   const collectedCountRef = useRef(0);
+  const walkZoomRef = useRef(walkZoom);
+
+  useEffect(() => {
+    walkZoomRef.current = walkZoom;
+  }, [walkZoom]);
+
+  const adjustWalkZoom = (delta: number) => {
+    playTap();
+    setWalkZoom((prev) => {
+      const next = Math.max(0.65, Math.min(2.4, Number((prev + delta).toFixed(2))));
+      walkZoomRef.current = next;
+      return next;
+    });
+  };
 
   useEffect(() => {
     isNightRef.current = isNight;
@@ -467,7 +484,8 @@ export const IslandMap3D: React.FC<IslandMap3DProps> = ({ onEnterIsland }) => {
     scene.fog = new THREE.FogExp2('#C5E8FF', 0.016);
 
     const isNarrow = width < 520;
-    const camera = new THREE.PerspectiveCamera(44, width / height, 0.1, 130);
+    const initAspect = width / height;
+    const camera = new THREE.PerspectiveCamera(initAspect < 0.85 ? 58 : 44, initAspect, 0.1, 130);
     if (isNarrow) {
       camera.position.set(0, 11.6, 16.0);
     } else {
@@ -1357,12 +1375,55 @@ export const IslandMap3D: React.FC<IslandMap3DProps> = ({ onEnterIsland }) => {
     renderer.domElement.addEventListener('pointerdown', onPointerDown);
     renderer.domElement.addEventListener('pointerup', onPointerUp);
 
+    // Two-finger pinch-to-zoom & mouse wheel zoom inside Walk Mode
+    let pinchStartDist: number | null = null;
+    let pinchStartZoom = 1.45;
+    const onTouchStart = (e: TouchEvent) => {
+      if (!walkModeRef.current || e.touches.length !== 2) return;
+      pinchStartDist = Math.hypot(
+        e.touches[0].clientX - e.touches[1].clientX,
+        e.touches[0].clientY - e.touches[1].clientY
+      );
+      pinchStartZoom = walkZoomRef.current;
+    };
+    const onTouchMove = (e: TouchEvent) => {
+      if (!walkModeRef.current || e.touches.length !== 2 || !pinchStartDist) return;
+      e.preventDefault();
+      const curDist = Math.hypot(
+        e.touches[0].clientX - e.touches[1].clientX,
+        e.touches[0].clientY - e.touches[1].clientY
+      );
+      const scale = pinchStartDist / Math.max(20, curDist);
+      const nextZoom = Math.max(0.65, Math.min(2.4, Number((pinchStartZoom * scale).toFixed(2))));
+      walkZoomRef.current = nextZoom;
+      setWalkZoom(nextZoom);
+    };
+    const onTouchEnd = (e: TouchEvent) => {
+      if (e.touches.length < 2) pinchStartDist = null;
+    };
+    const onWheel = (e: WheelEvent) => {
+      if (!walkModeRef.current) return;
+      e.preventDefault();
+      const nextZoom = Math.max(
+        0.65,
+        Math.min(2.4, Number((walkZoomRef.current + Math.sign(e.deltaY) * 0.14).toFixed(2)))
+      );
+      walkZoomRef.current = nextZoom;
+      setWalkZoom(nextZoom);
+    };
+    renderer.domElement.addEventListener('touchstart', onTouchStart, { passive: true });
+    renderer.domElement.addEventListener('touchmove', onTouchMove, { passive: false });
+    renderer.domElement.addEventListener('touchend', onTouchEnd, { passive: true });
+    renderer.domElement.addEventListener('wheel', onWheel, { passive: false });
+
     // --- Resize Observer ---
     const onResize = () => {
       if (!container) return;
       const w = container.clientWidth || 360;
       const h = container.clientHeight || 300;
-      camera.aspect = w / h;
+      const asp = w / h;
+      camera.aspect = asp;
+      camera.fov = asp < 0.85 ? 58 : 44;
       camera.updateProjectionMatrix();
       renderer.setSize(w, h);
     };
@@ -1622,11 +1683,12 @@ export const IslandMap3D: React.FC<IslandMap3DProps> = ({ onEnterIsland }) => {
           }
         }
 
-        // Smooth Third-Person Follow Camera
+        // Smooth Third-Person Follow Camera (scales cleanly with pinch/button walkZoom!)
+        const zFactor = walkZoomRef.current;
         const followCamPos = new THREE.Vector3(
           playerGroup.position.x,
-          playerGroup.position.y + 4.7,
-          playerGroup.position.z + 5.6
+          playerGroup.position.y + 4.7 * zFactor,
+          playerGroup.position.z + 5.6 * zFactor
         );
         const followTarget = new THREE.Vector3(
           playerGroup.position.x,
@@ -1697,6 +1759,10 @@ export const IslandMap3D: React.FC<IslandMap3DProps> = ({ onEnterIsland }) => {
       controls.removeEventListener('start', onControlStart);
       renderer.domElement.removeEventListener('pointerdown', onPointerDown);
       renderer.domElement.removeEventListener('pointerup', onPointerUp);
+      renderer.domElement.removeEventListener('touchstart', onTouchStart);
+      renderer.domElement.removeEventListener('touchmove', onTouchMove);
+      renderer.domElement.removeEventListener('touchend', onTouchEnd);
+      renderer.domElement.removeEventListener('wheel', onWheel);
       grassTex.dispose();
       woodTex.dispose();
       controls.dispose();
@@ -1913,6 +1979,33 @@ export const IslandMap3D: React.FC<IslandMap3DProps> = ({ onEnterIsland }) => {
                 className="pointer-events-none absolute w-3.5 h-3.5 rounded-full bg-white border-2 border-[#E06D14] -translate-x-1/2 -translate-y-1/2 shadow-md z-10"
                 style={{ left: '50%', top: '83%' }}
               />
+            </div>
+
+            {/* Right-Side Quick Zoom Controls (also supports two-finger pinch!) */}
+            <div className="absolute top-[max(11rem,calc(env(safe-area-inset-top)+10.3rem))] right-3 z-30 flex flex-col items-center gap-1.5 bg-[#FFFDF7]/92 backdrop-blur-sm border border-[#E6DFD1] rounded-full p-1.5 shadow-md">
+              <button
+                type="button"
+                onClick={() => adjustWalkZoom(-0.28)}
+                disabled={walkZoom <= 0.68}
+                title="拉近视角"
+                aria-label="拉近视角"
+                className="w-8 h-8 rounded-full bg-white hover:bg-[#ECF9F2] text-[#1F2D3A] flex items-center justify-center border border-[#EDE6D6] disabled:opacity-40 cursor-pointer"
+              >
+                <ZoomIn className="w-4 h-4" />
+              </button>
+              <span className="text-[10px] font-black text-[#526475] tabular-nums leading-none">
+                {walkZoom >= 1.8 ? '全景' : walkZoom <= 0.95 ? '近景' : '视野'}
+              </span>
+              <button
+                type="button"
+                onClick={() => adjustWalkZoom(0.28)}
+                disabled={walkZoom >= 2.38}
+                title="拉远开阔视野"
+                aria-label="拉远开阔视野"
+                className="w-8 h-8 rounded-full bg-white hover:bg-[#ECF9F2] text-[#1F2D3A] flex items-center justify-center border border-[#EDE6D6] disabled:opacity-40 cursor-pointer"
+              >
+                <ZoomOut className="w-4 h-4" />
+              </button>
             </div>
 
             {/* Bottom-Left Virtual Thumb Joystick */}
