@@ -304,6 +304,7 @@ export const IslandMap3D: React.FC<IslandMap3DProps> = ({ onEnterIsland }) => {
   const boostBalloonRef = useRef(0);
   const cheerSpinRef = useRef(0);
   const lastEggAtRef = useRef(0);
+  const lastScenicRef = useRef<string | null>(null);
   const collectedCountRef = useRef(0);
   const walkZoomRef = useRef(walkZoom);
 
@@ -1278,6 +1279,26 @@ export const IslandMap3D: React.FC<IslandMap3DProps> = ({ onEnterIsland }) => {
     pondFish.scale.set(1.5, 0.8, 0.6);
     pondFish.position.set(-0.5, 0.2, -0.85);
     pondGroup.add(pondFish);
+
+    // 2 Cute Little Yellow Ducks swimming in a circle on the pond!
+    const duckPivot = new THREE.Group();
+    const makeDuck = (angle: number) => {
+      const dg = new THREE.Group();
+      const r = 1.15;
+      dg.position.set(Math.cos(angle) * r, 0.17, Math.sin(angle) * r);
+      dg.rotation.y = -angle;
+      const dBody = new THREE.Mesh(new THREE.SphereGeometry(0.14, 10, 10), mat('#FACC15'));
+      dBody.scale.set(1.2, 0.85, 0.9);
+      const dHead = new THREE.Mesh(new THREE.SphereGeometry(0.1, 10, 10), mat('#FDE047'));
+      dHead.position.set(0.1, 0.13, 0);
+      const dBeak = new THREE.Mesh(new THREE.ConeGeometry(0.045, 0.1, 6), mat('#F97316'));
+      dBeak.rotation.z = -Math.PI / 2;
+      dBeak.position.set(0.2, 0.12, 0);
+      dg.add(dBody, dHead, dBeak);
+      return dg;
+    };
+    duckPivot.add(makeDuck(0.6), makeDuck(3.8));
+    pondGroup.add(duckPivot);
     islandGroup.add(pondGroup);
 
     // SCENIC 5: 🦕 Friendly Dinosaur Garden (3.9, 0.35, -7.2)
@@ -1338,6 +1359,70 @@ export const IslandMap3D: React.FC<IslandMap3DProps> = ({ onEnterIsland }) => {
     beachGroup.add(umbPole, umbTop, castleBase, castleTop, dolphinPivot);
     islandGroup.add(beachGroup);
     registerClickable(beachGroup, 'egg:dolphin');
+
+    // =========================================================================
+    // LIVING STORYBOOK MICRO-DETAILS: Lampposts, Signpost, Picket Fence, Soaring Birds!
+    // =========================================================================
+    // 6 Warm Glowing Storybook Lampposts along the island ring road
+    const lampGlobeMat = glowMat('#FEF08A', '#F59E0B', 0.85);
+    glowingWindows.push(lampGlobeMat);
+    for (let i = 0; i < 6; i++) {
+      const a = (i / 6) * Math.PI * 2 + 0.45;
+      const lx = Math.cos(a) * 5.75;
+      const lz = Math.sin(a) * 5.75;
+      const post = new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.06, 1.15, 8), mat('#475569'));
+      post.position.set(lx, 0.92, lz);
+      post.castShadow = true;
+      const globe = new THREE.Mesh(new THREE.SphereGeometry(0.14, 10, 10), lampGlobeMat);
+      globe.position.set(lx, 1.54, lz);
+      islandGroup.add(post, globe);
+    }
+
+    // Wooden Crossroads Signpost near central plaza
+    const signGroup = new THREE.Group();
+    signGroup.position.set(1.35, 0.35, -0.2);
+    const signPost = new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.065, 1.05, 8), woodMat);
+    signPost.position.y = 0.52;
+    const signBoard1 = new THREE.Mesh(new THREE.BoxGeometry(0.68, 0.16, 0.05), mat('#F5D3A0'));
+    signBoard1.position.set(0.18, 0.88, 0);
+    signBoard1.rotation.y = 0.25;
+    const signBoard2 = new THREE.Mesh(new THREE.BoxGeometry(0.62, 0.16, 0.05), mat('#E9C46A'));
+    signBoard2.position.set(-0.14, 0.68, 0);
+    signBoard2.rotation.y = -0.35;
+    signGroup.add(signPost, signBoard1, signBoard2);
+    islandGroup.add(signGroup);
+
+    // Cute White Picket Fence behind the Carrot Patch at Pet Treehouse
+    const fenceMat = mat('#FFFDF7', 0.85);
+    for (let i = 0; i < 5; i++) {
+      const picket = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.38, 0.05), fenceMat);
+      picket.position.set(0.62 + i * 0.25, 0.54, 3.12);
+      islandGroup.add(picket);
+    }
+    const fenceRail = new THREE.Mesh(new THREE.BoxGeometry(1.12, 0.06, 0.04), fenceMat);
+    fenceRail.position.set(1.12, 0.58, 3.12);
+    islandGroup.add(fenceRail);
+
+    // 2 Soaring Sky Seagulls / Bluebirds circling high above the island!
+    const birdsPivot = new THREE.Group();
+    birdsPivot.position.y = 6.2;
+    const birdWings: { l: THREE.Mesh; r: THREE.Mesh; phase: number }[] = [];
+    [0, Math.PI].forEach((ang, idx) => {
+      const bg = new THREE.Group();
+      const rad = 6.8 + idx * 1.4;
+      bg.position.set(Math.cos(ang) * rad, idx * 0.7, Math.sin(ang) * rad);
+      bg.rotation.y = -ang;
+      const bBody = new THREE.Mesh(new THREE.CapsuleGeometry(0.08, 0.24, 4, 6), mat('#FFFFFF'));
+      bBody.rotation.x = Math.PI / 2;
+      const bWingL = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.03, 0.14), mat('#E0F2FE'));
+      bWingL.position.x = -0.22;
+      const bWingR = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.03, 0.14), mat('#E0F2FE'));
+      bWingR.position.x = 0.22;
+      bg.add(bBody, bWingL, bWingR);
+      birdsPivot.add(bg);
+      birdWings.push({ l: bWingL, r: bWingR, phase: idx * 1.8 });
+    });
+    scene.add(birdsPivot);
 
     // --- Floating 3D Puffy Clouds ---
     const cloudsGroup = new THREE.Group();
@@ -1417,11 +1502,17 @@ export const IslandMap3D: React.FC<IslandMap3DProps> = ({ onEnterIsland }) => {
     trioShadow.position.y = 0.02;
     playerGroup.add(trioShadow);
 
-    // 1. Boy in Yellow Puffer Jacket (center)
+    // 1. Boy in Yellow Puffer Jacket + Cute Explorer Backpack + Face!
     const boyGroup = new THREE.Group();
     const boyTorso = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.21, 0.36, 12), mat('#FACC15', 0.6));
     boyTorso.position.y = 0.42;
     boyTorso.castShadow = true;
+    // Cute orange explorer backpack on his back (looks awesome from 3rd-person view!)
+    const backpack = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.26, 0.14), mat('#E06D14', 0.7));
+    backpack.position.set(0, 0.44, -0.21);
+    backpack.castShadow = true;
+    const bpFlap = new THREE.Mesh(new THREE.BoxGeometry(0.25, 0.08, 0.15), mat('#F59E0B', 0.7));
+    bpFlap.position.set(0, 0.54, -0.21);
     const boyHead = new THREE.Mesh(new THREE.SphereGeometry(0.19, 14, 14), mat('#FFE0C2', 0.7));
     boyHead.position.y = 0.74;
     boyHead.castShadow = true;
@@ -1430,6 +1521,16 @@ export const IslandMap3D: React.FC<IslandMap3DProps> = ({ onEnterIsland }) => {
       mat('#1F2937', 0.85)
     );
     boyHair.position.y = 0.76;
+    const eyeMat = mat('#111827', 0.2);
+    const cheekMat = mat('#FDA4AF', 0.7);
+    const bEyeL = new THREE.Mesh(new THREE.SphereGeometry(0.025, 6, 6), eyeMat);
+    bEyeL.position.set(-0.065, 0.74, 0.175);
+    const bEyeR = new THREE.Mesh(new THREE.SphereGeometry(0.025, 6, 6), eyeMat);
+    bEyeR.position.set(0.065, 0.74, 0.175);
+    const bCheekL = new THREE.Mesh(new THREE.SphereGeometry(0.03, 6, 6), cheekMat);
+    bCheekL.position.set(-0.11, 0.7, 0.15);
+    const bCheekR = new THREE.Mesh(new THREE.SphereGeometry(0.03, 6, 6), cheekMat);
+    bCheekR.position.set(0.11, 0.7, 0.15);
     const legL = new THREE.Mesh(new THREE.CapsuleGeometry(0.065, 0.16, 4, 8), mat('#1E3A5F'));
     legL.position.set(-0.08, 0.16, 0);
     const legR = new THREE.Mesh(new THREE.CapsuleGeometry(0.065, 0.16, 4, 8), mat('#1E3A5F'));
@@ -1438,15 +1539,32 @@ export const IslandMap3D: React.FC<IslandMap3DProps> = ({ onEnterIsland }) => {
     armL.position.set(-0.23, 0.44, 0);
     const armR = new THREE.Mesh(new THREE.CapsuleGeometry(0.055, 0.18, 4, 8), mat('#FACC15'));
     armR.position.set(0.23, 0.44, 0);
-    boyGroup.add(boyTorso, boyHead, boyHair, legL, legR, armL, armR);
+    boyGroup.add(
+      boyTorso,
+      backpack,
+      bpFlap,
+      boyHead,
+      boyHair,
+      bEyeL,
+      bEyeR,
+      bCheekL,
+      bCheekR,
+      legL,
+      legR,
+      armL,
+      armR
+    );
     playerGroup.add(boyGroup);
 
-    // 2. Dad in Cream Hooded Jacket + Round Glasses (walking right beside on the left!)
+    // 2. Dad in Cream Hooded Jacket + Round Glasses + Hoodie Hood!
     const dadGroup = new THREE.Group();
     dadGroup.position.set(-0.56, 0, 0.16);
     const dadTorso = new THREE.Mesh(new THREE.CylinderGeometry(0.21, 0.24, 0.52, 12), mat('#F5EFE4', 0.75));
     dadTorso.position.y = 0.58;
     dadTorso.castShadow = true;
+    const dadHood = new THREE.Mesh(new THREE.TorusGeometry(0.17, 0.055, 8, 14), mat('#E8E0D2', 0.8));
+    dadHood.rotation.x = Math.PI / 2.2;
+    dadHood.position.set(0, 0.82, -0.06);
     const dadHead = new THREE.Mesh(new THREE.SphereGeometry(0.2, 14, 14), mat('#F9D7B5', 0.72));
     dadHead.position.y = 0.98;
     dadHead.castShadow = true;
@@ -1455,6 +1573,12 @@ export const IslandMap3D: React.FC<IslandMap3DProps> = ({ onEnterIsland }) => {
       mat('#1F2937', 0.85)
     );
     dadHair.position.y = 1.01;
+    // Dad's signature round glasses!
+    const glassMat = mat('#334155', 0.3, 0.6);
+    const gL = new THREE.Mesh(new THREE.TorusGeometry(0.052, 0.012, 6, 12), glassMat);
+    gL.position.set(-0.065, 0.99, 0.19);
+    const gR = new THREE.Mesh(new THREE.TorusGeometry(0.052, 0.012, 6, 12), glassMat);
+    gR.position.set(0.065, 0.99, 0.19);
     const dadLegL = new THREE.Mesh(new THREE.CapsuleGeometry(0.075, 0.24, 4, 8), mat('#1F2937'));
     dadLegL.position.set(-0.09, 0.2, 0);
     const dadLegR = new THREE.Mesh(new THREE.CapsuleGeometry(0.075, 0.24, 4, 8), mat('#1F2937'));
@@ -1463,13 +1587,26 @@ export const IslandMap3D: React.FC<IslandMap3DProps> = ({ onEnterIsland }) => {
     dadArmL.position.set(-0.26, 0.6, 0);
     const dadArmR = new THREE.Mesh(new THREE.CapsuleGeometry(0.06, 0.24, 4, 8), mat('#F5EFE4'));
     dadArmR.position.set(0.26, 0.6, 0);
-    dadGroup.add(dadTorso, dadHead, dadHair, dadLegL, dadLegR, dadArmL, dadArmR);
+    dadGroup.add(
+      dadTorso,
+      dadHood,
+      dadHead,
+      dadHair,
+      gL,
+      gR,
+      dadLegL,
+      dadLegR,
+      dadArmL,
+      dadArmR
+    );
     playerGroup.add(dadGroup);
 
-    // 3. Companion Bunny Rongrong hopping on the right!
+    // 3. Companion Bunny Rongrong with fluffy cotton tail & sage-green scarf!
     const compBunny = new THREE.Group();
     compBunny.position.set(0.48, 0.18, 0.22);
     const cbBody = new THREE.Mesh(new THREE.SphereGeometry(0.16, 12, 12), mat('#FFFFFF', 0.6));
+    const cbTail = new THREE.Mesh(new THREE.SphereGeometry(0.065, 8, 8), mat('#FFFFFF', 0.7));
+    cbTail.position.set(0, -0.02, -0.16);
     const cbHead = new THREE.Mesh(new THREE.SphereGeometry(0.14, 12, 12), mat('#FFFFFF', 0.6));
     cbHead.position.y = 0.22;
     const cbScarf = new THREE.Mesh(new THREE.TorusGeometry(0.11, 0.03, 6, 12), mat('#4BA368'));
@@ -1479,7 +1616,7 @@ export const IslandMap3D: React.FC<IslandMap3DProps> = ({ onEnterIsland }) => {
     cbEarL.position.set(-0.06, 0.42, 0);
     const cbEarR = new THREE.Mesh(new THREE.CapsuleGeometry(0.035, 0.16, 4, 6), mat('#FFFFFF'));
     cbEarR.position.set(0.06, 0.42, 0);
-    compBunny.add(cbBody, cbHead, cbScarf, cbEarL, cbEarR);
+    compBunny.add(cbBody, cbTail, cbHead, cbScarf, cbEarL, cbEarR);
     playerGroup.add(compBunny);
 
     // Glowing green target ring on grass for Tap-to-Walk
@@ -1769,8 +1906,15 @@ export const IslandMap3D: React.FC<IslandMap3DProps> = ({ onEnterIsland }) => {
       );
       pondFish.position.y = 0.12 + Math.max(0, Math.sin(t * 2.4)) * 0.65;
       pondFish.rotation.z = Math.cos(t * 2.4) * 0.5;
+      duckPivot.rotation.y = t * 0.55;
       dinoNeckPivot.rotation.z = Math.sin(t * 1.3) * 0.16;
       dolphinPivot.rotation.z = -t * 1.5;
+      birdsPivot.rotation.y = -t * 0.28;
+      birdWings.forEach((bw) => {
+        const fl = Math.sin(t * 7.5 + bw.phase) * 0.45;
+        bw.l.rotation.z = fl;
+        bw.r.rotation.z = -fl;
+      });
 
       // Landmark animations
       saturnOrbit.rotation.y = t * 0.9;
@@ -1987,6 +2131,26 @@ export const IslandMap3D: React.FC<IslandMap3DProps> = ({ onEnterIsland }) => {
           if (nearest) {
             setSelectedId(nearest.id);
             playTap();
+          }
+        }
+
+        // Proximity scenic discovery badges (walking near the 6 fun attractions!)
+        const scenicZones: { id: string; x: number; z: number; msg: string }[] = [
+          { id: 'fountain', x: 0, z: -2.0, msg: '⛲ 来到中心许愿喷泉！水花闪闪发亮！' },
+          { id: 'ferris', x: -9.2, z: 0, msg: '🎡 发现童话摩天轮游乐场！' },
+          { id: 'camp', x: 9.0, z: 0.2, msg: '🏕️ 来到星空露营营地！篝火暖洋洋的！' },
+          { id: 'pond', x: -3.8, z: -0.2, msg: '🦆 走上木拱桥啦！看看水里的小鸭和小鱼！' },
+          { id: 'dino', x: 3.9, z: -7.2, msg: '🦕 哇！发现友好的长颈恐龙和恐龙蛋！' },
+          { id: 'beach', x: 0, z: 9.2, msg: '🏖️ 到达阳光海豚湾！快看海豚跳出水面啦！' },
+        ];
+        for (const sz of scenicZones) {
+          if (Math.hypot(playerGroup.position.x - sz.x, playerGroup.position.z - sz.z) < 2.1) {
+            if (lastScenicRef.current !== sz.id) {
+              lastScenicRef.current = sz.id;
+              playTap();
+              showBannerToast(sz.msg);
+            }
+            break;
           }
         }
 
