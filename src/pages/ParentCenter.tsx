@@ -53,7 +53,18 @@ export const ParentCenter: React.FC = () => {
   }, [state.dailyMinutes, sessionSeconds]);
 
   const handleExport = () => {
-    const blob = new Blob([JSON.stringify(state, null, 2)], { type: 'application/json' });
+    // Strip sensitive API key before exporting backup JSON
+    const sanitizedState = {
+      ...state,
+      settings: {
+        ...state.settings,
+        ai: {
+          ...state.settings.ai,
+          apiKey: '',
+        },
+      },
+    };
+    const blob = new Blob([JSON.stringify(sanitizedState, null, 2)], { type: 'application/json' });
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;

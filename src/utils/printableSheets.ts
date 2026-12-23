@@ -1,17 +1,27 @@
 import type { EnglishWord, HanziItem } from '../types';
 import { generateSudoku, type SudokuSize } from './sudokuGenerator';
 
+function escapeHtml(input: string): string {
+  return String(input ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
 function openPrintWindow(title: string, bodyHtml: string) {
   const win = window.open('', '_blank', 'width=900,height=1100');
   if (!win) {
     window.alert('浏览器拦截了打印预览弹窗，请允许弹出窗口后再点一次打印哦！');
     return;
   }
+  const safeTitle = escapeHtml(title);
   win.document.write(`<!doctype html>
 <html lang="zh-CN">
 <head>
   <meta charset="UTF-8" />
-  <title>${title}</title>
+  <title>${safeTitle}</title>
   <style>
     @page { size: A4 portrait; margin: 14mm; }
     * { box-sizing: border-box; }
@@ -71,9 +81,11 @@ function openPrintWindow(title: string, bodyHtml: string) {
 }
 
 export function printHanziWorksheet(chars: HanziItem[], childName: string) {
+  const safeChildName = escapeHtml(childName || '小探险家');
   const list = chars.slice(0, 8);
   const rowsHtml = list
     .map((item) => {
+      const safeChar = escapeHtml(item.char);
       const traceCells = Array.from({ length: 6 }, (_, i) => {
         const isModel = i === 0;
         const isTrace = i === 1 || i === 2;
@@ -87,29 +99,29 @@ export function printHanziWorksheet(chars: HanziItem[], childName: string) {
           ">
             <span class="hanzi-font" style="font-size: 40px; line-height: 1; color: ${
               isModel ? '#1F2D3A' : isTrace ? '#CBD5E1' : 'transparent'
-            };">${item.char}</span>
+            };">${safeChar}</span>
           </div>`;
       }).join('');
 
       return `
         <div style="display: flex; align-items: center; gap: 14px; margin-bottom: 14px; page-break-inside: avoid;">
           <div style="width: 150px; flex-shrink: 0;">
-            <div style="font-size: 13px; font-weight: 700; color: #D95D39;">${item.pinyin} · ${item.strokeCount}画</div>
-            <div style="font-size: 15px; font-weight: 800; margin-top: 2px;">${item.visualEmoji} ${item.words.slice(0, 2).join(' / ')}</div>
-            <div style="font-size: 11px; color: #526475; margin-top: 2px;">${item.meaning}</div>
+            <div style="font-size: 13px; font-weight: 700; color: #D95D39;">${escapeHtml(item.pinyin)} · ${Number(item.strokeCount) || 0}画</div>
+            <div style="font-size: 15px; font-weight: 800; margin-top: 2px;">${escapeHtml(item.visualEmoji)} ${escapeHtml(item.words.slice(0, 2).join(' / '))}</div>
+            <div style="font-size: 11px; color: #526475; margin-top: 2px;">${escapeHtml(item.meaning)}</div>
           </div>
           <div style="display: flex; gap: 8px;">${traceCells}</div>
         </div>`;
     })
     .join('');
 
-  const today = new Date().toLocaleDateString('zh-CN');
+  const today = escapeHtml(new Date().toLocaleDateString('zh-CN'));
   openPrintWindow(
     '绒耳奇幻岛 · A4 汉字田字格描红纸',
     `
     <div class="sheet-header">
       <h1>🐰 绒耳奇幻岛 · 汉字田字格描红练字纸</h1>
-      <div class="meta">小探险家：${childName} &nbsp;|&nbsp; 日期：${today}</div>
+      <div class="meta">小探险家：${safeChildName} &nbsp;|&nbsp; 日期：${today}</div>
     </div>
     <p style="font-size: 12px; color: #526475; margin: 0 0 14px;">
       使用建议：先用手指按笔顺描一遍第 1 格范字，再用铅笔描第 2–3 格浅灰字模，最后独立书写 3 遍，写完找爸爸妈妈画一颗大红星！
@@ -170,13 +182,14 @@ export function printSudokuSheet(size: SudokuSize, childName: string) {
     )
     .join('');
 
-  const today = new Date().toLocaleDateString('zh-CN');
+  const safeChildName = escapeHtml(childName || '小探险家');
+  const today = escapeHtml(new Date().toLocaleDateString('zh-CN'));
   openPrintWindow(
     `绒耳奇幻岛 · A4 ${size}×${size} 数独闯关单`,
     `
     <div class="sheet-header">
       <h1>🧩 绒耳奇幻岛 · ${size}×${size} 纸质数独闯关单</h1>
-      <div class="meta">小探险家：${childName} &nbsp;|&nbsp; 日期：${today}</div>
+      <div class="meta">小探险家：${safeChildName} &nbsp;|&nbsp; 日期：${today}</div>
     </div>
     <p style="font-size:12px; color:#526475; margin:0 0 14px;">
       规则：填入数字 1 到 ${size}，保证每一横行、每一竖列以及每一个粗线小房子里数字都不重复。
@@ -193,15 +206,16 @@ export function printSudokuSheet(size: SudokuSize, childName: string) {
 }
 
 export function printFlashcards(words: EnglishWord[], childName: string) {
+  const safeChildName = escapeHtml(childName || '小探险家');
   const list = words.slice(0, 8);
   const cardsHtml = list
     .map(
       (w) => `
       <div style="border: 1.5px dashed #94A3B8; border-radius: 16px; padding: 18px 14px; text-align: center; page-break-inside: avoid;">
-        <div style="font-size: 46px; line-height: 1.1;">${w.emoji}</div>
-        <div style="font-size: 24px; font-weight: 800; color: #1D5B99; margin-top: 8px;">${w.word}</div>
-        <div style="font-size: 16px; font-weight: 700; color: #1F2D3A; margin-top: 4px;">${w.zh}</div>
-        <div style="font-size: 12px; color: #526475; margin-top: 6px;">${w.sentence}</div>
+        <div style="font-size: 46px; line-height: 1.1;">${escapeHtml(w.emoji)}</div>
+        <div style="font-size: 24px; font-weight: 800; color: #1D5B99; margin-top: 8px;">${escapeHtml(w.word)}</div>
+        <div style="font-size: 16px; font-weight: 700; color: #1F2D3A; margin-top: 4px;">${escapeHtml(w.zh)}</div>
+        <div style="font-size: 12px; color: #526475; margin-top: 6px;">${escapeHtml(w.sentence)}</div>
       </div>`
     )
     .join('');
@@ -211,7 +225,7 @@ export function printFlashcards(words: EnglishWord[], childName: string) {
     `
     <div class="sheet-header">
       <h1>✂️ 绒耳奇幻岛 · 可裁剪中英双语单词卡</h1>
-      <div class="meta">小探险家：${childName}</div>
+      <div class="meta">小探险家：${safeChildName}</div>
     </div>
     <p style="font-size:12px; color:#526475; margin:0 0 14px;">沿虚线剪下来，和孩子一起玩“抢卡片”“贴在家中对应物品上”的离线小游戏！</p>
     <div style="display:grid; grid-template-columns: repeat(2, 1fr); gap: 14px;">

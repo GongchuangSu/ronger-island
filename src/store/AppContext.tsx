@@ -437,7 +437,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           ...prev,
           stars: prev.stars + 4,
           dailyQuest: { ...q, storyOrEnglishDone: true },
-          artworks: [item, ...(prev.artworks || [])].slice(0, 16),
+          artworks: [item, ...(prev.artworks || [])].slice(0, 12),
         };
         nextState.unlockedStickers = computeUnlockedStickers(nextState);
         return nextState;
@@ -571,15 +571,63 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const importStateJson = useCallback((jsonStr: string): boolean => {
     try {
       const parsed = JSON.parse(jsonStr) as Partial<PersistedState>;
-      if (typeof parsed.stars !== 'number') return false;
+      if (!parsed || typeof parsed !== 'object' || typeof parsed.stars !== 'number' || !Number.isFinite(parsed.stars)) {
+        return false;
+      }
+      const safeStringArr = (val: unknown) =>
+        Array.isArray(val) ? val.filter((x): x is string => typeof x === 'string') : [];
+      const safeArtworks = Array.isArray(parsed.artworks)
+        ? parsed.artworks
+            .filter(
+              (a): a is ArtworkItem =>
+                Boolean(a) &&
+                typeof a.id === 'string' &&
+                typeof a.sentence === 'string' &&
+                typeof a.imageDataUrl === 'string' &&
+                /^data:image\/(jpeg|png);base64,[A-Za-z0-9+/=]+$/.test(a.imageDataUrl) &&
+                typeof a.createdAt === 'number'
+            )
+            .slice(0, 12)
+        : [];
       setState({
         ...DEFAULT_STATE,
-        ...parsed,
+        stars: Math.max(0, Math.floor(parsed.stars)),
+        hanziProgress:
+          parsed.hanziProgress && typeof parsed.hanziProgress === 'object' ? parsed.hanziProgress : {},
+        completedStories: safeStringArr(parsed.completedStories),
+        aiStories: Array.isArray(parsed.aiStories) ? parsed.aiStories.slice(0, 12) : [],
+        learnedPhonics: safeStringArr(parsed.learnedPhonics),
+        learnedEnglishWords: safeStringArr(parsed.learnedEnglishWords),
+        completedSudoku:
+          typeof parsed.completedSudoku === 'number' && Number.isFinite(parsed.completedSudoku)
+            ? Math.max(0, Math.floor(parsed.completedSudoku))
+            : 0,
+        solvedMathIds: safeStringArr(parsed.solvedMathIds),
+        bestSchulteSec:
+          parsed.bestSchulteSec && typeof parsed.bestSchulteSec === 'object' ? parsed.bestSchulteSec : {},
+        artworks: safeArtworks,
+        completedLifeTaskDates: safeStringArr(parsed.completedLifeTaskDates),
+        learnedEncyclopediaIds: safeStringArr(parsed.learnedEncyclopediaIds),
+        unlockedStickers: safeStringArr(parsed.unlockedStickers),
+        dailyMinutes:
+          parsed.dailyMinutes && typeof parsed.dailyMinutes === 'object' ? parsed.dailyMinutes : {},
+        dailyQuest:
+          parsed.dailyQuest && parsed.dailyQuest.date === todayKey()
+            ? { ...emptyDailyQuest(), ...parsed.dailyQuest }
+            : emptyDailyQuest(),
         pet: { ...DEFAULT_STATE.pet, ...(parsed.pet || {}) },
         settings: {
           ...DEFAULT_STATE.settings,
           ...(parsed.settings || {}),
-          ai: { ...DEFAULT_STATE.settings.ai, ...(parsed.settings?.ai || {}) },
+          childName:
+            typeof parsed.settings?.childName === 'string'
+              ? parsed.settings.childName.slice(0, 24)
+              : DEFAULT_STATE.settings.childName,
+          ai: {
+            ...DEFAULT_STATE.settings.ai,
+            ...(parsed.settings?.ai || {}),
+            apiKey: '', // Never blindly overwrite/import API keys from external JSON
+          },
         },
       });
       return true;

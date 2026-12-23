@@ -70,13 +70,34 @@ export async function generateAiStory(
 
   let rawText = '';
 
+  const validateBaseUrl = (rawUrl: string, fallback: string) => {
+    const candidate = (rawUrl.trim() || fallback).replace(/\/$/, '');
+    let parsedUrl: URL;
+    try {
+      parsedUrl = new URL(candidate);
+    } catch {
+      throw new Error('接口地址格式不正确，请填写合法的 https:// 地址');
+    }
+    const isHttps = parsedUrl.protocol === 'https:';
+    const isLocalHttp =
+      parsedUrl.protocol === 'http:' &&
+      (parsedUrl.hostname === 'localhost' || parsedUrl.hostname === '127.0.0.1');
+    if (!isHttps && !isLocalHttp) {
+      throw new Error('为保护安全，自定义 AI 接口仅支持 https://（或本机 localhost）');
+    }
+    return candidate;
+  };
+
   if (config.provider === 'gemini') {
     const model = config.model.trim() || 'gemini-2.0-flash';
-    const base = (config.baseUrl.trim() || 'https://generativelanguage.googleapis.com').replace(/\/$/, '');
-    const url = `${base}/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(config.apiKey.trim())}`;
+    const base = validateBaseUrl(config.baseUrl, 'https://generativelanguage.googleapis.com');
+    const url = `${base}/v1beta/models/${encodeURIComponent(model)}:generateContent`;
     const res = await fetch(url, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: {
+        'Content-Type': 'application/json',
+        'x-goog-api-key': config.apiKey.trim(),
+      },
       body: JSON.stringify({
         contents: [{ parts: [{ text: prompt }] }],
         generationConfig: { responseMimeType: 'application/json' },
@@ -88,7 +109,7 @@ export async function generateAiStory(
     const data = await res.json();
     rawText = data?.candidates?.[0]?.content?.parts?.[0]?.text || '';
   } else {
-    const base = (config.baseUrl.trim() || 'https://api.openai.com/v1').replace(/\/$/, '');
+    const base = validateBaseUrl(config.baseUrl, 'https://api.openai.com/v1');
     const model = config.model.trim() || 'gpt-4o-mini';
     const res = await fetch(`${base}/chat/completions`, {
       method: 'POST',
