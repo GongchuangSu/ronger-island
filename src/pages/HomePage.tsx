@@ -21,6 +21,7 @@ import { ENCYCLOPEDIA_ENTRIES } from '../data/encyclopediaData';
 import { playTap } from '../utils/sound';
 import { speakZh } from '../utils/speech';
 import { assetUrl } from '../utils/asset';
+import { InteractiveIslandMap } from '../components/InteractiveIslandMap';
 import type { TabId } from '../types';
 
 export const HomePage: React.FC = () => {
@@ -105,52 +106,8 @@ export const HomePage: React.FC = () => {
             </div>
           </div>
 
-          {/* Wide illustrated island stage */}
-          <div className="relative rounded-[2rem] overflow-hidden shadow-xl border border-white/80 bg-[#EBF6FF]">
-            <img
-              src={assetUrl('/images/island-hero.jpg')}
-              alt="绒耳奇幻岛全景地图"
-              className="w-full aspect-[16/9] max-h-[460px] object-cover block"
-            />
-            {/* Interactive Family & Mascot Greeting Dock along bottom horizon */}
-            <div className="sm:absolute sm:bottom-5 sm:left-5 sm:right-5 bg-[#FFFDF7]/95 backdrop-blur-md sm:rounded-2xl p-4 sm:p-5 border-t sm:border border-[#E6DFD1] flex flex-col sm:flex-row items-center justify-between gap-4">
-              <div className="flex items-center gap-3.5 text-left">
-                <button
-                  type="button"
-                  onClick={greetChild}
-                  className="btn-tactile w-16 h-16 sm:w-20 sm:h-20 rounded-2xl overflow-hidden border-2 border-[#F5D3A0] bg-[#FFF4E4] shrink-0 cursor-pointer shadow-xs"
-                  aria-label="听绒绒打招呼"
-                >
-                  <img
-                    src={assetUrl('/images/family-duo.jpg')}
-                    alt="爸爸、宝贝与小兔子绒绒的专属卡通合影"
-                    className="w-full h-full object-cover"
-                  />
-                </button>
-                <div>
-                  <div className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-[#FFF4E4] text-[#B85408] text-[11px] font-extrabold mb-1">
-                    ✨ 父子探险团专属基地
-                  </div>
-                  <p className="text-[17px] font-extrabold text-[#1F2D3A]">
-                    嗨，{state.settings.childName}！今天想先去哪座小岛？
-                  </p>
-                  <p className="text-sm text-[#526475]">
-                    {dueReviewCount > 0
-                      ? `汉字岛有 ${dueReviewCount} 个字宝宝在等你复习哦`
-                      : `已认识 ${masteredHanzi} 个汉字，读完 ${completedStories} 本故事，解锁 ${learnedEnglish} 个英语词`}
-                  </p>
-                </div>
-              </div>
-              <button
-                type="button"
-                onClick={greetChild}
-                className="btn-tactile shrink-0 inline-flex items-center gap-2 px-5 py-2.5 rounded-full bg-[#FFF4E4] hover:bg-[#FDE8C8] text-[#B85408] font-bold text-sm border border-[#F5D3A0] cursor-pointer"
-              >
-                <Volume2 className="w-4 h-4" />
-                <span>听绒绒说话</span>
-              </button>
-            </div>
-          </div>
+          {/* Interactive Panoramic Illustrated Island Map */}
+          <InteractiveIslandMap onEnterIsland={go} />
         </div>
       </section>
 
