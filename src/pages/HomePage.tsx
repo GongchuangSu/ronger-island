@@ -21,7 +21,7 @@ import { ENCYCLOPEDIA_ENTRIES } from '../data/encyclopediaData';
 import { playTap } from '../utils/sound';
 import { speakZh } from '../utils/speech';
 import { assetUrl } from '../utils/asset';
-import { InteractiveIslandMap } from '../components/InteractiveIslandMap';
+import { IslandMap3D } from '../components/IslandMap3D';
 import type { TabId } from '../types';
 
 export const HomePage: React.FC = () => {
@@ -106,8 +106,8 @@ export const HomePage: React.FC = () => {
             </div>
           </div>
 
-          {/* Interactive Panoramic Illustrated Island Map */}
-          <InteractiveIslandMap onEnterIsland={go} />
+          {/* Interactive 3D Floating Fantasy Island Diorama (with 2D fallback) */}
+          <IslandMap3D onEnterIsland={go} />
         </div>
       </section>
 
