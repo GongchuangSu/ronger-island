@@ -2,13 +2,16 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import {
+  ArrowLeft,
   ArrowRight,
   Compass,
+  Footprints,
   Map as MapIcon,
   Moon,
   Plane,
   RotateCcw,
   Sparkles,
+  Star,
   Sun,
   Volume2,
 } from 'lucide-react';
@@ -54,9 +57,13 @@ function isWebGLAvailable(): boolean {
 }
 
 export const IslandMap3D: React.FC<IslandMap3DProps> = ({ onEnterIsland }) => {
-  const { state, awardStars } = useApp();
+  const { state, awardStars, setImmersiveMode } = useApp();
   const [webglOk] = useState<boolean>(() => isWebGLAvailable());
   const [viewMode, setViewMode] = useState<'3d' | '2d'>('3d');
+  const [walkMode, setWalkMode] = useState(false);
+  const [nearbyLandmarkId, setNearbyLandmarkId] = useState<TabId | null>(null);
+  const [collectedStars, setCollectedStars] = useState(0);
+  const [joyKnob, setJoyKnob] = useState<{ x: number; y: number }>({ x: 0, y: 0 });
   const [isNight, setIsNight] = useState(false);
   const [isFlying, setIsFlying] = useState(false);
   const [easterEggMsg, setEasterEggMsg] = useState<string | null>(null);
@@ -191,12 +198,21 @@ export const IslandMap3D: React.FC<IslandMap3DProps> = ({ onEnterIsland }) => {
   const avatarOverlayRef = useRef<HTMLDivElement | null>(null);
   const isNightRef = useRef(isNight);
   const isFlyingRef = useRef(isFlying);
+  const walkModeRef = useRef(walkMode);
   const selectedIdRef = useRef(selectedId);
+  const nearbyIdRef = useRef<TabId | null>(null);
+  const joyVecRef = useRef<{ x: number; y: number }>({ x: 0, y: 0 });
+  const keysRef = useRef<Set<string>>(new Set());
+  const walkTargetRef = useRef<THREE.Vector3 | null>(null);
+  const jumpVelRef = useRef(0);
+  const playerYOffsetRef = useRef(0);
+  const joyCenterRef = useRef<{ x: number; y: number } | null>(null);
   const cameraGoalRef = useRef<{ pos: THREE.Vector3; target: THREE.Vector3 } | null>(null);
   const spawnBurstRef = useRef<((pos: [number, number, number]) => void) | null>(null);
   const boostWindmillRef = useRef(0);
   const boostBalloonRef = useRef(0);
   const lastEggAtRef = useRef(0);
+  const collectedStarsRef = useRef(0);
 
   useEffect(() => {
     isNightRef.current = isNight;
@@ -207,8 +223,104 @@ export const IslandMap3D: React.FC<IslandMap3DProps> = ({ onEnterIsland }) => {
   }, [isFlying]);
 
   useEffect(() => {
+    walkModeRef.current = walkMode;
+    setImmersiveMode(walkMode);
+    if (!walkMode) {
+      walkTargetRef.current = null;
+      joyVecRef.current = { x: 0, y: 0 };
+      setJoyKnob({ x: 0, y: 0 });
+      setNearbyLandmarkId(null);
+      nearbyIdRef.current = null;
+    }
+    return () => {
+      setImmersiveMode(false);
+    };
+  }, [walkMode, setImmersiveMode]);
+
+  useEffect(() => {
     selectedIdRef.current = selectedId;
   }, [selectedId]);
+
+  // Keyboard controls (WASD / Arrows / Space) for desktop walk-around
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (!walkModeRef.current) return;
+      const k = e.key.toLowerCase();
+      if (['w', 'a', 's', 'd', 'arrowup', 'arrowdown', 'arrowleft', 'arrowright', ' '].includes(k)) {
+        e.preventDefault();
+        keysRef.current.add(k);
+        walkTargetRef.current = null;
+        if (k === ' ' && playerYOffsetRef.current <= 0.01) {
+          jumpVelRef.current = 4.6;
+          playTap();
+        }
+      }
+    };
+    const onKeyUp = (e: KeyboardEvent) => {
+      keysRef.current.delete(e.key.toLowerCase());
+    };
+    window.addEventListener('keydown', onKeyDown);
+    window.addEventListener('keyup', onKeyUp);
+    return () => {
+      window.removeEventListener('keydown', onKeyDown);
+      window.removeEventListener('keyup', onKeyUp);
+    };
+  }, []);
+
+  const enterWalkMode = () => {
+    playCelebration();
+    setIsFlying(false);
+    cameraGoalRef.current = null;
+    setWalkMode(true);
+    speakZh('登岛漫游开始啦！拖动左下角摇杆，或者直接点草地，就能带着绒绒满岛跑、捡星星、推门进小屋哦！');
+  };
+
+  const exitWalkMode = () => {
+    playTap();
+    setWalkMode(false);
+    const isNarrow = (mountRef.current?.clientWidth || 600) < 520;
+    cameraGoalRef.current = {
+      pos: isNarrow ? new THREE.Vector3(0, 11.6, 16.0) : new THREE.Vector3(0, 9.4, 12.6),
+      target: new THREE.Vector3(0, 0.2, 0.2),
+    };
+  };
+
+  const triggerJump = () => {
+    if (playerYOffsetRef.current <= 0.01) {
+      jumpVelRef.current = 4.8;
+      playTap();
+    }
+  };
+
+  const handleJoyStart = (e: React.PointerEvent<HTMLDivElement>) => {
+    e.stopPropagation();
+    e.currentTarget.setPointerCapture(e.pointerId);
+    const rect = e.currentTarget.getBoundingClientRect();
+    joyCenterRef.current = { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 };
+    walkTargetRef.current = null;
+  };
+
+  const handleJoyMove = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (!joyCenterRef.current) return;
+    e.stopPropagation();
+    const dx = e.clientX - joyCenterRef.current.x;
+    const dy = e.clientY - joyCenterRef.current.y;
+    const maxR = 36;
+    const dist = Math.hypot(dx, dy);
+    const clamped = Math.min(dist, maxR);
+    const angle = Math.atan2(dy, dx);
+    const nx = dist > 4 ? (Math.cos(angle) * clamped) / maxR : 0;
+    const ny = dist > 4 ? (Math.sin(angle) * clamped) / maxR : 0;
+    joyVecRef.current = { x: nx, y: ny };
+    setJoyKnob({ x: nx * maxR, y: ny * maxR });
+  };
+
+  const handleJoyEnd = (e: React.PointerEvent<HTMLDivElement>) => {
+    e.stopPropagation();
+    joyCenterRef.current = null;
+    joyVecRef.current = { x: 0, y: 0 };
+    setJoyKnob({ x: 0, y: 0 });
+  };
 
   const triggerEasterEgg = (msg: string, withStar = true) => {
     const now = Date.now();
@@ -843,6 +955,92 @@ export const IslandMap3D: React.FC<IslandMap3DProps> = ({ onEnterIsland }) => {
     const starsPoints = new THREE.Points(starGeo, starMat);
     scene.add(starsPoints);
 
+    // --- 3D Walkable Player Character (Boy in Yellow Puffer Jacket + Companion Bunny!) ---
+    const playerGroup = new THREE.Group();
+    playerGroup.position.set(0, 0.35, 3.55);
+    playerGroup.rotation.y = Math.PI; // Face into the island toward the landmarks!
+    islandGroup.add(playerGroup);
+
+    // Boy body
+    const boyGroup = new THREE.Group();
+    const boyTorso = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.21, 0.36, 12), mat('#FACC15', 0.65));
+    boyTorso.position.y = 0.42;
+    boyTorso.castShadow = true;
+    const boyHead = new THREE.Mesh(new THREE.SphereGeometry(0.19, 14, 14), mat('#FFE0C2', 0.7));
+    boyHead.position.y = 0.74;
+    boyHead.castShadow = true;
+    const boyHair = new THREE.Mesh(
+      new THREE.SphereGeometry(0.2, 14, 12, 0, Math.PI * 2, 0, Math.PI * 0.55),
+      mat('#1F2937', 0.85)
+    );
+    boyHair.position.y = 0.76;
+    const legL = new THREE.Mesh(new THREE.CapsuleGeometry(0.065, 0.16, 4, 8), mat('#1E3A5F'));
+    legL.position.set(-0.08, 0.16, 0);
+    const legR = new THREE.Mesh(new THREE.CapsuleGeometry(0.065, 0.16, 4, 8), mat('#1E3A5F'));
+    legR.position.set(0.08, 0.16, 0);
+    const armL = new THREE.Mesh(new THREE.CapsuleGeometry(0.055, 0.18, 4, 8), mat('#FACC15'));
+    armL.position.set(-0.23, 0.44, 0);
+    const armR = new THREE.Mesh(new THREE.CapsuleGeometry(0.055, 0.18, 4, 8), mat('#FACC15'));
+    armR.position.set(0.23, 0.44, 0);
+    boyGroup.add(boyTorso, boyHead, boyHair, legL, legR, armL, armR);
+    playerGroup.add(boyGroup);
+
+    // Companion Bunny hopping beside the boy!
+    const compBunny = new THREE.Group();
+    compBunny.position.set(0.45, 0.18, 0.25);
+    const cbBody = new THREE.Mesh(new THREE.SphereGeometry(0.16, 12, 12), mat('#FFFFFF', 0.6));
+    const cbHead = new THREE.Mesh(new THREE.SphereGeometry(0.14, 12, 12), mat('#FFFFFF', 0.6));
+    cbHead.position.y = 0.22;
+    const cbScarf = new THREE.Mesh(new THREE.TorusGeometry(0.11, 0.03, 6, 12), mat('#4BA368'));
+    cbScarf.rotation.x = Math.PI / 2;
+    cbScarf.position.y = 0.12;
+    const cbEarL = new THREE.Mesh(new THREE.CapsuleGeometry(0.035, 0.16, 4, 6), mat('#FFFFFF'));
+    cbEarL.position.set(-0.06, 0.42, 0);
+    const cbEarR = new THREE.Mesh(new THREE.CapsuleGeometry(0.035, 0.16, 4, 6), mat('#FFFFFF'));
+    cbEarR.position.set(0.06, 0.42, 0);
+    compBunny.add(cbBody, cbHead, cbScarf, cbEarL, cbEarR);
+    playerGroup.add(compBunny);
+
+    // Glowing green target ring on grass for Tap-to-Walk
+    const targetRing = new THREE.Mesh(
+      new THREE.RingGeometry(0.24, 0.36, 24),
+      new THREE.MeshBasicMaterial({ color: '#4ADE80', side: THREE.DoubleSide, transparent: true, opacity: 0.9 })
+    );
+    targetRing.rotation.x = -Math.PI / 2;
+    targetRing.position.y = 0.38;
+    targetRing.visible = false;
+    islandGroup.add(targetRing);
+
+    // 8 Collectible Floating 3D Golden Stars around the island!
+    const starCoords: [number, number][] = [
+      [-1.8, -0.8],
+      [1.8, -0.9],
+      [-1.6, 1.3],
+      [1.7, 1.3],
+      [0.0, -1.5],
+      [-4.1, 0.2],
+      [4.1, 0.2],
+      [0.0, 3.6],
+    ];
+    const collectibleStars: { mesh: THREE.Mesh; collected: boolean; basePos: [number, number] }[] = [];
+    const starColGeo = new THREE.OctahedronGeometry(0.24, 0);
+    const starColMat = glowMat('#FDE047', '#F59E0B', 1.1);
+    starCoords.forEach(([sx, sz]) => {
+      const sm = new THREE.Mesh(starColGeo, starColMat);
+      sm.position.set(sx, 0.95, sz);
+      sm.castShadow = true;
+      islandGroup.add(sm);
+      collectibleStars.push({ mesh: sm, collected: false, basePos: [sx, sz] });
+    });
+
+    // Invisible walkable grass plane for Tap-to-Walk raycasting
+    const walkPlane = new THREE.Mesh(
+      new THREE.CylinderGeometry(5.3, 5.3, 0.05, 32),
+      new THREE.MeshBasicMaterial({ visible: false })
+    );
+    walkPlane.position.y = 0.35;
+    islandGroup.add(walkPlane);
+
     // --- 3D Golden Star Burst Particles on Click ---
     interface StarBurstItem {
       mesh: THREE.Mesh;
@@ -886,6 +1084,22 @@ export const IslandMap3D: React.FC<IslandMap3DProps> = ({ onEnterIsland }) => {
       pointer.x = ((e.clientX - rect.left) / rect.width) * 2 - 1;
       pointer.y = -((e.clientY - rect.top) / rect.height) * 2 + 1;
       raycaster.setFromCamera(pointer, camera);
+
+      // In Walk Mode, tapping anywhere on the grass sets a tap-to-walk destination!
+      if (walkModeRef.current) {
+        const groundHits = raycaster.intersectObject(walkPlane, false);
+        if (groundHits.length > 0) {
+          const pt = groundHits[0].point;
+          const rDist = Math.hypot(pt.x, pt.z);
+          const clampedX = rDist > 5.0 ? (pt.x / rDist) * 5.0 : pt.x;
+          const clampedZ = rDist > 5.0 ? (pt.z / rDist) * 5.0 : pt.z;
+          walkTargetRef.current = new THREE.Vector3(clampedX, 0.35, clampedZ);
+          targetRing.position.set(clampedX, 0.38, clampedZ);
+          targetRing.visible = true;
+          playTap();
+          return;
+        }
+      }
 
       const hits = raycaster.intersectObjects(interactiveTargets, false);
       if (hits.length === 0) return;
@@ -1014,10 +1228,148 @@ export const IslandMap3D: React.FC<IslandMap3DProps> = ({ onEnterIsland }) => {
         }
       }
 
-      // Smooth flyover or camera goal lerp
-      if (isFlyingRef.current) {
+      // Collectible 3D Stars spin & pickup check
+      collectibleStars.forEach((st, idx) => {
+        if (st.collected) return;
+        st.mesh.rotation.y = t * 2.2 + idx;
+        st.mesh.position.y = 0.92 + Math.sin(t * 2.8 + idx) * 0.14;
+        if (walkModeRef.current) {
+          const distToStar = Math.hypot(
+            playerGroup.position.x - st.basePos[0],
+            playerGroup.position.z - st.basePos[1]
+          );
+          if (distToStar < 0.85) {
+            st.collected = true;
+            st.mesh.visible = false;
+            spawnBurstRef.current?.([st.basePos[0], 0.5, st.basePos[1]]);
+            playSuccess();
+            collectedStarsRef.current += 1;
+            const nextC = collectedStarsRef.current;
+            setCollectedStars(nextC);
+            awardStars(1, `在奇幻岛捡到第 ${nextC} 颗闪亮星星！`);
+          }
+        }
+      });
+
+      // Walk-Around Character Physics, Movement & Third-Person Follow Camera
+      const inWalk = walkModeRef.current;
+      playerGroup.visible = inWalk;
+      controls.enabled = !inWalk;
+
+      if (inWalk) {
+        let moveX = joyVecRef.current.x;
+        let moveZ = joyVecRef.current.y;
+        const keys = keysRef.current;
+        if (keys.has('w') || keys.has('arrowup')) moveZ -= 1;
+        if (keys.has('s') || keys.has('arrowdown')) moveZ += 1;
+        if (keys.has('a') || keys.has('arrowleft')) moveX -= 1;
+        if (keys.has('d') || keys.has('arrowright')) moveX += 1;
+
+        if (Math.hypot(moveX, moveZ) < 0.08 && walkTargetRef.current) {
+          const dx = walkTargetRef.current.x - playerGroup.position.x;
+          const dz = walkTargetRef.current.z - playerGroup.position.z;
+          const dist = Math.hypot(dx, dz);
+          if (dist < 0.22) {
+            walkTargetRef.current = null;
+            targetRing.visible = false;
+          } else {
+            moveX = dx / dist;
+            moveZ = dz / dist;
+          }
+        }
+
+        const speed = 3.1;
+        const mag = Math.hypot(moveX, moveZ);
+        const isMoving = mag > 0.08;
+        if (isMoving) {
+          const nx = moveX / Math.max(1, mag);
+          const nz = moveZ / Math.max(1, mag);
+          let nextX = playerGroup.position.x + nx * speed * dt;
+          let nextZ = playerGroup.position.z + nz * speed * dt;
+          const rad = Math.hypot(nextX, nextZ);
+          if (rad > 5.05) {
+            nextX = (nextX / rad) * 5.05;
+            nextZ = (nextZ / rad) * 5.05;
+          }
+          playerGroup.position.x = nextX;
+          playerGroup.position.z = nextZ;
+
+          // Smoothly rotate boy to face walking direction
+          const targetYaw = Math.atan2(nx, nz);
+          let diff = targetYaw - playerGroup.rotation.y;
+          while (diff > Math.PI) diff -= Math.PI * 2;
+          while (diff < -Math.PI) diff += Math.PI * 2;
+          playerGroup.rotation.y += diff * Math.min(1, dt * 11);
+
+          // Walking leg/arm swing + bunny hop
+          legL.rotation.x = Math.sin(t * 12) * 0.65;
+          legR.rotation.x = -Math.sin(t * 12) * 0.65;
+          armL.rotation.x = -Math.sin(t * 12) * 0.55;
+          armR.rotation.x = Math.sin(t * 12) * 0.55;
+          compBunny.position.y = 0.18 + Math.abs(Math.sin(t * 9)) * 0.24;
+        } else {
+          legL.rotation.x *= 0.85;
+          legR.rotation.x *= 0.85;
+          armL.rotation.x *= 0.85;
+          armR.rotation.x *= 0.85;
+          compBunny.position.y = 0.18 + Math.abs(Math.sin(t * 3.5)) * 0.1;
+        }
+
+        // Jump physics
+        if (jumpVelRef.current > 0 || playerYOffsetRef.current > 0) {
+          playerYOffsetRef.current += jumpVelRef.current * dt;
+          jumpVelRef.current -= 14.5 * dt;
+          if (playerYOffsetRef.current <= 0) {
+            playerYOffsetRef.current = 0;
+            jumpVelRef.current = 0;
+          }
+        }
+        playerGroup.position.y = 0.35 + playerYOffsetRef.current;
+
+        // Target ring pulse
+        if (targetRing.visible) {
+          targetRing.scale.setScalar(1 + Math.sin(t * 7) * 0.12);
+        }
+
+        // Proximity detection to the 6 landmarks
+        let nearest: LandmarkDef | null = null;
+        let minD = 2.15;
+        for (const lm of landmarks) {
+          const d = Math.hypot(playerGroup.position.x - lm.pos[0], playerGroup.position.z - lm.pos[2]);
+          if (d < minD) {
+            minD = d;
+            nearest = lm;
+          }
+        }
+        const nextNearId = nearest ? nearest.id : null;
+        if (nextNearId !== nearbyIdRef.current) {
+          nearbyIdRef.current = nextNearId;
+          setNearbyLandmarkId(nextNearId);
+          if (nearest) {
+            setSelectedId(nearest.id);
+            playTap();
+          }
+        }
+
+        // Smooth Third-Person Follow Camera right behind & above the little explorer!
+        const followCamPos = new THREE.Vector3(
+          playerGroup.position.x,
+          playerGroup.position.y + 4.6,
+          playerGroup.position.z + 5.4
+        );
+        const followTarget = new THREE.Vector3(
+          playerGroup.position.x,
+          playerGroup.position.y + 0.55,
+          playerGroup.position.z - 1.2
+        );
+        camera.position.lerp(followCamPos, dt * 4.5);
+        controls.target.lerp(followTarget, dt * 5.5);
+      } else if (isFlyingRef.current) {
         const angle = t * 0.38;
-        camera.position.lerp(new THREE.Vector3(Math.sin(angle) * 12.2, 7.6 + Math.sin(t * 0.7) * 0.8, Math.cos(angle) * 12.2), dt * 2.5);
+        camera.position.lerp(
+          new THREE.Vector3(Math.sin(angle) * 12.2, 7.6 + Math.sin(t * 0.7) * 0.8, Math.cos(angle) * 12.2),
+          dt * 2.5
+        );
         controls.target.lerp(new THREE.Vector3(0, 0.5, 0), dt * 3);
       } else if (cameraGoalRef.current) {
         camera.position.lerp(cameraGoalRef.current.pos, dt * 3.8);
@@ -1045,15 +1397,20 @@ export const IslandMap3D: React.FC<IslandMap3DProps> = ({ onEnterIsland }) => {
         el.style.opacity = visible ? '1' : '0';
       });
 
-      // Project Father-Son Explorer Avatar right above the currently selected landmark
+      // Project Father-Son Explorer Avatar right above the currently selected landmark (hidden in walk mode since 3D boy is walking!)
       const avEl = avatarOverlayRef.current;
       if (avEl) {
-        const cur = landmarks.find((l) => l.id === selectedIdRef.current) || landmarks[0];
-        projVec.set(cur.pos[0], cur.pos[1] + cur.labelHeight + 1.05 + islandGroup.position.y, cur.pos[2]);
-        projVec.project(camera);
-        const sx = (projVec.x * 0.5 + 0.5) * cw;
-        const sy = (-projVec.y * 0.5 + 0.5) * ch;
-        avEl.style.transform = `translate3d(${sx}px, ${sy}px, 0) translate(-50%, -50%)`;
+        if (walkModeRef.current) {
+          avEl.style.opacity = '0';
+        } else {
+          const cur = landmarks.find((l) => l.id === selectedIdRef.current) || landmarks[0];
+          projVec.set(cur.pos[0], cur.pos[1] + cur.labelHeight + 1.05 + islandGroup.position.y, cur.pos[2]);
+          projVec.project(camera);
+          const sx = (projVec.x * 0.5 + 0.5) * cw;
+          const sy = (-projVec.y * 0.5 + 0.5) * ch;
+          avEl.style.transform = `translate3d(${sx}px, ${sy}px, 0) translate(-50%, -50%)`;
+          avEl.style.opacity = '1';
+        }
       }
     };
 
@@ -1095,79 +1452,208 @@ export const IslandMap3D: React.FC<IslandMap3DProps> = ({ onEnterIsland }) => {
     );
   }
 
+  const nearbyLandmark = nearbyLandmarkId
+    ? landmarks.find((l) => l.id === nearbyLandmarkId) || null
+    : null;
+
   return (
-    <div className="rounded-[2rem] overflow-hidden shadow-xl border-2 border-white/90 bg-[#CFEBFF]">
+    <div
+      className={
+        walkMode
+          ? 'fixed inset-0 z-50 w-screen h-dvh bg-[#CFEBFF] flex flex-col'
+          : 'rounded-[2rem] overflow-hidden shadow-xl border-2 border-white/90 bg-[#CFEBFF]'
+      }
+    >
       {/* 3D WebGL Interactive Stage */}
-      <div className="relative w-full h-[360px] sm:h-[460px] select-none overflow-hidden touch-none">
+      <div
+        className={`relative w-full select-none overflow-hidden touch-none ${
+          walkMode ? 'flex-1 h-full' : 'h-[360px] sm:h-[460px]'
+        }`}
+      >
         <div ref={mountRef} className="w-full h-full cursor-grab active:cursor-grabbing" />
 
-        {/* Bottom-Left Compact Hint Pill (never overlaps top controls or north landmarks) */}
-        <div className="pointer-events-none absolute bottom-2.5 left-2.5 z-20 inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-[#FFFDF7]/88 backdrop-blur-sm border border-[#E6DFD1] text-[#1F2D3A] text-[10px] sm:text-xs font-extrabold shadow-xs">
-          <span>🖐️ 360° 旋转缩放 · 点建筑或风车热气球彩蛋</span>
-        </div>
+        {/* === PANORAMIC MODE CONTROLS === */}
+        {!walkMode && (
+          <>
+            {/* Top-Left Primary CTA: Enter Fullscreen Walk-Around Mode! */}
+            <button
+              type="button"
+              onClick={enterWalkMode}
+              className="btn-tactile absolute top-3 left-3 z-20 inline-flex items-center gap-1.5 px-3.5 py-2 rounded-full bg-[#248F5F] hover:bg-[#1C754D] text-white text-xs sm:text-sm font-black border-2 border-white/90 shadow-lg cursor-pointer"
+            >
+              <Footprints className="w-4 h-4" />
+              <span>登岛漫游</span>
+            </button>
 
-        {/* Top-Right 3D Interactive Controls */}
-        <div className="absolute top-3 right-3 z-20 flex items-center gap-1.5">
-          <button
-            type="button"
-            onClick={() => {
-              playTap();
-              const next = !isNight;
-              setIsNight(next);
-              speakZh(next ? '哇！星星和月亮出来啦，奇幻岛变成童话夜景啦！' : '早安！太阳公公升起来啦！');
-            }}
-            title={isNight ? '切换白天' : '切换夜晚星空'}
-            className={`btn-tactile inline-flex items-center gap-1 px-2.5 sm:px-3 py-1.5 rounded-full text-xs font-extrabold border shadow-sm cursor-pointer ${
-              isNight
-                ? 'bg-[#1E293B] text-[#FDE047] border-[#475569]'
-                : 'bg-[#FFFDF7]/92 text-[#B85408] border-[#E6DFD1]'
-            }`}
-          >
-            {isNight ? <Sun className="w-3.5 h-3.5" /> : <Moon className="w-3.5 h-3.5" />}
-            <span className="hidden sm:inline">{isNight ? '白天' : '夜景'}</span>
-          </button>
+            {/* Bottom-Left Compact Hint Pill */}
+            <div className="pointer-events-none absolute bottom-2.5 left-2.5 z-20 inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-[#FFFDF7]/88 backdrop-blur-sm border border-[#E6DFD1] text-[#1F2D3A] text-[10px] sm:text-xs font-extrabold shadow-xs">
+              <span>🖐️ 360° 旋转 · 点「登岛漫游」进岛奔跑捡星星</span>
+            </div>
 
-          <button
-            type="button"
-            onClick={() => {
-              playTap();
-              const next = !isFlying;
-              setIsFlying(next);
-              if (next) speakZh('起飞啦！爸爸、宝贝和绒绒一起环岛飞行看风景！');
-            }}
-            title="一键环岛飞行"
-            className={`btn-tactile inline-flex items-center gap-1 px-2.5 sm:px-3 py-1.5 rounded-full text-xs font-extrabold border shadow-sm cursor-pointer ${
-              isFlying
-                ? 'bg-[#248F5F] text-white border-[#248F5F]'
-                : 'bg-[#FFFDF7]/92 text-[#1F2D3A] border-[#E6DFD1]'
-            }`}
-          >
-            <Plane className="w-3.5 h-3.5" />
-            <span className="hidden sm:inline">{isFlying ? '停止飞行' : '环岛飞'}</span>
-          </button>
+            {/* Top-Right 3D Interactive Controls */}
+            <div className="absolute top-3 right-3 z-20 flex items-center gap-1.5">
+              <button
+                type="button"
+                onClick={() => {
+                  playTap();
+                  const next = !isNight;
+                  setIsNight(next);
+                  speakZh(next ? '哇！星星和月亮出来啦，奇幻岛变成童话夜景啦！' : '早安！太阳公公升起来啦！');
+                }}
+                title={isNight ? '切换白天' : '切换夜晚星空'}
+                className={`btn-tactile inline-flex items-center gap-1 px-2.5 sm:px-3 py-1.5 rounded-full text-xs font-extrabold border shadow-sm cursor-pointer ${
+                  isNight
+                    ? 'bg-[#1E293B] text-[#FDE047] border-[#475569]'
+                    : 'bg-[#FFFDF7]/92 text-[#B85408] border-[#E6DFD1]'
+                }`}
+              >
+                {isNight ? <Sun className="w-3.5 h-3.5" /> : <Moon className="w-3.5 h-3.5" />}
+                <span className="hidden sm:inline">{isNight ? '白天' : '夜景'}</span>
+              </button>
 
-          <button
-            type="button"
-            onClick={resetCamera}
-            title="复位全景视角"
-            className="btn-tactile p-1.5 sm:px-2.5 sm:py-1.5 rounded-full bg-[#FFFDF7]/92 text-[#1F2D3A] border border-[#E6DFD1] shadow-sm cursor-pointer"
-          >
-            <RotateCcw className="w-3.5 h-3.5" />
-          </button>
+              <button
+                type="button"
+                onClick={() => {
+                  playTap();
+                  const next = !isFlying;
+                  setIsFlying(next);
+                  if (next) speakZh('起飞啦！爸爸、宝贝和绒绒一起环岛飞行看风景！');
+                }}
+                title="一键环岛飞行"
+                className={`btn-tactile inline-flex items-center gap-1 px-2.5 sm:px-3 py-1.5 rounded-full text-xs font-extrabold border shadow-sm cursor-pointer ${
+                  isFlying
+                    ? 'bg-[#248F5F] text-white border-[#248F5F]'
+                    : 'bg-[#FFFDF7]/92 text-[#1F2D3A] border-[#E6DFD1]'
+                }`}
+              >
+                <Plane className="w-3.5 h-3.5" />
+                <span className="hidden sm:inline">{isFlying ? '停止飞行' : '环岛飞'}</span>
+              </button>
 
-          <button
-            type="button"
-            onClick={() => {
-              playTap();
-              setViewMode('2d');
-            }}
-            title="切换 2D 手绘地图"
-            className="btn-tactile inline-flex items-center gap-1 px-2.5 py-1.5 rounded-full bg-[#FFFDF7]/92 text-[#526475] border border-[#E6DFD1] text-[11px] font-extrabold shadow-sm cursor-pointer"
-          >
-            <MapIcon className="w-3.5 h-3.5" />
-            <span>2D</span>
-          </button>
-        </div>
+              <button
+                type="button"
+                onClick={resetCamera}
+                title="复位全景视角"
+                className="btn-tactile p-1.5 sm:px-2.5 sm:py-1.5 rounded-full bg-[#FFFDF7]/92 text-[#1F2D3A] border border-[#E6DFD1] shadow-sm cursor-pointer"
+              >
+                <RotateCcw className="w-3.5 h-3.5" />
+              </button>
+
+              <button
+                type="button"
+                onClick={() => {
+                  playTap();
+                  setViewMode('2d');
+                }}
+                title="切换 2D 手绘地图"
+                className="btn-tactile inline-flex items-center gap-1 px-2.5 py-1.5 rounded-full bg-[#FFFDF7]/92 text-[#526475] border border-[#E6DFD1] text-[11px] font-extrabold shadow-sm cursor-pointer"
+              >
+                <MapIcon className="w-3.5 h-3.5" />
+                <span>2D</span>
+              </button>
+            </div>
+          </>
+        )}
+
+        {/* === FULLSCREEN IMMERSIVE WALK-AROUND HUD === */}
+        {walkMode && (
+          <>
+            {/* Top HUD Bar */}
+            <div className="absolute top-[max(0.75rem,env(safe-area-inset-top))] left-3 right-3 z-30 flex items-center justify-between gap-2 pointer-events-none">
+              <button
+                type="button"
+                onClick={exitWalkMode}
+                className="pointer-events-auto btn-tactile inline-flex items-center gap-1.5 px-3.5 py-2 rounded-full bg-[#FFFDF7]/95 text-[#1F2D3A] border border-[#E6DFD1] text-xs sm:text-sm font-black shadow-md cursor-pointer"
+              >
+                <ArrowLeft className="w-4 h-4" />
+                <span>退出漫游</span>
+              </button>
+
+              <div className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-full bg-[#1F2D3A]/85 backdrop-blur-sm text-[#FDE68A] text-xs sm:text-sm font-black shadow-md">
+                <Star className="w-4 h-4 fill-current" />
+                <span>岛屿寻星 {collectedStars} / 8</span>
+              </div>
+
+              <button
+                type="button"
+                onClick={() => {
+                  playTap();
+                  setIsNight((n) => !n);
+                }}
+                className={`pointer-events-auto btn-tactile inline-flex items-center gap-1 px-3 py-2 rounded-full text-xs sm:text-sm font-black border shadow-md cursor-pointer ${
+                  isNight
+                    ? 'bg-[#1E293B] text-[#FDE047] border-[#475569]'
+                    : 'bg-[#FFFDF7]/95 text-[#B85408] border-[#E6DFD1]'
+                }`}
+              >
+                {isNight ? <Sun className="w-4 h-4" /> : <Moon className="w-4 h-4" />}
+                <span className="hidden sm:inline">{isNight ? '白天' : '夜景'}</span>
+              </button>
+            </div>
+
+            {/* Bottom-Left Virtual Thumb Joystick */}
+            <div
+              onPointerDown={handleJoyStart}
+              onPointerMove={handleJoyMove}
+              onPointerUp={handleJoyEnd}
+              onPointerCancel={handleJoyEnd}
+              className="absolute bottom-[max(1.5rem,env(safe-area-inset-bottom))] left-5 z-30 w-28 h-28 rounded-full bg-white/30 backdrop-blur-sm border-2 border-white/75 shadow-lg flex items-center justify-center touch-none cursor-pointer"
+              aria-label="虚拟方向摇杆"
+            >
+              <div
+                className="w-12 h-12 rounded-full bg-[#FFFDF7] border-2 border-[#248F5F] shadow-md flex items-center justify-center text-lg pointer-events-none"
+                style={{ transform: `translate3d(${joyKnob.x}px, ${joyKnob.y}px, 0)` }}
+              >
+                🧭
+              </div>
+              <span className="pointer-events-none absolute -top-6 text-[11px] font-black text-white drop-shadow">
+                拖动奔跑 / 点草地走
+              </span>
+            </div>
+
+            {/* Bottom-Right Jump Button */}
+            <button
+              type="button"
+              onClick={triggerJump}
+              className="btn-tactile absolute bottom-[max(1.8rem,env(safe-area-inset-bottom))] right-5 z-30 w-18 h-18 rounded-full bg-[#E06D14] hover:bg-[#C45B0B] text-white border-3 border-white shadow-xl flex flex-col items-center justify-center font-black text-xs cursor-pointer"
+            >
+              <span className="text-xl leading-none">⬆️</span>
+              <span className="mt-0.5">跳一跳</span>
+            </button>
+
+            {/* Proximity Auto-Door Card when walking near a landmark! */}
+            {nearbyLandmark && (
+              <div className="absolute bottom-[max(8.8rem,calc(env(safe-area-inset-bottom)+8rem))] sm:bottom-8 left-1/2 -translate-x-1/2 z-30 w-[90%] max-w-sm bg-[#FFFDF7]/96 backdrop-blur-md rounded-3xl p-3.5 sm:p-4 border-2 border-white shadow-2xl flex items-center justify-between gap-3 animate-pop-in">
+                <div className="flex items-center gap-2.5 min-w-0">
+                  <span
+                    className="w-11 h-11 rounded-2xl flex items-center justify-center text-2xl shrink-0 border"
+                    style={{ backgroundColor: nearbyLandmark.bg, borderColor: nearbyLandmark.accent }}
+                  >
+                    {nearbyLandmark.emoji}
+                  </span>
+                  <div className="min-w-0">
+                    <div className="text-[11px] font-extrabold text-[#248F5F]">已走到门口啦！</div>
+                    <div className="text-sm sm:text-base font-black text-[#1F2D3A] truncate">
+                      {nearbyLandmark.name}
+                    </div>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    playCelebration();
+                    setWalkMode(false);
+                    onEnterIsland(nearbyLandmark.id);
+                  }}
+                  className="btn-tactile shrink-0 px-4 py-2.5 rounded-full text-white font-black text-xs sm:text-sm shadow-md cursor-pointer"
+                  style={{ backgroundColor: nearbyLandmark.accent }}
+                >
+                  🚪 推门进入
+                </button>
+              </div>
+            )}
+          </>
+        )}
 
         {/* Easter Egg Floating Toast */}
         {easterEggMsg && (
@@ -1234,7 +1720,8 @@ export const IslandMap3D: React.FC<IslandMap3DProps> = ({ onEnterIsland }) => {
         })}
       </div>
 
-      {/* Selected Landmark Action Dock */}
+      {/* Selected Landmark Action Dock (only in panoramic mode) */}
+      {!walkMode && (
       <div className="bg-[#FFFDF7] p-4 sm:p-5 border-t border-[#E6DFD1] flex flex-col sm:flex-row sm:items-center justify-between gap-3.5">
         <div className="flex items-start sm:items-center gap-3.5 min-w-0">
           <div
@@ -1286,6 +1773,7 @@ export const IslandMap3D: React.FC<IslandMap3DProps> = ({ onEnterIsland }) => {
           <ArrowRight className="w-4 h-4" />
         </button>
       </div>
+      )}
     </div>
   );
 };
