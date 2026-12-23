@@ -1,4 +1,4 @@
-export type TabId = 'home' | 'hanzi' | 'story' | 'english' | 'math' | 'pet' | 'parent';
+export type TabId = 'home' | 'hanzi' | 'story' | 'english' | 'math' | 'encyclopedia' | 'pet' | 'parent';
 
 export interface HanziItem {
   char: string;
@@ -171,6 +171,7 @@ export interface PersistedState {
   bestSchulteSec: Record<string, number>;
   artworks: ArtworkItem[];
   completedLifeTaskDates: string[];
+  learnedEncyclopediaIds: string[];
   unlockedStickers: string[];
   pet: PetState;
   settings: AppSettings;

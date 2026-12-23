@@ -4,6 +4,7 @@ import {
   BookOpen,
   Brain,
   CheckCircle2,
+  Compass,
   Gift,
   Globe,
   Heart,
@@ -16,6 +17,7 @@ import { BUILTIN_STORIES } from '../data/storyData';
 import { ENGLISH_WORDS } from '../data/englishData';
 import { BALANCE_PROBLEMS, LOGIC_PROBLEMS, PATTERN_PROBLEMS } from '../data/mathData';
 import { getTodayLifeTask } from '../data/lifeTasksData';
+import { ENCYCLOPEDIA_ENTRIES } from '../data/encyclopediaData';
 import { playTap } from '../utils/sound';
 import { speakZh } from '../utils/speech';
 import { assetUrl } from '../utils/asset';
@@ -289,10 +291,10 @@ export const HomePage: React.FC = () => {
         </div>
       </section>
 
-      {/* Five Adventure Worlds — balanced 6-column bento (2 wide top + 3 clean bottom) */}
+      {/* Six Adventure Worlds — symmetrical 6-column bento (3+3 / 2x3) */}
       <section className="max-w-6xl mx-auto px-4 sm:px-6 mt-8 sm:mt-12">
         <div className="mb-6">
-          <h2 className="text-2xl font-extrabold text-[#1F2D3A]">五大启蒙乐园</h2>
+          <h2 className="text-2xl font-extrabold text-[#1F2D3A]">六大启蒙乐园</h2>
           <p className="mt-1 text-[17px] text-[#526475]">
             每个小关卡只需 2 到 4 分钟，学完还能收获小星星喂养小兔子绒绒。
           </p>
@@ -303,7 +305,7 @@ export const HomePage: React.FC = () => {
           <button
             type="button"
             onClick={() => go('hanzi')}
-            className="md:col-span-3 btn-tactile group text-left rounded-[1.75rem] p-6 sm:p-7 bg-[#FFF4E6] border border-[#F3D7B6] cursor-pointer flex flex-col justify-between min-h-[210px]"
+            className="md:col-span-2 btn-tactile group text-left rounded-[1.75rem] p-6 bg-[#FFF4E6] border border-[#F3D7B6] cursor-pointer flex flex-col justify-between min-h-[210px]"
           >
             <div>
               <div className="flex items-center justify-between gap-3">
@@ -329,7 +331,7 @@ export const HomePage: React.FC = () => {
           <button
             type="button"
             onClick={() => go('math')}
-            className="md:col-span-3 btn-tactile group text-left rounded-[1.75rem] p-6 sm:p-7 bg-[#FFF2EE] border border-[#F5CBBF] cursor-pointer flex flex-col justify-between min-h-[210px]"
+            className="md:col-span-2 btn-tactile group text-left rounded-[1.75rem] p-6 bg-[#FFF2EE] border border-[#F5CBBF] cursor-pointer flex flex-col justify-between min-h-[210px]"
           >
             <div>
               <div className="flex items-center justify-between gap-3">
@@ -351,7 +353,33 @@ export const HomePage: React.FC = () => {
             </div>
           </button>
 
-          {/* 3. 互动故事屋 */}
+          {/* 3. 奇幻百科馆（中国百科 & 世界百科） */}
+          <button
+            type="button"
+            onClick={() => go('encyclopedia')}
+            className="md:col-span-2 btn-tactile group text-left rounded-[1.75rem] p-6 bg-[#EEF4FF] border border-[#C7D8FA] cursor-pointer flex flex-col justify-between min-h-[210px]"
+          >
+            <div>
+              <div className="flex items-center justify-between gap-3">
+                <span className="w-12 h-12 rounded-2xl bg-[#2B59C3] text-white flex items-center justify-center shadow-xs">
+                  <Compass className="w-6 h-6" />
+                </span>
+                <span className="text-sm font-bold text-[#1E40AF] tabular-nums">
+                  {(state.learnedEncyclopediaIds || []).length} / {ENCYCLOPEDIA_ENTRIES.length} 词条
+                </span>
+              </div>
+              <h3 className="mt-5 text-2xl font-extrabold text-[#1F2D3A]">奇幻百科馆</h3>
+              <p className="mt-2 text-[17px] text-[#4A5B6B]">
+                参考中国与世界百科全书，含八大行星、月相滑块、磁铁实验、大熊猫与恐龙图解。
+              </p>
+            </div>
+            <div className="mt-5 flex items-center gap-1.5 text-[#1E40AF] font-bold text-base">
+              <span>探索大百科</span>
+              <ArrowRight className="w-4 h-4 transition-transform duration-200 group-hover:translate-x-1" />
+            </div>
+          </button>
+
+          {/* 4. 互动故事屋 */}
           <button
             type="button"
             onClick={() => go('story')}

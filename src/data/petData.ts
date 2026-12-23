@@ -48,5 +48,6 @@ export const STICKERS: StickerDef[] = [
   { id: 'focus-master', name: '专注小超人', emoji: '🎯', description: '完成 1 次舒尔特方格或听指令训练' },
   { id: 'little-creator', name: '小小绘本家', emoji: '🎨', description: '在创作画板保存第 1 幅原创作品' },
   { id: 'life-detective', name: '生活小侦探', emoji: '🔍', description: '完成 1 次离屏生活探索任务' },
+  { id: 'encyclopedia-explorer', name: '百科小博士', emoji: '🔭', description: '在奇幻百科馆点亮 3 个科普词条' },
   { id: 'pet-friend', name: '绒绒好伙伴', emoji: '🐰', description: '给小兔子绒绒喂食 3 次' },
 ];

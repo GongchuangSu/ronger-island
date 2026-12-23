@@ -9,6 +9,7 @@ import { HanziIsland } from './pages/HanziIsland';
 import { StoryHouse } from './pages/StoryHouse';
 import { EnglishCorner } from './pages/EnglishCorner';
 import { MathIsland } from './pages/MathIsland';
+import { EncyclopediaHall } from './pages/EncyclopediaHall';
 import { PetHouse } from './pages/PetHouse';
 import { ParentCenter } from './pages/ParentCenter';
 
@@ -24,6 +25,7 @@ const AppShell: React.FC = () => {
         {activeTab === 'story' && <StoryHouse />}
         {activeTab === 'english' && <EnglishCorner />}
         {activeTab === 'math' && <MathIsland />}
+        {activeTab === 'encyclopedia' && <EncyclopediaHall />}
         {activeTab === 'pet' && <PetHouse />}
         {activeTab === 'parent' && <ParentCenter />}
       </main>

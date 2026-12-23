@@ -33,6 +33,7 @@ const DEFAULT_STATE: PersistedState = {
   bestSchulteSec: {},
   artworks: [],
   completedLifeTaskDates: [],
+  learnedEncyclopediaIds: [],
   unlockedStickers: [],
   pet: {
     xp: 10,
@@ -102,6 +103,7 @@ function computeUnlockedStickers(state: PersistedState): string[] {
   if (Object.keys(state.bestSchulteSec || {}).length >= 1) set.add('focus-master');
   if ((state.artworks || []).length >= 1) set.add('little-creator');
   if ((state.completedLifeTaskDates || []).length >= 1) set.add('life-detective');
+  if ((state.learnedEncyclopediaIds || []).length >= 3) set.add('encyclopedia-explorer');
   if (state.pet.fedCount >= 3) set.add('pet-friend');
   return Array.from(set);
 }
@@ -131,6 +133,7 @@ interface AppContextValue {
   saveArtwork: (sentence: string, imageDataUrl: string) => void;
   deleteArtwork: (id: string) => void;
   completeTodayLifeTask: () => boolean;
+  recordEncyclopediaLearned: (entryId: string, title?: string) => void;
   feedPet: (cost: number, xpGain: number) => boolean;
   buyOrToggleAccessory: (id: string, slot: 'hat' | 'glasses', cost: number) => 'equipped' | 'unequipped' | 'insufficient';
   updateSettings: (partial: Partial<AppSettings>) => void;
@@ -473,6 +476,29 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     return newlyDone;
   }, [showToast, triggerConfetti]);
 
+  const recordEncyclopediaLearned = useCallback(
+    (entryId: string, title?: string) => {
+      playStarCollect();
+      triggerConfetti();
+      setState((prev) => {
+        const list = prev.learnedEncyclopediaIds || [];
+        const isNew = !list.includes(entryId);
+        const nextList = isNew ? [...list, entryId] : list;
+        const q = prev.dailyQuest.date === todayKey() ? prev.dailyQuest : emptyDailyQuest();
+        const nextState: PersistedState = {
+          ...prev,
+          stars: prev.stars + (isNew ? 3 : 1),
+          learnedEncyclopediaIds: nextList,
+          dailyQuest: { ...q, storyOrEnglishDone: true },
+        };
+        nextState.unlockedStickers = computeUnlockedStickers(nextState);
+        return nextState;
+      });
+      showToast(title ? `探索完成「${title}」，好奇心真棒！` : '点亮一条奇幻百科知识！', 3);
+    },
+    [showToast, triggerConfetti]
+  );
+
   const feedPet = useCallback((cost: number, xpGain: number): boolean => {
     let success = false;
     setState((prev) => {
@@ -593,6 +619,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       saveArtwork,
       deleteArtwork,
       completeTodayLifeTask,
+      recordEncyclopediaLearned,
       feedPet,
       buyOrToggleAccessory,
       updateSettings,
@@ -622,6 +649,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       saveArtwork,
       deleteArtwork,
       completeTodayLifeTask,
+      recordEncyclopediaLearned,
       feedPet,
       buyOrToggleAccessory,
       updateSettings,

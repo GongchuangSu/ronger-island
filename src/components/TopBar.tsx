@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import {
   BookOpen,
   Brain,
+  Compass,
   Globe,
   Heart,
   Home,
@@ -24,6 +25,7 @@ const NAV_ITEMS: { id: TabId; label: string; icon: React.ReactNode }[] = [
   { id: 'story', label: '故事屋', icon: <BookOpen className="w-5 h-5" /> },
   { id: 'english', label: '英语角', icon: <Globe className="w-5 h-5" /> },
   { id: 'math', label: '数学岛', icon: <Brain className="w-5 h-5" /> },
+  { id: 'encyclopedia', label: '百科馆', icon: <Compass className="w-5 h-5" /> },
   { id: 'pet', label: '萌宠屋', icon: <Heart className="w-5 h-5" /> },
 ];
 
@@ -215,7 +217,7 @@ export const TopBar: React.FC = () => {
           aria-label="移动端导航"
           className="lg:hidden fixed bottom-0 left-0 right-0 z-40 bg-[#FFFDF7]/95 backdrop-blur-md border-t border-[#E6DFD1] px-2 pt-1.5 pb-[max(0.5rem,env(safe-area-inset-bottom))]"
         >
-          <div className="grid grid-cols-6 gap-0.5 max-w-lg mx-auto">
+          <div className="grid grid-cols-7 gap-0.5 max-w-lg mx-auto">
             {NAV_ITEMS.map((item) => {
               const active = activeTab === item.id;
               return (
@@ -228,7 +230,7 @@ export const TopBar: React.FC = () => {
                   }`}
                 >
                   {item.icon}
-                  <span className="mt-0.5 text-[12px] whitespace-nowrap">{item.label}</span>
+                  <span className="mt-0.5 text-[11px] whitespace-nowrap">{item.label}</span>
                 </button>
               );
             })}
