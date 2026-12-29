@@ -4,16 +4,22 @@ import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import {
   ArrowLeft,
   ArrowRight,
+  Boxes,
+  CheckCircle2,
   Compass,
   Footprints,
+  Gift,
   Map as MapIcon,
   Moon,
   Plane,
+  Plus,
   RotateCcw,
   Sparkles,
   Star,
   Sun,
+  Undo2,
   Volume2,
+  X,
   ZoomIn,
   ZoomOut,
 } from 'lucide-react';
@@ -24,9 +30,16 @@ import { BUILTIN_STORIES } from '../data/storyData';
 import { ENGLISH_WORDS } from '../data/englishData';
 import { ENCYCLOPEDIA_ENTRIES } from '../data/encyclopediaData';
 import { BALANCE_PROBLEMS, LOGIC_PROBLEMS, PATTERN_PROBLEMS } from '../data/mathData';
+import {
+  BLOCK_PALETTE,
+  generateChestChallenge,
+  type BlockTypeId,
+  type ChestMicroChallenge,
+  type PlacedBlock,
+} from '../data/islandQuestsData';
 import { assetUrl } from '../utils/asset';
-import { playCelebration, playSuccess, playTap } from '../utils/sound';
-import { speakZh } from '../utils/speech';
+import { playCelebration, playSuccess, playTap, playTryAgain } from '../utils/sound';
+import { speakEn, speakZh } from '../utils/speech';
 import { InteractiveIslandMap } from './InteractiveIslandMap';
 
 interface LandmarkDef {
@@ -51,6 +64,30 @@ interface IslandMap3DProps {
 
 const ISLAND_RADIUS = 12.2;
 const WALK_RADIUS = 11.2;
+const BLOCK_GRID = 0.8;
+const BUILDER_STORAGE_KEY = 'ronger_island_builder_v1';
+
+const CHEST_COORDS: [number, number][] = [
+  [-2.6, 3.2],   // Right near start so kids discover it immediately!
+  [2.8, 3.0],
+  [-5.6, -1.8],
+  [5.8, -1.5],
+  [-2.4, -5.8],
+  [2.6, -5.6],
+];
+
+function loadBuilderData(): { blocks: PlacedBlock[]; stock: number } {
+  try {
+    const raw = localStorage.getItem(BUILDER_STORAGE_KEY);
+    if (!raw) return { blocks: [], stock: 6 };
+    const parsed = JSON.parse(raw) as { blocks?: PlacedBlock[]; stock?: number };
+    const blocks = Array.isArray(parsed.blocks) ? parsed.blocks.slice(0, 80) : [];
+    const stock = typeof parsed.stock === 'number' && Number.isFinite(parsed.stock) ? Math.max(0, parsed.stock) : 6;
+    return { blocks, stock };
+  } catch {
+    return { blocks: [], stock: 6 };
+  }
+}
 
 const STAR_COORDS: [number, number][] = [
   [-2.6, -1.8],
@@ -153,6 +190,29 @@ export const IslandMap3D: React.FC<IslandMap3DProps> = ({ onEnterIsland }) => {
   const [isNight, setIsNight] = useState(false);
   const [isFlying, setIsFlying] = useState(false);
   const [easterEggMsg, setEasterEggMsg] = useState<string | null>(null);
+
+  // WildBlocks-inspired Learning-to-Build State!
+  const [buildMode, setBuildMode] = useState(false);
+  const [selectedBlockType, setSelectedBlockType] = useState<BlockTypeId>('wood');
+  const [placedBlocks, setPlacedBlocks] = useState<PlacedBlock[]>(() => loadBuilderData().blocks);
+  const [blockStock, setBlockStock] = useState<number>(() => loadBuilderData().stock);
+  const [openedChestFlags, setOpenedChestFlags] = useState<boolean[]>(() => CHEST_COORDS.map(() => false));
+  const [activeChestModal, setActiveChestModal] = useState<{
+    chestIdx: number;
+    challenge: ChestMicroChallenge;
+    wrongIdx: number | null;
+  } | null>(null);
+  const [builderQuestClaimed, setBuilderQuestClaimed] = useState(false);
+
+  const openedChestCount = openedChestFlags.filter(Boolean).length;
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(BUILDER_STORAGE_KEY, JSON.stringify({ blocks: placedBlocks, stock: blockStock }));
+    } catch {
+      // ignore quota errors
+    }
+  }, [placedBlocks, blockStock]);
 
   const collectedCount = collectedStarFlags.filter(Boolean).length;
 
@@ -307,6 +367,123 @@ export const IslandMap3D: React.FC<IslandMap3DProps> = ({ onEnterIsland }) => {
   const lastScenicRef = useRef<string | null>(null);
   const collectedCountRef = useRef(0);
   const walkZoomRef = useRef(walkZoom);
+  const buildModeRef = useRef(buildMode);
+  const selectedBlockTypeRef = useRef<BlockTypeId>(selectedBlockType);
+  const blockStockRef = useRef(blockStock);
+  const placedBlocksRef = useRef<PlacedBlock[]>(placedBlocks);
+  const openedChestFlagsRef = useRef<boolean[]>(openedChestFlags);
+  const activeChestModalOpenRef = useRef(false);
+  const syncBlocksMeshRef = useRef<((blocks: PlacedBlock[]) => void) | null>(null);
+  const placeBlockInFrontRef = useRef<(() => void) | null>(null);
+  const openChestVisualRef = useRef<((idx: number) => void) | null>(null);
+
+  useEffect(() => {
+    buildModeRef.current = buildMode;
+  }, [buildMode]);
+
+  useEffect(() => {
+    selectedBlockTypeRef.current = selectedBlockType;
+  }, [selectedBlockType]);
+
+  useEffect(() => {
+    blockStockRef.current = blockStock;
+  }, [blockStock]);
+
+  useEffect(() => {
+    placedBlocksRef.current = placedBlocks;
+    syncBlocksMeshRef.current?.(placedBlocks);
+  }, [placedBlocks]);
+
+  useEffect(() => {
+    openedChestFlagsRef.current = openedChestFlags;
+  }, [openedChestFlags]);
+
+  useEffect(() => {
+    activeChestModalOpenRef.current = Boolean(activeChestModal);
+  }, [activeChestModal]);
+
+  // WildBlocks Starter Quest Completion Bonus (+8 stars + 8 free blocks!)
+  useEffect(() => {
+    if (
+      !builderQuestClaimed &&
+      openedChestCount >= 1 &&
+      placedBlocks.length >= 3 &&
+      collectedCount >= 3
+    ) {
+      setBuilderQuestClaimed(true);
+      setBlockStock((s) => s + 8);
+      playCelebration();
+      awardStars(8, '完成「小小岛屿建筑师」全部探险任务！额外奖励 8 星 + 8 块积木！');
+      speakZh('太棒啦！你完成了知识寻宝、捡星星和亲手搭积木三大探险任务，获得小小岛屿建筑师大奖励！');
+    }
+  }, [builderQuestClaimed, openedChestCount, placedBlocks.length, collectedCount, awardStars]);
+
+  const openKnowledgeChest = (chestIdx: number) => {
+    if (openedChestFlagsRef.current[chestIdx] || activeChestModalOpenRef.current) return;
+    playTap();
+    walkTargetRef.current = null;
+    const challenge = generateChestChallenge();
+    setActiveChestModal({ chestIdx, challenge, wrongIdx: null });
+    if (challenge.speechLang === 'en') {
+      speakEn(challenge.speech);
+    } else {
+      speakZh(challenge.speech);
+    }
+  };
+
+  const handleChestOptionPick = (optIdx: number, isCorrect: boolean) => {
+    if (!activeChestModal) return;
+    if (isCorrect) {
+      const { chestIdx, challenge } = activeChestModal;
+      playCelebration();
+      setOpenedChestFlags((prev) => prev.map((v, i) => (i === chestIdx ? true : v)));
+      openChestVisualRef.current?.(chestIdx);
+      setBlockStock((s) => s + challenge.rewardBlocks);
+      awardStars(2, `打开${challenge.category}！获得 +${challenge.rewardBlocks} 块建造积木！`);
+      speakZh(challenge.successSpeech);
+      setActiveChestModal(null);
+    } else {
+      playTryAgain();
+      setActiveChestModal((prev) => (prev ? { ...prev, wrongIdx: optIdx } : null));
+      speakZh('差一点点！再仔细想想，点上面的喇叭可以再听一遍哦！');
+    }
+  };
+
+  const placeVoxelBlockAt = (gx: number, gz: number) => {
+    if (blockStockRef.current <= 0) {
+      playTryAgain();
+      showBannerToast('🧱 积木用完啦！快去找岛上的「🎁 知识宝箱」答题赢积木吧！');
+      speakZh('积木用完啦！快去找岛上发光的宝箱，答对一道小题目就能赢取新积木哦！');
+      return;
+    }
+    const existingStack = placedBlocksRef.current.filter(
+      (b) => Math.abs(b.x - gx) < 0.05 && Math.abs(b.z - gz) < 0.05
+    );
+    if (existingStack.length >= 5) {
+      playTryAgain();
+      showBannerToast('这里已经搭了 5 层高啦，换旁边一块继续搭吧！');
+      return;
+    }
+    const maxY = existingStack.reduce((m, b) => Math.max(m, b.y), -1);
+    const nextBlock: PlacedBlock = {
+      id: `blk-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+      x: gx,
+      y: maxY + 1,
+      z: gz,
+      type: selectedBlockTypeRef.current,
+    };
+    playSuccess();
+    setBlockStock((s) => Math.max(0, s - 1));
+    setPlacedBlocks((prev) => [...prev, nextBlock].slice(-80));
+    spawnBurstRef.current?.([gx, 0.5 + nextBlock.y * BLOCK_GRID, gz]);
+  };
+
+  const handleUndoBlock = () => {
+    if (placedBlocks.length === 0) return;
+    playTap();
+    setPlacedBlocks((prev) => prev.slice(0, -1));
+    setBlockStock((s) => s + 1);
+  };
 
   useEffect(() => {
     walkZoomRef.current = walkZoom;
@@ -1651,13 +1828,109 @@ export const IslandMap3D: React.FC<IslandMap3DProps> = ({ onEnterIsland }) => {
       collectibleStars.push({ mesh: sm, collected: false, basePos: [sx, sz] });
     });
 
-    // Invisible walkable grass plane for Tap-to-Walk raycasting (covers full grand island!)
+    // Invisible walkable grass plane for Tap-to-Walk & Tap-to-Build raycasting
     const walkPlane = new THREE.Mesh(
       new THREE.CylinderGeometry(WALK_RADIUS + 0.6, WALK_RADIUS + 0.6, 0.05, 48),
       new THREE.MeshBasicMaterial({ visible: false })
     );
     walkPlane.position.y = 0.35;
     islandGroup.add(walkPlane);
+
+    // =========================================================================
+    // WILDBLOCKS-INSPIRED: 6 GLOWING 3D KNOWLEDGE TREASURE CHESTS!
+    // =========================================================================
+    const chestVisuals: { lidPivot: THREE.Group; gem: THREE.Mesh; opened: boolean; pos: [number, number] }[] = [];
+    const chestWoodMat = mat('#A45A2A', 0.78);
+    const chestGoldMat = mat('#FACC15', 0.32, 0.55);
+    const chestGemMat = glowMat('#38BDF8', '#0284C7', 1.3);
+
+    CHEST_COORDS.forEach(([cx, cz], idx) => {
+      const cg = new THREE.Group();
+      cg.position.set(cx, 0.35, cz);
+      const base = new THREE.Mesh(new THREE.BoxGeometry(0.76, 0.42, 0.54), chestWoodMat);
+      base.position.y = 0.21;
+      base.castShadow = true;
+      const trim = new THREE.Mesh(new THREE.BoxGeometry(0.8, 0.1, 0.58), chestGoldMat);
+      trim.position.y = 0.38;
+      const lidPivot = new THREE.Group();
+      lidPivot.position.set(0, 0.42, -0.27);
+      const lid = new THREE.Mesh(new THREE.BoxGeometry(0.78, 0.2, 0.56), chestWoodMat);
+      lid.position.set(0, 0.1, 0.27);
+      lid.castShadow = true;
+      const lock = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.18, 0.08), chestGoldMat);
+      lock.position.set(0, 0.02, 0.55);
+      lidPivot.add(lid, lock);
+
+      // Floating glowing gem above unopened chest
+      const gem = new THREE.Mesh(new THREE.OctahedronGeometry(0.18, 0), chestGemMat);
+      gem.position.y = 1.05;
+
+      cg.add(base, trim, lidPivot, gem);
+      islandGroup.add(cg);
+      registerClickable(cg, `chest:${idx}`);
+      chestVisuals.push({ lidPivot, gem, opened: openedChestFlagsRef.current[idx], pos: [cx, cz] });
+      if (openedChestFlagsRef.current[idx]) {
+        lidPivot.rotation.x = -1.1;
+        gem.visible = false;
+      }
+    });
+
+    openChestVisualRef.current = (idx: number) => {
+      const cv = chestVisuals[idx];
+      if (!cv) return;
+      cv.opened = true;
+      cv.gem.visible = false;
+      spawnBurstRef.current?.([cv.pos[0], 0.8, cv.pos[1]]);
+    };
+
+    // =========================================================================
+    // WILDBLOCKS-INSPIRED: 3D VOXEL BLOCKS BUILDER GROUP!
+    // =========================================================================
+    const blocksGroup = new THREE.Group();
+    islandGroup.add(blocksGroup);
+
+    const blockGeo = new THREE.BoxGeometry(BLOCK_GRID - 0.03, BLOCK_GRID - 0.03, BLOCK_GRID - 0.03);
+    const blockMaterials: Record<BlockTypeId, THREE.MeshStandardMaterial> = {
+      wood: woodMat,
+      brick: mat('#DF5A42', 0.82),
+      leaf: mat('#4FA853', 0.85),
+      flower: mat('#F472B6', 0.65),
+      lantern: glowMat('#FEF08A', '#F59E0B', 1.25),
+      rainbow: mat('#60A5FA', 0.45, 0.2),
+    };
+    glowingWindows.push(blockMaterials.lantern);
+
+    const rebuildPlacedBlocks = (blocks: PlacedBlock[]) => {
+      while (blocksGroup.children.length > 0) {
+        blocksGroup.remove(blocksGroup.children[0]);
+      }
+      blocks.forEach((b, i) => {
+        const m =
+          b.type === 'rainbow'
+            ? mat(['#F87171', '#FB923C', '#FACC15', '#4ADE80', '#60A5FA', '#C084FC'][i % 6], 0.5)
+            : blockMaterials[b.type] || woodMat;
+        const mesh = new THREE.Mesh(blockGeo, m);
+        mesh.position.set(b.x, 0.36 + BLOCK_GRID / 2 + b.y * BLOCK_GRID, b.z);
+        mesh.castShadow = true;
+        mesh.receiveShadow = true;
+        blocksGroup.add(mesh);
+      });
+    };
+    syncBlocksMeshRef.current = rebuildPlacedBlocks;
+    rebuildPlacedBlocks(placedBlocksRef.current);
+
+    placeBlockInFrontRef.current = () => {
+      const fx = playerGroup.position.x + Math.sin(playerGroup.rotation.y) * 1.25;
+      const fz = playerGroup.position.z + Math.cos(playerGroup.rotation.y) * 1.25;
+      const gx = Math.round(fx / BLOCK_GRID) * BLOCK_GRID;
+      const gz = Math.round(fz / BLOCK_GRID) * BLOCK_GRID;
+      if (Math.hypot(gx, gz) > WALK_RADIUS) {
+        playTryAgain();
+        showBannerToast('这里离海边太近啦，往岛上草地走两步再搭吧！');
+        return;
+      }
+      placeVoxelBlockAt(gx, gz);
+    };
 
     // --- 3D Golden Star Burst Particles ---
     interface StarBurstItem {
@@ -1735,6 +2008,13 @@ export const IslandMap3D: React.FC<IslandMap3DProps> = ({ onEnterIsland }) => {
           triggerEasterEgg('🐬 哗啦！海豚宝宝跃出海面给你鼓掌啦！（彩蛋 +1 星）');
           return;
         }
+        if (tag.startsWith('chest:')) {
+          const chestIdx = Number(tag.replace('chest:', ''));
+          if (!Number.isNaN(chestIdx)) {
+            openKnowledgeChest(chestIdx);
+            return;
+          }
+        }
         if (tag.startsWith('landmark:') && !walkModeRef.current) {
           const lmId = tag.replace('landmark:', '') as TabId;
           const lm = landmarks.find((l) => l.id === lmId);
@@ -1757,6 +2037,13 @@ export const IslandMap3D: React.FC<IslandMap3DProps> = ({ onEnterIsland }) => {
           const rDist = Math.hypot(pt.x, pt.z);
           const clampedX = rDist > WALK_RADIUS ? (pt.x / rDist) * WALK_RADIUS : pt.x;
           const clampedZ = rDist > WALK_RADIUS ? (pt.z / rDist) * WALK_RADIUS : pt.z;
+          // In Build Mode, tapping grass snaps & places a 3D block right there!
+          if (buildModeRef.current) {
+            const gx = Math.round(clampedX / BLOCK_GRID) * BLOCK_GRID;
+            const gz = Math.round(clampedZ / BLOCK_GRID) * BLOCK_GRID;
+            placeVoxelBlockAt(gx, gz);
+            return;
+          }
           walkTargetRef.current = new THREE.Vector3(clampedX, 0.35, clampedZ);
           targetRing.position.set(clampedX, 0.38, clampedZ);
           targetRing.visible = true;
@@ -1981,6 +2268,25 @@ export const IslandMap3D: React.FC<IslandMap3DProps> = ({ onEnterIsland }) => {
           burstItems.splice(i, 1);
         }
       }
+
+      // Animate Knowledge Treasure Chests (spin floating gem & smoothly open unlocked lids!)
+      chestVisuals.forEach((cv, idx) => {
+        if (cv.opened) {
+          cv.lidPivot.rotation.x = THREE.MathUtils.lerp(cv.lidPivot.rotation.x, -1.15, dt * 5);
+        } else {
+          cv.gem.rotation.y = t * 2.4 + idx;
+          cv.gem.position.y = 1.05 + Math.sin(t * 3.0 + idx) * 0.14;
+          if (walkModeRef.current && !activeChestModalOpenRef.current) {
+            const dChest = Math.hypot(
+              playerGroup.position.x - cv.pos[0],
+              playerGroup.position.z - cv.pos[1]
+            );
+            if (dChest < 1.15) {
+              openKnowledgeChest(idx);
+            }
+          }
+        }
+      });
 
       // Collectible 3D Stars spin & pickup check
       collectibleStars.forEach((st, idx) => {
@@ -2403,6 +2709,25 @@ export const IslandMap3D: React.FC<IslandMap3DProps> = ({ onEnterIsland }) => {
               </button>
             </div>
 
+            {/* Top-Left WildBlocks-Style Starter Adventure Quest Pill */}
+            <div className="pointer-events-none absolute top-[max(4rem,calc(env(safe-area-inset-top)+3.3rem))] left-3 z-30 bg-[#FFFDF7]/92 backdrop-blur-sm border border-[#E6DFD1] rounded-2xl px-3 py-2 shadow-md max-w-[205px]">
+              <div className="text-[11px] font-black text-[#1F2D3A] flex items-center gap-1">
+                <Gift className="w-3.5 h-3.5 text-[#E06D14]" />
+                <span>{builderQuestClaimed ? '🏆 建筑师大满贯！' : '探险任务（+8星+8木）'}</span>
+              </div>
+              <div className="mt-1 space-y-0.5 text-[10px] font-bold text-[#526475]">
+                <div className={openedChestCount >= 1 ? 'text-[#248F5F] line-through' : ''}>
+                  {openedChestCount >= 1 ? '✅' : '🎁'} 开知识宝箱 ({Math.min(1, openedChestCount)}/1)
+                </div>
+                <div className={placedBlocks.length >= 3 ? 'text-[#248F5F] line-through' : ''}>
+                  {placedBlocks.length >= 3 ? '✅' : '🧱'} 亲手搭积木 ({Math.min(3, placedBlocks.length)}/3)
+                </div>
+                <div className={collectedCount >= 3 ? 'text-[#248F5F] line-through' : ''}>
+                  {collectedCount >= 3 ? '✅' : '⭐'} 捡岛屿金星 ({Math.min(3, collectedCount)}/3)
+                </div>
+              </div>
+            </div>
+
             {/* Live Interactive Mini-Map Radar (Top-Right below Day/Night button!) */}
             <div
               className="absolute top-[max(4rem,calc(env(safe-area-inset-top)+3.3rem))] right-3 z-30 w-24 h-24 sm:w-28 sm:h-28 rounded-full bg-[#1F2D3A]/65 backdrop-blur-md border-2 border-white/85 shadow-xl overflow-hidden"
@@ -2410,6 +2735,20 @@ export const IslandMap3D: React.FC<IslandMap3DProps> = ({ onEnterIsland }) => {
             >
               {/* Inner green island circle */}
               <div className="absolute inset-2 rounded-full bg-[#68BA5B]/75 border border-[#A7F3D0]/50" />
+
+              {/* Unopened Knowledge Chests (cyan dots) on radar */}
+              {CHEST_COORDS.map(([cx, cz], i) =>
+                openedChestFlags[i] ? null : (
+                  <span
+                    key={`rc-${i}`}
+                    className="pointer-events-none absolute w-2 h-2 rounded-xs bg-[#38BDF8] border border-white -translate-x-1/2 -translate-y-1/2"
+                    style={{
+                      left: `${((cx + 12.5) / 25) * 100}%`,
+                      top: `${((cz + 12.5) / 25) * 100}%`,
+                    }}
+                  />
+                )
+              )}
 
               {/* Uncollected golden stars on radar */}
               {STAR_COORDS.map(([sx, sz], i) =>
@@ -2479,7 +2818,8 @@ export const IslandMap3D: React.FC<IslandMap3DProps> = ({ onEnterIsland }) => {
               </button>
             </div>
 
-            {/* Bottom-Left Virtual Thumb Joystick (Native Touch + Pointer Events for 100% mobile reliability!) */}
+            {/* Bottom-Left Virtual Thumb Joystick (hidden while bottom Build Hotbar is open!) */}
+            {!buildMode && (
             <div
               onTouchStart={handleJoyTouchStart}
               onTouchMove={handleJoyTouchMove}
@@ -2508,19 +2848,181 @@ export const IslandMap3D: React.FC<IslandMap3DProps> = ({ onEnterIsland }) => {
                 </span>
               )}
             </div>
+            )}
 
-            {/* Bottom-Right Jump & Cheer Button */}
-            <button
-              type="button"
-              onClick={triggerJumpAndCheer}
-              className="btn-tactile absolute bottom-[max(1.7rem,env(safe-area-inset-bottom))] right-5 z-30 w-18 h-18 rounded-full bg-[#E06D14] hover:bg-[#C45B0B] text-white border-[3px] border-white shadow-xl flex flex-col items-center justify-center font-black text-xs cursor-pointer"
-            >
-              <span className="text-xl leading-none">⬆️</span>
-              <span className="mt-0.5">跳一跳</span>
-            </button>
+            {/* Bottom-Right Action Stack: Build Blocks + Jump */}
+            {!buildMode && (
+              <div className="absolute bottom-[max(1.7rem,env(safe-area-inset-bottom))] right-4 z-30 flex items-end gap-2.5">
+                <button
+                  type="button"
+                  onClick={() => {
+                    playTap();
+                    setBuildMode(true);
+                    speakZh('进入积木建造模式啦！点草地或者点放前方，就能亲手搭建你的奇幻小屋！');
+                  }}
+                  className="btn-tactile relative w-16 h-16 rounded-full bg-[#248F5F] hover:bg-[#1C754D] text-white border-[3px] border-white shadow-xl flex flex-col items-center justify-center font-black text-[11px] cursor-pointer"
+                >
+                  <Boxes className="w-5 h-5" />
+                  <span className="mt-0.5">搭积木</span>
+                  <span className="absolute -top-1.5 -right-1.5 min-w-6 h-6 px-1 rounded-full bg-[#FACC15] text-[#1F2D3A] border-2 border-white text-[11px] font-black flex items-center justify-center shadow-xs">
+                    {blockStock}
+                  </span>
+                </button>
 
-            {/* Proximity Auto-Door Card when walking near a landmark! */}
-            {nearbyLandmark && (
+                <button
+                  type="button"
+                  onClick={triggerJumpAndCheer}
+                  className="btn-tactile w-16 h-16 rounded-full bg-[#E06D14] hover:bg-[#C45B0B] text-white border-[3px] border-white shadow-xl flex flex-col items-center justify-center font-black text-[11px] cursor-pointer"
+                >
+                  <span className="text-lg leading-none">⬆️</span>
+                  <span className="mt-0.5">跳一跳</span>
+                </button>
+              </div>
+            )}
+
+            {/* WildBlocks-Inspired 3D Block Building Hotbar */}
+            {buildMode && (
+              <div className="absolute bottom-[max(0.85rem,env(safe-area-inset-bottom))] left-1/2 -translate-x-1/2 z-30 w-[94%] max-w-md bg-[#FFFDF7]/96 backdrop-blur-md rounded-3xl p-3 border-2 border-white shadow-2xl space-y-2.5 animate-pop-in">
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-1.5 text-xs font-black text-[#1F2D3A]">
+                    <span>🧱 积木工坊</span>
+                    <span className="px-2 py-0.5 rounded-full bg-[#FFF4E6] text-[#C2570D]">
+                      剩余 {blockStock} 块
+                    </span>
+                  </div>
+                  <div className="flex items-center gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => placeBlockInFrontRef.current?.()}
+                      className="btn-tactile inline-flex items-center gap-1 px-3 py-1.5 rounded-full bg-[#248F5F] text-white text-xs font-black cursor-pointer shadow-xs"
+                    >
+                      <Plus className="w-3.5 h-3.5" />
+                      放前方
+                    </button>
+                    <button
+                      type="button"
+                      onClick={handleUndoBlock}
+                      disabled={placedBlocks.length === 0}
+                      className="btn-tactile inline-flex items-center gap-1 px-2.5 py-1.5 rounded-full bg-[#FAF6EC] border border-[#E5DEC9] text-[#1F2D3A] text-xs font-bold disabled:opacity-40 cursor-pointer"
+                    >
+                      <Undo2 className="w-3.5 h-3.5" />
+                      撤销
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        playTap();
+                        setBuildMode(false);
+                      }}
+                      className="p-1.5 rounded-full bg-[#FAF6EC] border border-[#E5DEC9] text-[#526475] cursor-pointer"
+                      aria-label="退出建造模式"
+                    >
+                      <X className="w-4 h-4" />
+                    </button>
+                  </div>
+                </div>
+
+                {/* 6 Block Palette Slots */}
+                <div className="grid grid-cols-6 gap-1.5">
+                  {BLOCK_PALETTE.map((item) => {
+                    const active = selectedBlockType === item.id;
+                    return (
+                      <button
+                        key={item.id}
+                        type="button"
+                        onClick={() => {
+                          playTap();
+                          setSelectedBlockType(item.id);
+                        }}
+                        className={`flex flex-col items-center justify-center py-1.5 px-1 rounded-2xl border-2 transition cursor-pointer ${
+                          active
+                            ? 'bg-[#ECF9F2] border-[#248F5F] scale-105 shadow-xs'
+                            : 'bg-white border-[#EDE6D6]'
+                        }`}
+                      >
+                        <span className="text-xl leading-none">{item.emoji}</span>
+                        <span className="mt-1 text-[10px] font-extrabold text-[#1F2D3A] whitespace-nowrap">
+                          {item.name}
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+                <p className="text-[10px] font-bold text-[#526475] text-center">
+                  点「放前方」或直接点草地即可堆叠积木 · 积木不够就去找岛上发光宝箱答题赢取！
+                </p>
+              </div>
+            )}
+
+            {/* Knowledge Treasure Chest Micro-Challenge Modal */}
+            {activeChestModal && (
+              <div className="fixed inset-0 z-50 bg-[#1F2D3A]/60 backdrop-blur-xs flex items-center justify-center p-4">
+                <div className="w-full max-w-md bg-[#FFFDF7] rounded-[2rem] p-5 sm:p-6 border-2 border-white shadow-2xl space-y-4 animate-pop-in">
+                  <div className="flex items-center justify-between gap-2">
+                    <span
+                      className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-white text-xs font-black"
+                      style={{ backgroundColor: activeChestModal.challenge.badgeColor }}
+                    >
+                      <Gift className="w-3.5 h-3.5" />
+                      {activeChestModal.challenge.category}（答对 +{activeChestModal.challenge.rewardBlocks} 积木）
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => setActiveChestModal(null)}
+                      className="p-1.5 rounded-full bg-[#FAF6EC] text-[#526475] cursor-pointer"
+                      aria-label="关闭宝箱"
+                    >
+                      <X className="w-4 h-4" />
+                    </button>
+                  </div>
+
+                  <div className="flex items-start justify-between gap-3 bg-white rounded-2xl p-4 border border-[#EDE6D6]">
+                    <p className="text-base sm:text-lg font-black text-[#1F2D3A] leading-relaxed">
+                      {activeChestModal.challenge.prompt}
+                    </p>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        if (activeChestModal.challenge.speechLang === 'en') {
+                          speakEn(activeChestModal.challenge.speech);
+                        } else {
+                          speakZh(activeChestModal.challenge.speech);
+                        }
+                      }}
+                      className="shrink-0 p-2 rounded-full bg-[#FFF4E6] text-[#E06D14] cursor-pointer"
+                      aria-label="再听一遍题目"
+                    >
+                      <Volume2 className="w-5 h-5" />
+                    </button>
+                  </div>
+
+                  <div className="grid grid-cols-1 gap-2.5">
+                    {activeChestModal.challenge.options.map((opt, idx) => {
+                      const isWrong = activeChestModal.wrongIdx === idx;
+                      return (
+                        <button
+                          key={`${opt.label}-${idx}`}
+                          type="button"
+                          onClick={() => handleChestOptionPick(idx, opt.isCorrect)}
+                          className={`btn-tactile w-full p-3.5 rounded-2xl border-2 text-left font-black text-base sm:text-lg flex items-center gap-3 cursor-pointer transition ${
+                            isWrong
+                              ? 'bg-[#FEE2E2] border-[#EF4444] text-[#B91C1C]'
+                              : 'bg-white border-[#E6DFD1] hover:border-[#248F5F] text-[#1F2D3A]'
+                          }`}
+                        >
+                          {opt.emoji && <span className="text-2xl">{opt.emoji}</span>}
+                          <span className="flex-1">{opt.label}</span>
+                          <CheckCircle2 className="w-5 h-5 text-[#CBD5E1]" />
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              </div>
+            )}
+
+            {/* Proximity Auto-Door Card when walking near a landmark (hidden in buildMode to avoid clutter) */}
+            {nearbyLandmark && !buildMode && (
               <div className="absolute bottom-[max(9.2rem,calc(env(safe-area-inset-bottom)+8.4rem))] sm:bottom-8 left-1/2 -translate-x-1/2 z-30 w-[92%] max-w-sm bg-[#FFFDF7]/96 backdrop-blur-md rounded-3xl p-3.5 sm:p-4 border-2 border-white shadow-2xl flex items-center justify-between gap-3 animate-pop-in">
                 <div className="flex items-center gap-2.5 min-w-0">
                   <span
