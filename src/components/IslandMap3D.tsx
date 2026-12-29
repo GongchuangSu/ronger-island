@@ -342,6 +342,7 @@ export const IslandMap3D: React.FC<IslandMap3DProps> = ({ onEnterIsland }) => {
 
   // Refs for Three.js & 60fps direct-DOM projection
   const mountRef = useRef<HTMLDivElement | null>(null);
+  const joyElRef = useRef<HTMLDivElement | null>(null);
   const labelRefs = useRef<Record<string, HTMLButtonElement | null>>({});
   const avatarOverlayRef = useRef<HTMLDivElement | null>(null);
   const radarPlayerRef = useRef<HTMLDivElement | null>(null);
@@ -509,7 +510,12 @@ export const IslandMap3D: React.FC<IslandMap3DProps> = ({ onEnterIsland }) => {
   useEffect(() => {
     walkModeRef.current = walkMode;
     setImmersiveMode(walkMode);
-    if (!walkMode) {
+    if (walkMode) {
+      document.body.style.overflow = 'hidden';
+      document.body.style.touchAction = 'none';
+    } else {
+      document.body.style.overflow = '';
+      document.body.style.touchAction = '';
       walkTargetRef.current = null;
       joyVecRef.current = { x: 0, y: 0 };
       setJoyKnob({ x: 0, y: 0 });
@@ -517,9 +523,49 @@ export const IslandMap3D: React.FC<IslandMap3DProps> = ({ onEnterIsland }) => {
       nearbyIdRef.current = null;
     }
     return () => {
+      document.body.style.overflow = '';
+      document.body.style.touchAction = '';
       setImmersiveMode(false);
     };
   }, [walkMode, setImmersiveMode]);
+
+  // Attach native non-passive touch listeners to Virtual Joystick so iOS Safari / WeChat NEVER cancel drags!
+  useEffect(() => {
+    if (!walkMode || buildMode) return;
+    const el = joyElRef.current;
+    if (!el) return;
+
+    const onStart = (e: TouchEvent) => {
+      e.preventDefault();
+      e.stopPropagation();
+      const t = e.touches[0];
+      if (!t) return;
+      beginJoyAtElement(el, t.clientX, t.clientY);
+    };
+    const onMove = (e: TouchEvent) => {
+      e.preventDefault();
+      e.stopPropagation();
+      const t = e.touches[0];
+      if (!t) return;
+      updateJoyFromPoint(t.clientX, t.clientY);
+    };
+    const onEnd = (e: TouchEvent) => {
+      e.preventDefault();
+      e.stopPropagation();
+      endJoy();
+    };
+
+    el.addEventListener('touchstart', onStart, { passive: false });
+    el.addEventListener('touchmove', onMove, { passive: false });
+    el.addEventListener('touchend', onEnd, { passive: false });
+    el.addEventListener('touchcancel', onEnd, { passive: false });
+    return () => {
+      el.removeEventListener('touchstart', onStart);
+      el.removeEventListener('touchmove', onMove);
+      el.removeEventListener('touchend', onEnd);
+      el.removeEventListener('touchcancel', onEnd);
+    };
+  }, [walkMode, buildMode]);
 
   useEffect(() => {
     selectedIdRef.current = selectedId;
@@ -653,25 +699,6 @@ export const IslandMap3D: React.FC<IslandMap3DProps> = ({ onEnterIsland }) => {
     joyCenterRef.current = null;
     joyVecRef.current = { x: 0, y: 0 };
     setJoyKnob({ x: 0, y: 0 });
-  };
-
-  const handleJoyTouchStart = (e: React.TouchEvent<HTMLDivElement>) => {
-    e.stopPropagation();
-    const touch = e.touches[0];
-    if (!touch) return;
-    beginJoyAtElement(e.currentTarget, touch.clientX, touch.clientY);
-  };
-
-  const handleJoyTouchMove = (e: React.TouchEvent<HTMLDivElement>) => {
-    e.stopPropagation();
-    const touch = e.touches[0];
-    if (!touch) return;
-    updateJoyFromPoint(touch.clientX, touch.clientY);
-  };
-
-  const handleJoyTouchEnd = (e: React.TouchEvent<HTMLDivElement>) => {
-    e.stopPropagation();
-    endJoy();
   };
 
   const handleJoyPointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
@@ -2068,15 +2095,32 @@ export const IslandMap3D: React.FC<IslandMap3DProps> = ({ onEnterIsland }) => {
     renderer.domElement.addEventListener('pointerdown', onPointerDown);
     renderer.domElement.addEventListener('pointerup', onPointerUp);
 
-    // Native Touch: Single-finger Tap-to-Walk + Two-finger Pinch-to-Zoom!
+    // Native Touch on 3D Canvas:
+    // - Single-finger quick tap -> Tap-to-Walk (or place block in buildMode)
+    // - Single-finger drag anywhere in Walk Mode -> Floating Thumb-Steer!
+    // - Two-finger pinch -> Smooth Zoom!
     let touchTapStart: { x: number; y: number } | null = null;
+    let touchSteerOrigin: { x: number; y: number } | null = null;
+    let isCanvasSteering = false;
     let pinchStartDist: number | null = null;
     let pinchStartZoom = 1.45;
     const onTouchStart = (e: TouchEvent) => {
+      if (walkModeRef.current) {
+        e.preventDefault();
+      }
       if (e.touches.length === 1) {
-        touchTapStart = { x: e.touches[0].clientX, y: e.touches[0].clientY };
+        const pt = { x: e.touches[0].clientX, y: e.touches[0].clientY };
+        touchTapStart = pt;
+        touchSteerOrigin = pt;
+        isCanvasSteering = false;
       } else if (walkModeRef.current && e.touches.length === 2) {
         touchTapStart = null;
+        touchSteerOrigin = null;
+        if (isCanvasSteering) {
+          isCanvasSteering = false;
+          joyVecRef.current = { x: 0, y: 0 };
+          setJoyKnob({ x: 0, y: 0 });
+        }
         pinchStartDist = Math.hypot(
           e.touches[0].clientX - e.touches[1].clientX,
           e.touches[0].clientY - e.touches[1].clientY
@@ -2085,15 +2129,30 @@ export const IslandMap3D: React.FC<IslandMap3DProps> = ({ onEnterIsland }) => {
       }
     };
     const onTouchMove = (e: TouchEvent) => {
-      if (e.touches.length === 1 && touchTapStart) {
-        const d = Math.hypot(
-          e.touches[0].clientX - touchTapStart.x,
-          e.touches[0].clientY - touchTapStart.y
-        );
-        if (d > 18) touchTapStart = null;
+      if (walkModeRef.current) {
+        e.preventDefault();
+      }
+      if (e.touches.length === 1 && touchSteerOrigin) {
+        const dx = e.touches[0].clientX - touchSteerOrigin.x;
+        const dy = e.touches[0].clientY - touchSteerOrigin.y;
+        const d = Math.hypot(dx, dy);
+        if (d > 14) {
+          touchTapStart = null;
+          // In Walk Mode (outside buildMode), dragging anywhere on the screen steers the trio smoothly!
+          if (walkModeRef.current && !buildModeRef.current) {
+            isCanvasSteering = true;
+            walkTargetRef.current = null;
+            const maxR = 48;
+            const clamped = Math.min(d, maxR);
+            const ang = Math.atan2(dy, dx);
+            const nx = (Math.cos(ang) * clamped) / maxR;
+            const ny = (Math.sin(ang) * clamped) / maxR;
+            joyVecRef.current = { x: nx, y: ny };
+            setJoyKnob({ x: nx * 36, y: ny * 36 });
+          }
+        }
       }
       if (!walkModeRef.current || e.touches.length !== 2 || !pinchStartDist) return;
-      e.preventDefault();
       const curDist = Math.hypot(
         e.touches[0].clientX - e.touches[1].clientX,
         e.touches[0].clientY - e.touches[1].clientY
@@ -2105,10 +2164,17 @@ export const IslandMap3D: React.FC<IslandMap3DProps> = ({ onEnterIsland }) => {
     };
     const onTouchEnd = (e: TouchEvent) => {
       if (e.touches.length < 2) pinchStartDist = null;
-      if (e.touches.length === 0 && touchTapStart) {
-        const pt = touchTapStart;
+      if (e.touches.length === 0) {
+        if (isCanvasSteering) {
+          isCanvasSteering = false;
+          joyVecRef.current = { x: 0, y: 0 };
+          setJoyKnob({ x: 0, y: 0 });
+        } else if (touchTapStart) {
+          const pt = touchTapStart;
+          handleTapAtClientPoint(pt.x, pt.y);
+        }
         touchTapStart = null;
-        handleTapAtClientPoint(pt.x, pt.y);
+        touchSteerOrigin = null;
       }
     };
     const onWheel = (e: WheelEvent) => {
@@ -2121,9 +2187,10 @@ export const IslandMap3D: React.FC<IslandMap3DProps> = ({ onEnterIsland }) => {
       walkZoomRef.current = nextZoom;
       setWalkZoom(nextZoom);
     };
-    renderer.domElement.addEventListener('touchstart', onTouchStart, { passive: true });
+    renderer.domElement.addEventListener('touchstart', onTouchStart, { passive: false });
     renderer.domElement.addEventListener('touchmove', onTouchMove, { passive: false });
-    renderer.domElement.addEventListener('touchend', onTouchEnd, { passive: true });
+    renderer.domElement.addEventListener('touchend', onTouchEnd, { passive: false });
+    renderer.domElement.addEventListener('touchcancel', onTouchEnd, { passive: false });
     renderer.domElement.addEventListener('wheel', onWheel, { passive: false });
 
     // --- Resize Observer ---
@@ -2539,6 +2606,7 @@ export const IslandMap3D: React.FC<IslandMap3DProps> = ({ onEnterIsland }) => {
       renderer.domElement.removeEventListener('touchstart', onTouchStart);
       renderer.domElement.removeEventListener('touchmove', onTouchMove);
       renderer.domElement.removeEventListener('touchend', onTouchEnd);
+      renderer.domElement.removeEventListener('touchcancel', onTouchEnd);
       renderer.domElement.removeEventListener('wheel', onWheel);
       grassTex.dispose();
       woodTex.dispose();
@@ -2818,13 +2886,10 @@ export const IslandMap3D: React.FC<IslandMap3DProps> = ({ onEnterIsland }) => {
               </button>
             </div>
 
-            {/* Bottom-Left Virtual Thumb Joystick (hidden while bottom Build Hotbar is open!) */}
+            {/* Bottom-Left Virtual Thumb Joystick (native non-passive touch listeners via joyElRef!) */}
             {!buildMode && (
             <div
-              onTouchStart={handleJoyTouchStart}
-              onTouchMove={handleJoyTouchMove}
-              onTouchEnd={handleJoyTouchEnd}
-              onTouchCancel={handleJoyTouchEnd}
+              ref={joyElRef}
               onPointerDown={handleJoyPointerDown}
               onPointerMove={handleJoyPointerMove}
               onPointerUp={handleJoyPointerUp}
@@ -2844,7 +2909,7 @@ export const IslandMap3D: React.FC<IslandMap3DProps> = ({ onEnterIsland }) => {
               </div>
               {!nearbyLandmark && (
                 <span className="pointer-events-none absolute -top-6 whitespace-nowrap text-[11px] font-black text-white drop-shadow">
-                  拖动奔跑 · 点草地走
+                  滑屏 / 摇杆奔跑 · 点草地走
                 </span>
               )}
             </div>
