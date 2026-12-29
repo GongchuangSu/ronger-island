@@ -32,18 +32,22 @@ import { ENGLISH_WORDS } from '../data/englishData';
 import { ENCYCLOPEDIA_ENTRIES } from '../data/encyclopediaData';
 import { BALANCE_PROBLEMS, LOGIC_PROBLEMS, PATTERN_PROBLEMS } from '../data/mathData';
 import {
+  ARCHIPELAGO_ISLANDS,
   BLOCK_GRID,
   BLOCK_PALETTE,
   CHEST_COORDS,
   SCENIC_SPOTS,
+  SEA_BRIDGES,
   STAR_COORDS,
-  WALK_RADIUS,
+  WORLD_BOUNDARY,
   generateChestChallenge,
+  getSurfaceState,
+  isPointOnAnyIsland,
   type BlockTypeId,
   type ChestMicroChallenge,
   type PlacedBlock,
 } from '../data/islandQuestsData';
-import { buildGrandIslandWorld } from '../utils/islandWorldBuilder';
+import { buildArchipelagoWorld } from '../utils/islandWorldBuilder';
 import { assetUrl } from '../utils/asset';
 import { playCelebration, playSuccess, playTap, playTryAgain } from '../utils/sound';
 import { speakEn, speakZh } from '../utils/speech';
@@ -112,6 +116,8 @@ export const IslandMap3D: React.FC<IslandMap3DProps> = ({ onEnterIsland }) => {
   );
   const [isNight, setIsNight] = useState(false);
   const [isFlying, setIsFlying] = useState(false);
+  const [isSailing, setIsSailing] = useState(false);
+  const [currentZoneLabel, setCurrentZoneLabel] = useState('🐰 萌宠主岛');
   const [easterEggMsg, setEasterEggMsg] = useState<string | null>(null);
 
   // WildBlocks-inspired Learning-to-Build State
@@ -148,115 +154,66 @@ export const IslandMap3D: React.FC<IslandMap3DProps> = ({ onEnterIsland }) => {
   const totalMath = BALANCE_PROBLEMS.length + PATTERN_PROBLEMS.length + LOGIC_PROBLEMS.length;
   const quest = state.dailyQuest;
 
-  const landmarks: LandmarkDef[] = useMemo(
-    () => [
-      {
-        id: 'hanzi',
-        name: '趣味汉字岛',
-        shortName: '汉字岛',
-        emoji: '✏️',
-        pos: [-11.8, 0.35, -7.8],
-        labelHeight: 3.1,
-        cameraOffset: [-17.5, 10.5, 4.5],
-        accent: '#E06D14',
-        bg: '#FFF4E6',
-        desc: '96 个部编高频字象形趣认、魔法泡泡、笔顺描红与组词连连看。',
-        speech: '飞到趣味汉字岛啦！竹林亭子里藏着好多会变魔术的汉字宝宝！',
+  const landmarks: LandmarkDef[] = useMemo(() => {
+    const progressByTab: Record<TabId, { progressText: string; isQuestTarget: boolean }> = {
+      hanzi: {
         progressText: `${masteredHanzi}/${HANZI_LIST.length} 字`,
         isQuestTarget: !quest.hanziDone,
       },
-      {
-        id: 'encyclopedia',
-        name: '奇幻百科馆',
-        shortName: '百科馆',
-        emoji: '🔭',
-        pos: [0.0, 0.78, -13.6],
-        labelHeight: 3.5,
-        cameraOffset: [1.0, 11.2, 2.5],
-        accent: '#2B59C3',
-        bg: '#EEF4FF',
-        desc: '参考中国与世界百科全书，含八大行星、月相滑块、磁铁实验与恐龙大熊猫！',
-        speech: '到达北坡星空天文台奇幻百科馆！看看头顶旋转的土星和旁边的恐龙花园吧！',
+      encyclopedia: {
         progressText: `${(state.learnedEncyclopediaIds || []).length}/${ENCYCLOPEDIA_ENTRIES.length} 词条`,
         isQuestTarget: false,
       },
-      {
-        id: 'story',
-        name: '互动故事屋',
-        shortName: '故事屋',
-        emoji: '🍄',
-        pos: [11.8, 0.35, -7.6],
-        labelHeight: 3.2,
-        cameraOffset: [17.5, 10.5, 4.8],
-        accent: '#248F5F',
-        bg: '#ECF9F2',
-        desc: '温馨有声互动绘本，还能在画板创作属于自己的绘本故事！',
-        speech: '来到樱花林里的大红蘑菇故事屋！进去听好听的故事吧！',
+      story: {
         progressText: `${state.completedStories.length}/${totalStories} 本`,
         isQuestTarget: !quest.storyOrEnglishDone,
       },
-      {
-        id: 'math',
-        name: '思维数学岛',
-        shortName: '数学岛',
-        emoji: '🧩',
-        pos: [-11.6, 0.35, 8.2],
-        labelHeight: 3.3,
-        cameraOffset: [-17.5, 10.8, 18.5],
-        accent: '#D95D39',
-        bg: '#FFF2EE',
-        desc: '无限数独、魔法天平、规律火车、鸡兔同笼与专注力舒尔特方格训练营！',
-        speech: '来到风车城堡数学岛！旁边还有大摩天轮和旋转木马哦！',
+      math: {
         progressText: `${state.completedSudoku} 局 · ${state.solvedMathIds.length}/${totalMath}`,
         isQuestTarget: !quest.mathDone,
       },
-      {
-        id: 'pet',
-        name: '萌宠树屋',
-        shortName: '萌宠屋',
-        emoji: '🐰',
-        pos: [0.0, 0.35, 2.0],
-        labelHeight: 3.4,
-        cameraOffset: [0.5, 9.5, 13.5],
-        accent: '#7C4DFF',
-        bg: '#F5F1FF',
-        desc: '大橡树上小兔子绒绒的树屋，喂胡萝卜、换装扮、看贴纸册！',
-        speech: '回到大橡树萌宠树屋啦！绒绒正在胡萝卜菜园旁边等你呢！',
+      pet: {
         progressText: `Lv.${state.pet.level} · ${state.unlockedStickers.length} 贴纸`,
         isQuestTarget: false,
       },
-      {
-        id: 'english',
-        name: '快乐英语角',
-        shortName: '英语角',
-        emoji: '🎈',
-        pos: [12.0, 0.28, 8.6],
-        labelHeight: 3.6,
-        cameraOffset: [18.0, 10.8, 18.5],
-        accent: '#2B72B8',
-        bg: '#EBF6FF',
-        desc: '彩虹热气球灯塔港口！26 字母自然拼读、76 个生活词、CVC 拼词与翻牌消消乐。',
-        speech: '来到灯塔热气球港口英语角！点一点热气球还能触发惊喜彩蛋哦！',
+      english: {
         progressText: `${state.learnedEnglishWords.length}/${ENGLISH_WORDS.length} 词`,
         isQuestTarget: false,
       },
-    ],
-    [
-      masteredHanzi,
-      quest.hanziDone,
-      quest.mathDone,
-      quest.storyOrEnglishDone,
-      state.completedStories.length,
-      state.completedSudoku,
-      state.learnedEncyclopediaIds,
-      state.learnedEnglishWords.length,
-      state.pet.level,
-      state.solvedMathIds.length,
-      state.unlockedStickers.length,
-      totalMath,
-      totalStories,
-    ]
-  );
+      home: { progressText: '', isQuestTarget: false },
+      parent: { progressText: '', isQuestTarget: false },
+    };
+
+    return ARCHIPELAGO_ISLANDS.map((isl) => ({
+      id: isl.id,
+      name: isl.name,
+      shortName: isl.shortName,
+      emoji: isl.emoji,
+      pos: [isl.cx, 0.36, isl.cz],
+      labelHeight: isl.labelHeight,
+      cameraOffset: isl.cameraOffset,
+      accent: isl.accent,
+      bg: isl.bg,
+      desc: isl.desc,
+      speech: isl.speech,
+      progressText: progressByTab[isl.id]?.progressText || '',
+      isQuestTarget: Boolean(progressByTab[isl.id]?.isQuestTarget),
+    }));
+  }, [
+    masteredHanzi,
+    quest.hanziDone,
+    quest.mathDone,
+    quest.storyOrEnglishDone,
+    state.completedStories.length,
+    state.completedSudoku,
+    state.learnedEncyclopediaIds,
+    state.learnedEnglishWords.length,
+    state.pet.level,
+    state.solvedMathIds.length,
+    state.unlockedStickers.length,
+    totalMath,
+    totalStories,
+  ]);
 
   const [selectedId, setSelectedId] = useState<TabId>(() => {
     if (!quest.hanziDone) return 'hanzi';
@@ -276,6 +233,9 @@ export const IslandMap3D: React.FC<IslandMap3DProps> = ({ onEnterIsland }) => {
 
   const isNightRef = useRef(isNight);
   const isFlyingRef = useRef(isFlying);
+  const isSailingRef = useRef(false);
+  const currentZoneRef = useRef('🐰 萌宠主岛');
+  const lastIslandIdRef = useRef<TabId>('pet');
   const walkModeRef = useRef(walkMode);
   const sprintModeRef = useRef(sprintMode);
   const selectedIdRef = useRef(selectedId);
@@ -283,6 +243,9 @@ export const IslandMap3D: React.FC<IslandMap3DProps> = ({ onEnterIsland }) => {
   const joyVecRef = useRef<{ x: number; y: number }>({ x: 0, y: 0 });
   const keysRef = useRef<Set<string>>(new Set());
   const walkTargetRef = useRef<THREE.Vector3 | null>(null);
+  const walkWaypointsRef = useRef<THREE.Vector3[]>([]);
+  const groundYRef = useRef(0.36);
+  const playerPosRef = useRef<{ x: number; z: number }>({ x: 0, z: 4.4 });
   const jumpVelRef = useRef(0);
   const playerYOffsetRef = useRef(0);
   const joyCenterRef = useRef<{ x: number; y: number } | null>(null);
@@ -362,6 +325,7 @@ export const IslandMap3D: React.FC<IslandMap3DProps> = ({ onEnterIsland }) => {
       document.body.style.overflow = '';
       document.body.style.touchAction = '';
       walkTargetRef.current = null;
+      walkWaypointsRef.current = [];
       joyVecRef.current = { x: 0, y: 0 };
       setJoyKnob({ x: 0, y: 0 });
       setNearbyLandmarkId(null);
@@ -400,6 +364,7 @@ export const IslandMap3D: React.FC<IslandMap3DProps> = ({ onEnterIsland }) => {
         e.preventDefault();
         keysRef.current.add(k);
         walkTargetRef.current = null;
+        walkWaypointsRef.current = [];
         if (k === ' ' && playerYOffsetRef.current <= 0.01) {
           jumpVelRef.current = 5.2;
           playTap();
@@ -437,7 +402,7 @@ export const IslandMap3D: React.FC<IslandMap3DProps> = ({ onEnterIsland }) => {
   const adjustWalkZoom = (delta: number) => {
     playTap();
     setWalkZoom((prev) => {
-      const next = Math.max(0.7, Math.min(2.8, Number((prev + delta).toFixed(2))));
+      const next = Math.max(0.7, Math.min(3.2, Number((prev + delta).toFixed(2))));
       walkZoomRef.current = next;
       return next;
     });
@@ -447,6 +412,7 @@ export const IslandMap3D: React.FC<IslandMap3DProps> = ({ onEnterIsland }) => {
     if (openedChestFlagsRef.current[chestIdx] || activeChestModalOpenRef.current) return;
     playTap();
     walkTargetRef.current = null;
+    walkWaypointsRef.current = [];
     const challenge = generateChestChallenge();
     setActiveChestModal({ chestIdx, challenge, wrongIdx: null });
     if (challenge.speechLang === 'en') {
@@ -475,6 +441,11 @@ export const IslandMap3D: React.FC<IslandMap3DProps> = ({ onEnterIsland }) => {
   };
 
   const placeVoxelBlockAt = (gx: number, gz: number) => {
+    if (!isPointOnAnyIsland(gx, gz)) {
+      playTryAgain();
+      showBannerToast('🌊 海面和桥上不能搭积木哦，请到任意一座小岛草地或沙滩上搭建吧！');
+      return;
+    }
     if (blockStockRef.current <= 0) {
       playTryAgain();
       showBannerToast('🧱 积木用完啦！快去找岛上的「🎁 知识宝箱」答题赢积木吧！');
@@ -515,7 +486,7 @@ export const IslandMap3D: React.FC<IslandMap3DProps> = ({ onEnterIsland }) => {
     setIsFlying(false);
     cameraGoalRef.current = {
       pos: new THREE.Vector3(...lm.cameraOffset),
-      target: new THREE.Vector3(lm.pos[0] * 0.65, 0.8, lm.pos[2] * 0.65),
+      target: new THREE.Vector3(lm.pos[0], 0.8, lm.pos[2]),
     };
     spawnBurstRef.current?.(lm.pos);
     if (speak) speakZh(lm.speech);
@@ -523,11 +494,54 @@ export const IslandMap3D: React.FC<IslandMap3DProps> = ({ onEnterIsland }) => {
 
   const walkToLandmark = (lm: LandmarkDef) => {
     playTap();
-    const tx = lm.pos[0] * 0.88;
-    const tz = Math.min(WALK_RADIUS - 0.8, lm.pos[2] + 1.8);
-    walkTargetRef.current = new THREE.Vector3(tx, 0.35, tz);
+    const curSurf = getSurfaceState(playerPosRef.current.x, playerPosRef.current.z);
+    const curIsland = curSurf.islandId;
+    const tx = lm.pos[0];
+    const tz = lm.pos[2] + (lm.id === 'pet' ? 3.2 : 2.2);
+    const finalPt = new THREE.Vector3(tx, 0.36, tz);
+
+    const bridgeByTarget: Partial<Record<TabId, typeof SEA_BRIDGES[number]>> = {
+      hanzi: SEA_BRIDGES[0],
+      encyclopedia: SEA_BRIDGES[1],
+      math: SEA_BRIDGES[2],
+    };
+
+    const waypoints: THREE.Vector3[] = [];
+    let routeNote = `⛵ 正开着小帆船驶向「${lm.shortName}」...`;
+
+    if (curIsland === lm.id) {
+      waypoints.push(finalPt);
+      routeNote = `🧭 正在跑向「${lm.shortName}」中心...`;
+    } else if (curIsland === 'pet' && bridgeByTarget[lm.id]) {
+      const b = bridgeByTarget[lm.id]!;
+      waypoints.push(
+        new THREE.Vector3(b.from[0], 0.38, b.from[1]),
+        new THREE.Vector3(b.to[0], 0.38, b.to[1]),
+        finalPt
+      );
+      routeNote = `🌉 正在走过「${b.name}」前往「${lm.shortName}」...`;
+    } else if (lm.id === 'pet' && curIsland && bridgeByTarget[curIsland]) {
+      const b = bridgeByTarget[curIsland]!;
+      waypoints.push(
+        new THREE.Vector3(b.to[0], 0.38, b.to[1]),
+        new THREE.Vector3(b.from[0], 0.38, b.from[1]),
+        finalPt
+      );
+      routeNote = `🌉 正在走过「${b.name}」返回「萌宠主岛」...`;
+    } else if (curIsland === 'pet' && lm.id === 'story') {
+      waypoints.push(new THREE.Vector3(7.2, 0.2, -3.5), new THREE.Vector3(11.0, 0.2, -6.5), finalPt);
+      routeNote = `⛵ 正从码头扬帆出海，前往「粉色樱花故事岛」...`;
+    } else if (curIsland === 'pet' && lm.id === 'english') {
+      waypoints.push(new THREE.Vector3(6.8, 0.2, 4.4), new THREE.Vector3(10.6, 0.2, 7.6), finalPt);
+      routeNote = `⛵ 正从码头扬帆出海，前往「热带海豚英语岛」...`;
+    } else {
+      waypoints.push(finalPt);
+    }
+
+    walkTargetRef.current = waypoints[0];
+    walkWaypointsRef.current = waypoints.slice(1);
     setTargetRingRef.current?.(tx, tz);
-    showBannerToast(`🧭 正在带绒绒跑向「${lm.shortName}」...`);
+    showBannerToast(routeNote);
   };
 
   const resetCamera = () => {
@@ -535,8 +549,8 @@ export const IslandMap3D: React.FC<IslandMap3DProps> = ({ onEnterIsland }) => {
     setIsFlying(false);
     const isNarrow = (mountRef.current?.clientWidth || 600) < 520;
     cameraGoalRef.current = {
-      pos: isNarrow ? new THREE.Vector3(0, 27, 36) : new THREE.Vector3(0, 23, 31),
-      target: new THREE.Vector3(0, 0.3, 0.2),
+      pos: isNarrow ? new THREE.Vector3(0, 46, 58) : new THREE.Vector3(0, 38, 48),
+      target: new THREE.Vector3(0, 0.2, -2.2),
     };
   };
 
@@ -545,7 +559,7 @@ export const IslandMap3D: React.FC<IslandMap3DProps> = ({ onEnterIsland }) => {
     setIsFlying(false);
     cameraGoalRef.current = null;
     setWalkMode(true);
-    speakZh('登岛漫游开始啦！和小兔子绒绒一起去冰雪小屋、恐龙花园、樱花林、摩天轮和海豚湾探险，开宝箱赢积木吧！');
+    speakZh('群岛漫游开始啦！和小兔子绒绒一起走跨海大桥去汉字岛、百科岛和数学岛，或者开小帆船扬帆出海去故事岛和英语岛吧！');
   };
 
   const exitWalkMode = () => {
@@ -553,8 +567,8 @@ export const IslandMap3D: React.FC<IslandMap3DProps> = ({ onEnterIsland }) => {
     setWalkMode(false);
     const isNarrow = (mountRef.current?.clientWidth || 600) < 520;
     cameraGoalRef.current = {
-      pos: isNarrow ? new THREE.Vector3(0, 27, 36) : new THREE.Vector3(0, 23, 31),
-      target: new THREE.Vector3(0, 0.3, 0.2),
+      pos: isNarrow ? new THREE.Vector3(0, 46, 58) : new THREE.Vector3(0, 38, 48),
+      target: new THREE.Vector3(0, 0.2, -2.2),
     };
   };
 
@@ -585,6 +599,7 @@ export const IslandMap3D: React.FC<IslandMap3DProps> = ({ onEnterIsland }) => {
     const rect = el.getBoundingClientRect();
     joyCenterRef.current = { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 };
     walkTargetRef.current = null;
+    walkWaypointsRef.current = [];
     updateJoyFromPoint(clientX, clientY);
   };
 
@@ -663,11 +678,11 @@ export const IslandMap3D: React.FC<IslandMap3DProps> = ({ onEnterIsland }) => {
 
     const isNarrow = width < 520;
     const initAspect = width / height;
-    const camera = new THREE.PerspectiveCamera(initAspect < 0.85 ? 58 : 44, initAspect, 0.1, 240);
+    const camera = new THREE.PerspectiveCamera(initAspect < 0.85 ? 58 : 44, initAspect, 0.1, 320);
     if (isNarrow) {
-      camera.position.set(0, 27, 36);
+      camera.position.set(0, 46, 58);
     } else {
-      camera.position.set(0, 23, 31);
+      camera.position.set(0, 38, 48);
     }
 
     const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
@@ -684,11 +699,11 @@ export const IslandMap3D: React.FC<IslandMap3DProps> = ({ onEnterIsland }) => {
     controls.enableDamping = true;
     controls.dampingFactor = 0.06;
     controls.enablePan = false;
-    controls.minDistance = 10;
-    controls.maxDistance = 56;
+    controls.minDistance = 12;
+    controls.maxDistance = 88;
     controls.minPolarAngle = 0.25;
     controls.maxPolarAngle = Math.PI / 2.25;
-    controls.target.set(0, 0.3, 0.2);
+    controls.target.set(0, 0.2, -2.2);
 
     const onControlStart = () => {
       cameraGoalRef.current = null;
@@ -696,13 +711,14 @@ export const IslandMap3D: React.FC<IslandMap3DProps> = ({ onEnterIsland }) => {
     };
     controls.addEventListener('start', onControlStart);
 
-    // Build the Grand Multi-Biome 3D Open-World Island!
-    const world = buildGrandIslandWorld(scene, openedChestFlagsRef.current, placedBlocksRef.current);
+    // Build the 6-Island 3D Archipelago with Cross-Sea Bridges & Amphibious Sailboat!
+    const world = buildArchipelagoWorld(scene, openedChestFlagsRef.current, placedBlocksRef.current);
     spawnBurstRef.current = world.spawnBurst;
     syncBlocksMeshRef.current = world.rebuildPlacedBlocks;
 
     setTargetRingRef.current = (x: number, z: number) => {
-      world.targetRing.position.set(x, 0.39, z);
+      const ts = getSurfaceState(x, z);
+      world.targetRing.position.set(x, ts.y + 0.06, z);
       world.targetRing.visible = true;
     };
 
@@ -719,11 +735,6 @@ export const IslandMap3D: React.FC<IslandMap3DProps> = ({ onEnterIsland }) => {
       const fz = world.playerGroup.position.z + Math.cos(world.playerGroup.rotation.y) * 1.3;
       const gx = Math.round(fx / BLOCK_GRID) * BLOCK_GRID;
       const gz = Math.round(fz / BLOCK_GRID) * BLOCK_GRID;
-      if (Math.hypot(gx, gz) > WALK_RADIUS) {
-        playTryAgain();
-        showBannerToast('这里离海边太近啦，往岛上草地走两步再搭吧！');
-        return;
-      }
       placeVoxelBlockAt(gx, gz);
     };
 
@@ -743,50 +754,55 @@ export const IslandMap3D: React.FC<IslandMap3DProps> = ({ onEnterIsland }) => {
         const tag = String(hits[0].object.userData.clickTag || '');
         if (tag === 'egg:windmill') {
           boostWindmillRef.current = 1.0;
-          world.spawnBurst([-11.6, 1.4, 8.2]);
+          world.spawnBurst([-16.2, 1.4, 10.2]);
           triggerEasterEgg('💨 呼呼！数学岛的大风车加速转起来啦！（彩蛋 +1 星）');
           return;
         }
         if (tag === 'egg:balloon') {
           boostBalloonRef.current = 1.0;
-          world.spawnBurst([12.0, 3.0, 8.6]);
-          triggerEasterEgg('🎈 哇！三只彩虹热气球一起升空啦！（彩蛋 +1 星）');
+          world.spawnBurst([17.2, 3.0, 11.5]);
+          triggerEasterEgg('🎈 哇！英语岛的三只彩虹热气球升空啦！（彩蛋 +1 星）');
           return;
         }
         if (tag === 'egg:carousel') {
           boostCarouselRef.current = 1.0;
-          world.spawnBurst([-14.2, 2.0, -5.2]);
-          triggerEasterEgg('🎠 叮当！旋转木马欢快地加速转圈啦！（彩蛋 +1 星）');
+          world.spawnBurst([-15.4, 2.0, 15.6]);
+          triggerEasterEgg('🎠 叮当！数学岛旋转木马加速转圈啦！（彩蛋 +1 星）');
           return;
         }
         if (tag === 'egg:fountain') {
-          world.spawnBurst([0, 1.0, -2.2]);
-          triggerEasterEgg('⛲ 叮咚！在许愿喷泉许下一个快乐小愿望！（彩蛋 +1 星）');
+          world.spawnBurst([0, 1.0, -2.5]);
+          triggerEasterEgg('⛲ 叮咚！在萌宠主岛许愿喷泉许下一个小愿望！（彩蛋 +1 星）');
           return;
         }
         if (tag === 'egg:ferris') {
-          world.spawnBurst([-15.6, 2.8, 0.2]);
-          triggerEasterEgg('🎡 哇！童话摩天轮升到最高处啦！（彩蛋 +1 星）');
+          world.spawnBurst([-20.8, 2.8, 12.6]);
+          triggerEasterEgg('🎡 哇！数学岛童话摩天轮升到最高处啦！（彩蛋 +1 星）');
           return;
         }
         if (tag === 'egg:camp') {
-          world.spawnBurst([15.2, 1.0, 0.6]);
-          triggerEasterEgg('🏕️ 噼里啪啦！樱花营地篝火烤棉花糖真香呀！（彩蛋 +1 星）');
+          world.spawnBurst([21.2, 1.0, -12.4]);
+          triggerEasterEgg('🏕️ 噼里啪啦！樱花故事岛篝火烤棉花糖真香呀！（彩蛋 +1 星）');
           return;
         }
         if (tag === 'egg:dino') {
-          world.spawnBurst([6.8, 1.8, -13.4]);
-          triggerEasterEgg('🦕 吼呜~ 长颈腕龙和三角龙向你友好点头！（彩蛋 +1 星）');
+          world.spawnBurst([4.2, 1.8, -22.2]);
+          triggerEasterEgg('🦕 吼呜~ 百科岛的长颈腕龙和三角龙向你友好点头！（彩蛋 +1 星）');
           return;
         }
         if (tag === 'egg:snow') {
-          world.spawnBurst([-6.8, 1.4, -14.0]);
-          triggerEasterEgg('⛄ 嘻嘻！小雪人抖抖身上的雪花向你招手！（彩蛋 +1 星）');
+          world.spawnBurst([-4.2, 1.4, -22.2]);
+          triggerEasterEgg('⛄ 嘻嘻！百科岛小雪人抖抖雪花向你招手！（彩蛋 +1 星）');
           return;
         }
         if (tag === 'egg:dolphin') {
-          world.spawnBurst([0, 1.0, 21.5]);
-          triggerEasterEgg('🐬 哗啦！两只海豚跃出海面给你鼓掌啦！（彩蛋 +1 星）');
+          world.spawnBurst([17.0, 1.0, 20.5]);
+          triggerEasterEgg('🐬 哗啦！海豚湾两只小海豚跃出海面给你鼓掌啦！（彩蛋 +1 星）');
+          return;
+        }
+        if (tag === 'egg:ferry') {
+          world.spawnBurst([10.0, 0.6, 0.5]);
+          triggerEasterEgg('⛵ 呜呜~ 跨海渡船鸣笛致敬！点「登岛漫游」自己也能开小帆船哦！（彩蛋 +1 星）');
           return;
         }
         if (tag.startsWith('chest:')) {
@@ -816,16 +832,18 @@ export const IslandMap3D: React.FC<IslandMap3DProps> = ({ onEnterIsland }) => {
         if (groundHits.length > 0) {
           const pt = groundHits[0].point;
           const rDist = Math.hypot(pt.x, pt.z);
-          const clampedX = rDist > WALK_RADIUS ? (pt.x / rDist) * WALK_RADIUS : pt.x;
-          const clampedZ = rDist > WALK_RADIUS ? (pt.z / rDist) * WALK_RADIUS : pt.z;
+          const clampedX = rDist > WORLD_BOUNDARY ? (pt.x / rDist) * WORLD_BOUNDARY : pt.x;
+          const clampedZ = rDist > WORLD_BOUNDARY ? (pt.z / rDist) * WORLD_BOUNDARY : pt.z;
           if (buildModeRef.current) {
             const gx = Math.round(clampedX / BLOCK_GRID) * BLOCK_GRID;
             const gz = Math.round(clampedZ / BLOCK_GRID) * BLOCK_GRID;
             placeVoxelBlockAt(gx, gz);
             return;
           }
-          walkTargetRef.current = new THREE.Vector3(clampedX, 0.35, clampedZ);
-          world.targetRing.position.set(clampedX, 0.39, clampedZ);
+          const ts = getSurfaceState(clampedX, clampedZ);
+          walkTargetRef.current = new THREE.Vector3(clampedX, ts.y, clampedZ);
+          walkWaypointsRef.current = [];
+          world.targetRing.position.set(clampedX, ts.y + 0.06, clampedZ);
           world.targetRing.visible = true;
           playTap();
         }
@@ -885,6 +903,7 @@ export const IslandMap3D: React.FC<IslandMap3DProps> = ({ onEnterIsland }) => {
           if (walkModeRef.current && !buildModeRef.current) {
             isCanvasSteering = true;
             walkTargetRef.current = null;
+            walkWaypointsRef.current = [];
             const maxR = 48;
             const clamped = Math.min(d, maxR);
             const ang = Math.atan2(dy, dx);
@@ -901,7 +920,7 @@ export const IslandMap3D: React.FC<IslandMap3DProps> = ({ onEnterIsland }) => {
         e.touches[0].clientY - e.touches[1].clientY
       );
       const scale = pinchStartDist / Math.max(20, curDist);
-      const nextZoom = Math.max(0.7, Math.min(2.8, Number((pinchStartZoom * scale).toFixed(2))));
+      const nextZoom = Math.max(0.7, Math.min(3.2, Number((pinchStartZoom * scale).toFixed(2))));
       walkZoomRef.current = nextZoom;
       setWalkZoom(nextZoom);
     };
@@ -926,7 +945,7 @@ export const IslandMap3D: React.FC<IslandMap3DProps> = ({ onEnterIsland }) => {
       e.preventDefault();
       const nextZoom = Math.max(
         0.7,
-        Math.min(2.8, Number((walkZoomRef.current + Math.sign(e.deltaY) * 0.14).toFixed(2)))
+        Math.min(3.2, Number((walkZoomRef.current + Math.sign(e.deltaY) * 0.14).toFixed(2)))
       );
       walkZoomRef.current = nextZoom;
       setWalkZoom(nextZoom);
@@ -992,36 +1011,37 @@ export const IslandMap3D: React.FC<IslandMap3DProps> = ({ onEnterIsland }) => {
         }
       });
 
-      // Animate Collectible Stars & Pickup
+      // Animate Collectible Stars & Pickup (islands, bridges & sea lanes!)
       world.collectibleStars.forEach((st, idx) => {
         if (st.collected) return;
         st.mesh.rotation.y = t * 2.2 + idx;
-        st.mesh.position.y = 0.96 + Math.sin(t * 2.8 + idx) * 0.15;
+        st.mesh.position.y = st.baseY + Math.sin(t * 2.8 + idx) * 0.15;
         if (inWalk) {
           const distToStar = Math.hypot(
             world.playerGroup.position.x - st.basePos[0],
             world.playerGroup.position.z - st.basePos[1]
           );
-          if (distToStar < 1.0) {
+          if (distToStar < (isSailingRef.current ? 1.3 : 1.05)) {
             st.collected = true;
             st.mesh.visible = false;
-            world.spawnBurst([st.basePos[0], 0.5, st.basePos[1]]);
+            world.spawnBurst([st.basePos[0], st.baseY, st.basePos[1]]);
             playSuccess();
             collectedCountRef.current += 1;
             const nextC = collectedCountRef.current;
             setCollectedStarFlags((prev) => prev.map((v, i) => (i === idx ? true : v)));
             if (nextC === STAR_COORDS.length) {
               playCelebration();
-              awardStars(10, `太厉害了！集齐全部 ${STAR_COORDS.length} 颗岛屿金星！额外奖励 10 星！`);
-              speakZh('哇！你和小兔子绒绒集齐了奇幻岛全部二十四颗闪亮星星，超级探险家大满贯！');
+              awardStars(10, `太厉害了！集齐全部 ${STAR_COORDS.length} 颗群岛金星！额外奖励 10 星！`);
+              speakZh('哇！你和小兔子绒绒集齐了奇幻群岛全部三十颗闪亮星星，超级探险家大满贯！');
             } else {
-              awardStars(1, `在奇幻岛捡到第 ${nextC} 颗闪亮星星！`);
+              awardStars(1, `在奇幻群岛捡到第 ${nextC} 颗闪亮星星！`);
             }
           }
         }
       });
 
       let isMoving = false;
+      let sailingNow = false;
       if (inWalk) {
         let moveX = joyVecRef.current.x;
         let moveZ = joyVecRef.current.y;
@@ -1035,16 +1055,28 @@ export const IslandMap3D: React.FC<IslandMap3DProps> = ({ onEnterIsland }) => {
           const dx = walkTargetRef.current.x - world.playerGroup.position.x;
           const dz = walkTargetRef.current.z - world.playerGroup.position.z;
           const dist = Math.hypot(dx, dz);
-          if (dist < 0.3) {
-            walkTargetRef.current = null;
-            world.targetRing.visible = false;
+          if (dist < 0.55) {
+            if (walkWaypointsRef.current.length > 0) {
+              walkTargetRef.current = walkWaypointsRef.current.shift()!;
+            } else {
+              walkTargetRef.current = null;
+              world.targetRing.visible = false;
+            }
           } else {
             moveX = dx / dist;
             moveZ = dz / dist;
           }
         }
 
-        const speed = sprintModeRef.current ? 9.2 : 6.0;
+        const preSurf = getSurfaceState(world.playerGroup.position.x, world.playerGroup.position.z);
+        const speed =
+          preSurf.surface === 'ocean'
+            ? sprintModeRef.current
+              ? 11.2
+              : 7.8
+            : sprintModeRef.current
+              ? 9.6
+              : 6.4;
         const mag = Math.hypot(moveX, moveZ);
         isMoving = mag > 0.08;
         if (isMoving) {
@@ -1053,9 +1085,9 @@ export const IslandMap3D: React.FC<IslandMap3DProps> = ({ onEnterIsland }) => {
           let nextX = world.playerGroup.position.x + nx * speed * dt;
           let nextZ = world.playerGroup.position.z + nz * speed * dt;
           const rad = Math.hypot(nextX, nextZ);
-          if (rad > WALK_RADIUS) {
-            nextX = (nextX / rad) * WALK_RADIUS;
-            nextZ = (nextZ / rad) * WALK_RADIUS;
+          if (rad > WORLD_BOUNDARY) {
+            nextX = (nextX / rad) * WORLD_BOUNDARY;
+            nextZ = (nextZ / rad) * WORLD_BOUNDARY;
           }
           world.playerGroup.position.x = nextX;
           world.playerGroup.position.z = nextZ;
@@ -1065,15 +1097,67 @@ export const IslandMap3D: React.FC<IslandMap3DProps> = ({ onEnterIsland }) => {
           while (diff > Math.PI) diff -= Math.PI * 2;
           while (diff < -Math.PI) diff += Math.PI * 2;
           world.playerGroup.rotation.y += diff * Math.min(1, dt * 12);
+        }
 
-          dustTimer += dt;
-          if (dustTimer > (sprintModeRef.current ? 0.1 : 0.18) && playerYOffsetRef.current <= 0.05) {
-            dustTimer = 0;
-            world.spawnFootstepDust(nextX, nextZ);
+        playerPosRef.current.x = world.playerGroup.position.x;
+        playerPosRef.current.z = world.playerGroup.position.z;
+
+        // Dynamic Archipelago Surface Detection: Island vs Arched Bridge vs Sailboat Ocean!
+        const surf = getSurfaceState(world.playerGroup.position.x, world.playerGroup.position.z);
+        sailingNow = surf.surface === 'ocean';
+
+        if (sailingNow !== isSailingRef.current) {
+          isSailingRef.current = sailingNow;
+          setIsSailing(sailingNow);
+          if (sailingNow) {
+            playTap();
+            showBannerToast('⛵ 扬帆起航！正驾着小帆船在蓝色大海航行！');
           }
         }
 
-        // Jump physics
+        // Update Current Zone Indicator & Island Arrival Announcement
+        let nextZoneLabel = '⛵ 奇幻海域';
+        if (surf.islandId) {
+          const isl = ARCHIPELAGO_ISLANDS.find((i) => i.id === surf.islandId);
+          if (isl) {
+            nextZoneLabel = `${isl.emoji} ${isl.shortName}`;
+            if (lastIslandIdRef.current !== isl.id) {
+              lastIslandIdRef.current = isl.id;
+              playTap();
+              showBannerToast(`🏝️ 登岸「${isl.name}」啦！`);
+            }
+          }
+        } else if (surf.bridgeId) {
+          const br = SEA_BRIDGES.find((b) => b.id === surf.bridgeId);
+          nextZoneLabel = br ? `🌉 ${br.name}` : '🌉 跨海大桥';
+        }
+        if (nextZoneLabel !== currentZoneRef.current) {
+          currentZoneRef.current = nextZoneLabel;
+          setCurrentZoneLabel(nextZoneLabel);
+        }
+
+        // Emit footstep dust on islands/bridges OR expanding wake ripples when sailing!
+        if (isMoving) {
+          dustTimer += dt;
+          const interval = sailingNow
+            ? sprintModeRef.current
+              ? 0.09
+              : 0.14
+            : sprintModeRef.current
+              ? 0.1
+              : 0.18;
+          if (dustTimer > interval && playerYOffsetRef.current <= 0.05) {
+            dustTimer = 0;
+            world.spawnTrailPuff(
+              world.playerGroup.position.x,
+              groundYRef.current,
+              world.playerGroup.position.z,
+              sailingNow
+            );
+          }
+        }
+
+        // Jump physics + Smooth Ground / Bridge Arch / Ocean Wave Tracking
         if (jumpVelRef.current > 0 || playerYOffsetRef.current > 0) {
           playerYOffsetRef.current += jumpVelRef.current * dt;
           jumpVelRef.current -= 14.5 * dt;
@@ -1082,19 +1166,23 @@ export const IslandMap3D: React.FC<IslandMap3DProps> = ({ onEnterIsland }) => {
             jumpVelRef.current = 0;
           }
         }
-        world.playerGroup.position.y = 0.35 + playerYOffsetRef.current;
+        groundYRef.current = THREE.MathUtils.lerp(groundYRef.current, surf.y, Math.min(1, dt * 11));
+        world.playerGroup.position.y =
+          groundYRef.current +
+          (sailingNow ? Math.sin(t * 2.6) * 0.06 : 0) +
+          playerYOffsetRef.current;
 
-        // Live Mini-Map Radar player dot (scaled to full ±22.5 island!)
+        // Live 6-Island Archipelago Mini-Map Radar player dot (scaled to ±31 world span!)
         if (radarPlayerRef.current) {
-          const rx = ((world.playerGroup.position.x + 22.5) / 45) * 100;
-          const ry = ((world.playerGroup.position.z + 22.5) / 45) * 100;
-          radarPlayerRef.current.style.left = `${Math.max(6, Math.min(94, rx))}%`;
-          radarPlayerRef.current.style.top = `${Math.max(6, Math.min(94, ry))}%`;
+          const rx = ((world.playerGroup.position.x + 31) / 62) * 100;
+          const ry = ((world.playerGroup.position.z + 31) / 62) * 100;
+          radarPlayerRef.current.style.left = `${Math.max(5, Math.min(95, rx))}%`;
+          radarPlayerRef.current.style.top = `${Math.max(5, Math.min(95, ry))}%`;
         }
 
-        // Landmark proximity door trigger
+        // Landmark proximity door trigger (near any of the 6 island centers!)
         let nearest: LandmarkDef | null = null;
-        let minD = 3.0;
+        let minD = 4.4;
         for (const lm of landmarks) {
           const d = Math.hypot(
             world.playerGroup.position.x - lm.pos[0],
@@ -1130,27 +1218,27 @@ export const IslandMap3D: React.FC<IslandMap3DProps> = ({ onEnterIsland }) => {
           }
         }
 
-        // Smooth Third-Person Follow Camera
-        const zFactor = walkZoomRef.current;
+        // Smooth Third-Person Follow Camera (slightly elevated when sailing for panoramic sea views!)
+        const zFactor = walkZoomRef.current * (sailingNow ? 1.12 : 1.0);
         const followCamPos = new THREE.Vector3(
           world.playerGroup.position.x,
-          world.playerGroup.position.y + 4.9 * zFactor,
-          world.playerGroup.position.z + 5.9 * zFactor
+          world.playerGroup.position.y + 5.1 * zFactor,
+          world.playerGroup.position.z + 6.2 * zFactor
         );
         const followTarget = new THREE.Vector3(
           world.playerGroup.position.x,
-          world.playerGroup.position.y + 0.6,
+          world.playerGroup.position.y + 0.65,
           world.playerGroup.position.z - 1.35
         );
         camera.position.lerp(followCamPos, dt * 4.5);
         controls.target.lerp(followTarget, dt * 5.5);
       } else if (isFlyingRef.current) {
-        const angle = t * 0.3;
+        const angle = t * 0.28;
         camera.position.lerp(
-          new THREE.Vector3(Math.sin(angle) * 28, 16 + Math.sin(t * 0.6) * 2.0, Math.cos(angle) * 28),
+          new THREE.Vector3(Math.sin(angle) * 38, 22 + Math.sin(t * 0.6) * 2.5, Math.cos(angle) * 38 - 3.5),
           dt * 2.2
         );
-        controls.target.lerp(new THREE.Vector3(0, 0.8, 0), dt * 3);
+        controls.target.lerp(new THREE.Vector3(0, 0.5, -3.5), dt * 3);
       } else if (cameraGoalRef.current) {
         camera.position.lerp(cameraGoalRef.current.pos, dt * 3.8);
         controls.target.lerp(cameraGoalRef.current.target, dt * 4.2);
@@ -1165,6 +1253,7 @@ export const IslandMap3D: React.FC<IslandMap3DProps> = ({ onEnterIsland }) => {
         night: isNightRef.current,
         inWalk,
         isMoving,
+        isSailing: sailingNow,
         sprinting: sprintModeRef.current,
         playerYOffset: playerYOffsetRef.current,
         boostWindmill: boostWindmillRef.current,
@@ -1176,37 +1265,39 @@ export const IslandMap3D: React.FC<IslandMap3DProps> = ({ onEnterIsland }) => {
       controls.update();
       renderer.render(scene, camera);
 
-      // Project 3D Landmark Labels (clipped away from HUD & Mini-Map Radar)
+      // Project 3D Landmark Labels (clipped away from HUD & 6-Island Archipelago Mini-Map Radar)
       const cw = renderer.domElement.clientWidth;
       const ch = renderer.domElement.clientHeight;
-      const minTopY = inWalk ? 78 : 44;
+      const minTopY = inWalk ? 78 : 54;
       landmarks.forEach((lm) => {
         const el = labelRefs.current[lm.id];
         if (!el) return;
-        projVec.set(lm.pos[0], lm.pos[1] + lm.labelHeight + world.islandGroup.position.y, lm.pos[2]);
+        projVec.set(lm.pos[0], lm.pos[1] + lm.labelHeight + world.archipelagoGroup.position.y, lm.pos[2]);
         projVec.project(camera);
-        const sx = (projVec.x * 0.5 + 0.5) * cw;
+        const rawSx = (projVec.x * 0.5 + 0.5) * cw;
+        const sx = inWalk ? rawSx : Math.max(52, Math.min(cw - 52, rawSx));
         const sy = (-projVec.y * 0.5 + 0.5) * ch;
-        const inRadarZone = inWalk && sx > cw - 135 && sy < 195;
+        const inRadarZone = inWalk && sx > cw - 150 && sy < 225;
         const inQuestZone = inWalk && sx < 220 && sy < 175;
         const visible =
-          !inRadarZone && !inQuestZone && projVec.z < 1 && sx > 24 && sx < cw - 24 && sy > minTopY && sy < ch - 28;
+          !inRadarZone && !inQuestZone && projVec.z < 1 && sx > 24 && sx < cw - 24 && sy > minTopY && sy < ch - 36;
         el.style.transform = `translate3d(${sx}px, ${sy}px, 0) translate(-50%, -50%)`;
         el.style.opacity = visible ? '1' : '0';
         el.style.pointerEvents = visible ? 'auto' : 'none';
       });
 
-      // Project Bunny Mascot Avatar in panoramic mode
+      // Project Bunny Mascot Avatar cleanly right above the selected island badge in panoramic mode
       const avEl = avatarOverlayRef.current;
       if (avEl) {
         if (inWalk) {
           avEl.style.opacity = '0';
         } else {
           const cur = landmarks.find((l) => l.id === selectedIdRef.current) || landmarks[0];
-          projVec.set(cur.pos[0], cur.pos[1] + cur.labelHeight + 1.2 + world.islandGroup.position.y, cur.pos[2]);
+          projVec.set(cur.pos[0], cur.pos[1] + cur.labelHeight + world.archipelagoGroup.position.y, cur.pos[2]);
           projVec.project(camera);
-          const sx = (projVec.x * 0.5 + 0.5) * cw;
-          const sy = (-projVec.y * 0.5 + 0.5) * ch;
+          const rawSx = (projVec.x * 0.5 + 0.5) * cw;
+          const sx = Math.max(52, Math.min(cw - 52, rawSx));
+          const sy = Math.max(48, (-projVec.y * 0.5 + 0.5) * ch - 38);
           avEl.style.transform = `translate3d(${sx}px, ${sy}px, 0) translate(-50%, -50%)`;
           avEl.style.opacity = '1';
         }
@@ -1289,7 +1380,7 @@ export const IslandMap3D: React.FC<IslandMap3DProps> = ({ onEnterIsland }) => {
             </button>
 
             <div className="pointer-events-none absolute bottom-2.5 left-2.5 z-20 inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-[#FFFDF7]/90 backdrop-blur-sm border border-[#E6DFD1] text-[#1F2D3A] text-[10px] sm:text-xs font-extrabold shadow-xs">
-              <span>🖐️ 360° 旋转 · 点「登岛漫游」进入五大生态区开宝箱搭积木</span>
+              <span>🏝️ 6 座主题独立群岛 · 走跨海大桥 / 开小帆船畅游全岛</span>
             </div>
 
             <div className="absolute top-3 right-3 z-20 flex items-center gap-1.5">
@@ -1360,21 +1451,33 @@ export const IslandMap3D: React.FC<IslandMap3DProps> = ({ onEnterIsland }) => {
         {walkMode && (
           <>
             {/* Top HUD Bar */}
-            <div className="absolute top-[max(0.75rem,env(safe-area-inset-top))] left-3 right-3 z-30 flex items-center justify-between gap-2 pointer-events-none">
+            <div className="absolute top-[max(0.75rem,env(safe-area-inset-top))] left-3 right-3 z-30 flex items-center justify-between gap-1.5 pointer-events-none">
               <button
                 type="button"
                 onClick={exitWalkMode}
-                className="pointer-events-auto btn-tactile inline-flex items-center gap-1.5 px-3.5 py-2 rounded-full bg-[#FFFDF7]/95 text-[#1F2D3A] border border-[#E6DFD1] text-xs sm:text-sm font-black shadow-md cursor-pointer"
+                className="pointer-events-auto btn-tactile inline-flex items-center gap-1 px-3 py-2 rounded-full bg-[#FFFDF7]/95 text-[#1F2D3A] border border-[#E6DFD1] text-xs sm:text-sm font-black shadow-md cursor-pointer shrink-0"
               >
                 <ArrowLeft className="w-4 h-4" />
-                <span>退出漫游</span>
+                <span>退出</span>
+                <span className="hidden sm:inline">漫游</span>
               </button>
 
-              <div className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-full bg-[#1F2D3A]/85 backdrop-blur-sm text-[#FDE68A] text-xs sm:text-sm font-black shadow-md">
-                <Star className="w-4 h-4 fill-current" />
-                <span>
-                  寻星 {collectedCount}/{STAR_COORDS.length}
-                </span>
+              <div className="flex items-center gap-1.5 min-w-0">
+                <div
+                  className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded-full text-[11px] sm:text-xs font-black shadow-md truncate ${
+                    isSailing
+                      ? 'bg-[#0284C7]/90 text-white border border-[#7DD3FC]'
+                      : 'bg-[#FFFDF7]/92 text-[#1F2D3A] border border-[#E6DFD1]'
+                  }`}
+                >
+                  <span className="truncate">{isSailing ? '⛵ 帆船航行中' : currentZoneLabel}</span>
+                </div>
+                <div className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-full bg-[#1F2D3A]/85 backdrop-blur-sm text-[#FDE68A] text-[11px] sm:text-xs font-black shadow-md shrink-0">
+                  <Star className="w-3.5 h-3.5 fill-current" />
+                  <span>
+                    {collectedCount}/{STAR_COORDS.length}
+                  </span>
+                </div>
               </div>
 
               <button
@@ -1383,7 +1486,7 @@ export const IslandMap3D: React.FC<IslandMap3DProps> = ({ onEnterIsland }) => {
                   playTap();
                   setIsNight((n) => !n);
                 }}
-                className={`pointer-events-auto btn-tactile inline-flex items-center gap-1 px-3 py-2 rounded-full text-xs sm:text-sm font-black border shadow-md cursor-pointer ${
+                className={`pointer-events-auto btn-tactile inline-flex items-center gap-1 px-2.5 sm:px-3 py-2 rounded-full text-xs sm:text-sm font-black border shadow-md cursor-pointer shrink-0 ${
                   isNight
                     ? 'bg-[#1E293B] text-[#FDE047] border-[#475569]'
                     : 'bg-[#FFFDF7]/95 text-[#B85408] border-[#E6DFD1]'
@@ -1395,10 +1498,10 @@ export const IslandMap3D: React.FC<IslandMap3DProps> = ({ onEnterIsland }) => {
             </div>
 
             {/* Top-Left WildBlocks-Style Adventure Quest Card */}
-            <div className="pointer-events-none absolute top-[max(4rem,calc(env(safe-area-inset-top)+3.3rem))] left-3 z-30 bg-[#FFFDF7]/92 backdrop-blur-sm border border-[#E6DFD1] rounded-2xl px-3 py-2 shadow-md max-w-[200px]">
+            <div className="pointer-events-none absolute top-[max(4rem,calc(env(safe-area-inset-top)+3.3rem))] left-3 z-30 bg-[#FFFDF7]/92 backdrop-blur-sm border border-[#E6DFD1] rounded-2xl px-3 py-2 shadow-md max-w-[196px]">
               <div className="text-[11px] font-black text-[#1F2D3A] flex items-center gap-1">
                 <Gift className="w-3.5 h-3.5 text-[#E06D14]" />
-                <span>{builderQuestClaimed ? '🏆 建筑师大满贯！' : '探险任务（+10星+10木）'}</span>
+                <span>{builderQuestClaimed ? '🏆 群岛建筑师！' : '群岛任务（+10星+10木）'}</span>
               </div>
               <div className="mt-1 space-y-0.5 text-[10px] font-bold text-[#526475]">
                 <div className={openedChestCount >= 1 ? 'text-[#248F5F] line-through' : ''}>
@@ -1408,75 +1511,143 @@ export const IslandMap3D: React.FC<IslandMap3DProps> = ({ onEnterIsland }) => {
                   {placedBlocks.length >= 3 ? '✅' : '🧱'} 亲手搭积木 ({Math.min(3, placedBlocks.length)}/3)
                 </div>
                 <div className={collectedCount >= 3 ? 'text-[#248F5F] line-through' : ''}>
-                  {collectedCount >= 3 ? '✅' : '⭐'} 捡岛屿金星 ({Math.min(3, collectedCount)}/3)
+                  {collectedCount >= 3 ? '✅' : '⭐'} 捡群岛金星 ({Math.min(3, collectedCount)}/3)
                 </div>
               </div>
             </div>
 
-            {/* Live Interactive Mini-Map Radar (Top-Right) */}
-            <div
-              className="absolute top-[max(4rem,calc(env(safe-area-inset-top)+3.3rem))] right-3 z-30 w-24 h-24 sm:w-28 sm:h-28 rounded-full bg-[#1F2D3A]/65 backdrop-blur-md border-2 border-white/85 shadow-xl overflow-hidden"
-              aria-label="迷你小岛雷达地图"
-            >
-              <div className="absolute inset-2 rounded-full bg-[#68BA5B]/75 border border-[#A7F3D0]/50" />
-
-              {/* Unopened Knowledge Chests (cyan dots) */}
-              {CHEST_COORDS.map(([cx, cz], i) =>
-                openedChestFlags[i] ? null : (
-                  <span
-                    key={`rc-${i}`}
-                    className="pointer-events-none absolute w-2 h-2 rounded-xs bg-[#38BDF8] border border-white -translate-x-1/2 -translate-y-1/2"
-                    style={{
-                      left: `${((cx + 22.5) / 45) * 100}%`,
-                      top: `${((cz + 22.5) / 45) * 100}%`,
-                    }}
-                  />
-                )
-              )}
-
-              {/* Uncollected Golden Stars */}
-              {STAR_COORDS.map(([sx, sz], i) =>
-                collectedStarFlags[i] ? null : (
-                  <span
-                    key={`rs-${i}`}
-                    className="pointer-events-none absolute w-1.5 h-1.5 rounded-full bg-[#FDE047] -translate-x-1/2 -translate-y-1/2"
-                    style={{
-                      left: `${((sx + 22.5) / 45) * 100}%`,
-                      top: `${((sz + 22.5) / 45) * 100}%`,
-                    }}
-                  />
-                )
-              )}
-
-              {/* 6 Tappable Landmark Dots */}
-              {landmarks.map((lm) => (
-                <button
-                  key={`rl-${lm.id}`}
-                  type="button"
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    walkToLandmark(lm);
-                  }}
-                  title={`自动跑向${lm.shortName}`}
-                  className="absolute w-3.5 h-3.5 rounded-full border border-white -translate-x-1/2 -translate-y-1/2 shadow-sm cursor-pointer hover:scale-125 transition"
-                  style={{
-                    backgroundColor: lm.accent,
-                    left: `${((lm.pos[0] + 22.5) / 45) * 100}%`,
-                    top: `${((lm.pos[2] + 22.5) / 45) * 100}%`,
-                  }}
-                />
-              ))}
-
-              {/* Live Moving Boy + Bunny Position Dot */}
+            {/* Live Interactive 6-Island Archipelago Mini-Map Radar (Top-Right) */}
+            <div className="absolute top-[max(4rem,calc(env(safe-area-inset-top)+3.3rem))] right-3 z-30 flex flex-col items-center gap-1">
               <div
-                ref={radarPlayerRef}
-                className="pointer-events-none absolute w-3.5 h-3.5 rounded-full bg-white border-2 border-[#E06D14] -translate-x-1/2 -translate-y-1/2 shadow-md z-10"
-                style={{ left: '50%', top: '62%' }}
-              />
+                className="relative w-28 h-28 sm:w-32 sm:h-32 rounded-full bg-[#15729D]/88 backdrop-blur-md border-2 border-white/90 shadow-xl overflow-hidden"
+                aria-label="六岛群岛航海雷达地图"
+              >
+                {/* Cross-Sea Bridges (solid) & Boat Sailing Routes (dashed) */}
+                <svg
+                  viewBox="0 0 100 100"
+                  className="pointer-events-none absolute inset-0 w-full h-full"
+                >
+                  {/* Boat sailing channels (Pet <-> Story, Pet <-> English, Story <-> English) */}
+                  <line
+                    x1="50"
+                    y1="50"
+                    x2="79"
+                    y2="33"
+                    stroke="#BAE6FD"
+                    strokeWidth="1.6"
+                    strokeDasharray="2.5 2.5"
+                    opacity="0.85"
+                  />
+                  <line
+                    x1="50"
+                    y1="50"
+                    x2="77.4"
+                    y2="69"
+                    stroke="#BAE6FD"
+                    strokeWidth="1.6"
+                    strokeDasharray="2.5 2.5"
+                    opacity="0.85"
+                  />
+                  <line
+                    x1="79"
+                    y1="33"
+                    x2="77.4"
+                    y2="69"
+                    stroke="#BAE6FD"
+                    strokeWidth="1.2"
+                    strokeDasharray="2 2.5"
+                    opacity="0.65"
+                  />
+                  {/* 3 Walkable Arched Cross-Sea Bridges */}
+                  {SEA_BRIDGES.map((b) => (
+                    <line
+                      key={b.id}
+                      x1={((b.from[0] + 31) / 62) * 100}
+                      y1={((b.from[1] + 31) / 62) * 100}
+                      x2={((b.to[0] + 31) / 62) * 100}
+                      y2={((b.to[1] + 31) / 62) * 100}
+                      stroke="#FDE68A"
+                      strokeWidth="3.4"
+                      strokeLinecap="round"
+                    />
+                  ))}
+                </svg>
+
+                {/* 6 Independent Tappable Themed Islands */}
+                {ARCHIPELAGO_ISLANDS.map((isl) => {
+                  const lm = landmarks.find((l) => l.id === isl.id);
+                  const diaPct = ((isl.radius * 2) / 62) * 100;
+                  return (
+                    <button
+                      key={`ri-${isl.id}`}
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        if (lm) walkToLandmark(lm);
+                      }}
+                      title={`走桥或开船前往${isl.name}`}
+                      className="absolute rounded-full border border-white/85 -translate-x-1/2 -translate-y-1/2 flex items-center justify-center shadow-xs cursor-pointer hover:scale-110 transition"
+                      style={{
+                        width: `${diaPct}%`,
+                        height: `${diaPct}%`,
+                        left: `${((isl.cx + 31) / 62) * 100}%`,
+                        top: `${((isl.cz + 31) / 62) * 100}%`,
+                        backgroundColor: isl.topColor,
+                      }}
+                    >
+                      <span className="text-[10px] sm:text-[11px] leading-none drop-shadow-xs">
+                        {isl.emoji}
+                      </span>
+                    </button>
+                  );
+                })}
+
+                {/* Unopened Knowledge Chests (12 cyan dots) */}
+                {CHEST_COORDS.map(([cx, cz], i) =>
+                  openedChestFlags[i] ? null : (
+                    <span
+                      key={`rc-${i}`}
+                      className="pointer-events-none absolute w-1.5 h-1.5 rounded-xs bg-[#38BDF8] border border-white/90 -translate-x-1/2 -translate-y-1/2"
+                      style={{
+                        left: `${((cx + 31) / 62) * 100}%`,
+                        top: `${((cz + 31) / 62) * 100}%`,
+                      }}
+                    />
+                  )
+                )}
+
+                {/* Uncollected Golden Stars (30 gold dots) */}
+                {STAR_COORDS.map(([sx, sz], i) =>
+                  collectedStarFlags[i] ? null : (
+                    <span
+                      key={`rs-${i}`}
+                      className="pointer-events-none absolute w-1 h-1 rounded-full bg-[#FDE047] -translate-x-1/2 -translate-y-1/2"
+                      style={{
+                        left: `${((sx + 31) / 62) * 100}%`,
+                        top: `${((sz + 31) / 62) * 100}%`,
+                      }}
+                    />
+                  )
+                )}
+
+                {/* Live Moving Boy + Bunny / Sailboat Position Dot */}
+                <div
+                  ref={radarPlayerRef}
+                  className={`pointer-events-none absolute w-3.5 h-3.5 rounded-full -translate-x-1/2 -translate-y-1/2 shadow-md z-10 transition-colors ${
+                    isSailing
+                      ? 'bg-[#38BDF8] border-2 border-white ring-2 ring-[#FDE047]'
+                      : 'bg-white border-2 border-[#E06D14]'
+                  }`}
+                  style={{ left: '50%', top: '57%' }}
+                />
+              </div>
+              <span className="pointer-events-none px-2 py-0.5 rounded-full bg-[#1F2D3A]/75 text-white text-[9px] font-extrabold shadow-xs">
+                点岛走桥 / 开船
+              </span>
             </div>
 
             {/* Right-Side Quick Zoom Controls */}
-            <div className="absolute top-[max(11rem,calc(env(safe-area-inset-top)+10.3rem))] right-3 z-30 flex flex-col items-center gap-1.5 bg-[#FFFDF7]/92 backdrop-blur-sm border border-[#E6DFD1] rounded-full p-1.5 shadow-md">
+            <div className="absolute top-[max(12.8rem,calc(env(safe-area-inset-top)+12.2rem))] right-3 z-30 flex flex-col items-center gap-1.5 bg-[#FFFDF7]/92 backdrop-blur-sm border border-[#E6DFD1] rounded-full p-1.5 shadow-md">
               <button
                 type="button"
                 onClick={() => adjustWalkZoom(-0.3)}
@@ -1488,12 +1659,12 @@ export const IslandMap3D: React.FC<IslandMap3DProps> = ({ onEnterIsland }) => {
                 <ZoomIn className="w-4 h-4" />
               </button>
               <span className="text-[10px] font-black text-[#526475] tabular-nums leading-none">
-                {walkZoom >= 2.0 ? '全景' : walkZoom <= 0.95 ? '近景' : '视野'}
+                {walkZoom >= 2.2 ? '全景' : walkZoom <= 0.95 ? '近景' : '视野'}
               </span>
               <button
                 type="button"
                 onClick={() => adjustWalkZoom(0.3)}
-                disabled={walkZoom >= 2.78}
+                disabled={walkZoom >= 3.18}
                 title="拉远开阔视野"
                 aria-label="拉远开阔视野"
                 className="w-8 h-8 rounded-full bg-white hover:bg-[#ECF9F2] text-[#1F2D3A] flex items-center justify-center border border-[#EDE6D6] disabled:opacity-40 cursor-pointer"
@@ -1521,11 +1692,11 @@ export const IslandMap3D: React.FC<IslandMap3DProps> = ({ onEnterIsland }) => {
                   className="w-12 h-12 rounded-full bg-[#FFFDF7] border-2 border-[#248F5F] shadow-md flex items-center justify-center text-lg pointer-events-none"
                   style={{ transform: `translate3d(${joyKnob.x}px, ${joyKnob.y}px, 0)` }}
                 >
-                  🧭
+                  {isSailing ? '⛵' : '🧭'}
                 </div>
                 {!nearbyLandmark && (
-                  <span className="pointer-events-none absolute -top-6 whitespace-nowrap text-[11px] font-black text-white drop-shadow">
-                    滑屏 / 摇杆奔跑 · 点草地走
+                  <span className="pointer-events-none absolute left-0 -top-6 whitespace-nowrap text-[11px] font-black text-white drop-shadow">
+                    {isSailing ? '⛵ 滑屏 / 摇杆开小船 · 点岛靠岸' : '滑屏 / 摇杆走桥 · 下海自动变帆船'}
                   </span>
                 )}
               </div>
@@ -1545,7 +1716,7 @@ export const IslandMap3D: React.FC<IslandMap3DProps> = ({ onEnterIsland }) => {
                   }`}
                 >
                   <Zap className="w-3.5 h-3.5 fill-current" />
-                  <span>{sprintMode ? '加速中' : '加速跑'}</span>
+                  <span>{sprintMode ? '加速中' : isSailing ? '顺风加速' : '加速跑'}</span>
                 </button>
 
                 <div className="flex items-end gap-2.5">
@@ -1646,7 +1817,7 @@ export const IslandMap3D: React.FC<IslandMap3DProps> = ({ onEnterIsland }) => {
                   })}
                 </div>
                 <p className="text-[10px] font-bold text-[#526475] text-center">
-                  点「放前方」或直接点草地堆叠积木 · 积木不够就去找岛上 10 个发光宝箱答题赢取！
+                  点「放前方」或直接点任意小岛草地堆叠积木 · 积木不够就去找 6 岛上的 12 个发光宝箱答题赢取！
                 </p>
               </div>
             )}
@@ -1752,9 +1923,15 @@ export const IslandMap3D: React.FC<IslandMap3DProps> = ({ onEnterIsland }) => {
           </>
         )}
 
-        {/* Easter Egg / Scenic Discovery Floating Toast */}
+        {/* Easter Egg / Scenic Discovery Floating Toast (positioned clear of Quest Card & Radar!) */}
         {easterEggMsg && (
-          <div className="pointer-events-none absolute top-16 left-1/2 -translate-x-1/2 z-30 px-4 py-2 rounded-full bg-[#1F2D3A]/92 text-[#FDE68A] text-xs sm:text-sm font-extrabold shadow-lg whitespace-nowrap animate-pop-in">
+          <div
+            className={`pointer-events-none absolute z-30 px-3.5 py-1.5 rounded-2xl bg-[#1F2D3A]/92 text-[#FDE68A] text-xs sm:text-sm font-extrabold shadow-lg animate-pop-in ${
+              walkMode
+                ? 'top-[max(10.6rem,calc(env(safe-area-inset-top)+9.9rem))] left-3 max-w-[62%] leading-snug'
+                : 'top-14 left-1/2 -translate-x-1/2 whitespace-nowrap'
+            }`}
+          >
             {easterEggMsg}
           </div>
         )}
