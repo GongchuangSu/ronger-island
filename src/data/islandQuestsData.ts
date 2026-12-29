@@ -2,7 +2,19 @@ import { HANZI_LIST } from './hanziData';
 import { ENGLISH_WORDS } from './englishData';
 import { ENCYCLOPEDIA_ENTRIES } from './encyclopediaData';
 
-export type BlockTypeId = 'wood' | 'brick' | 'leaf' | 'flower' | 'lantern' | 'rainbow';
+export const ISLAND_RADIUS = 22.0;
+export const WALK_RADIUS = 20.4;
+export const BLOCK_GRID = 0.85;
+
+export type BlockTypeId =
+  | 'wood'
+  | 'brick'
+  | 'stone'
+  | 'leaf'
+  | 'flower'
+  | 'sunflower'
+  | 'lantern'
+  | 'rainbow';
 
 export interface PlacedBlock {
   id: string;
@@ -23,10 +35,79 @@ export interface BlockPaletteItem {
 export const BLOCK_PALETTE: BlockPaletteItem[] = [
   { id: 'wood', name: '暖木块', emoji: '🪵', color: '#C68B59' },
   { id: 'brick', name: '红砖块', emoji: '🧱', color: '#DF5A42' },
-  { id: 'leaf', name: '树叶块', emoji: '🌿', color: '#4FA853' },
-  { id: 'flower', name: '花朵块', emoji: '🌸', color: '#F472B6' },
+  { id: 'stone', name: '城堡石', emoji: '🏰', color: '#94A3B8' },
+  { id: 'leaf', name: '绿树叶', emoji: '🌿', color: '#4FA853' },
+  { id: 'flower', name: '粉花丛', emoji: '🌸', color: '#F472B6' },
+  { id: 'sunflower', name: '向日葵', emoji: '🌻', color: '#FACC15' },
   { id: 'lantern', name: '发光灯', emoji: '🏮', color: '#FDE047', glow: true },
   { id: 'rainbow', name: '彩虹砖', emoji: '🌈', color: '#60A5FA' },
+];
+
+/** 24 collectible 3D golden stars scattered across all 5 biomes of the grand island */
+export const STAR_COORDS: [number, number][] = [
+  // Central Meadow
+  [-3.2, 2.2],
+  [3.4, 2.0],
+  [0.0, -4.6],
+  [0.0, 6.2],
+  // West Pond, Bamboo & Carnival
+  [-6.8, -0.4],
+  [-11.0, -3.5],
+  [-14.5, 0.5],
+  [-11.2, 5.2],
+  [-15.2, 5.5],
+  // North Snow Peak & Dinosaur Valley
+  [-5.2, -11.5],
+  [0.0, -10.8],
+  [5.4, -11.5],
+  [9.2, -13.2],
+  [-8.5, -13.6],
+  // East Cherry Blossom Woods & Campsite
+  [7.2, -0.5],
+  [12.2, -3.2],
+  [15.4, 0.6],
+  [11.8, 5.0],
+  [14.8, -6.2],
+  // South Dolphin Beach & Lighthouse Harbor
+  [-5.2, 12.6],
+  [0.0, 14.5],
+  [5.5, 12.8],
+  [-2.5, 16.2],
+  [2.8, 16.2],
+];
+
+/** 10 glowing 3D Knowledge Treasure Chests across the island */
+export const CHEST_COORDS: [number, number][] = [
+  [-3.2, 4.6],    // Right near start so kids discover immediately!
+  [3.4, 4.4],
+  [-8.8, -2.8],   // Near Hanzi Bamboo Grove
+  [9.0, -2.5],    // Near Cherry Blossom Story Woods
+  [-12.2, 3.2],   // Near Carnival Ferris Wheel
+  [12.5, 2.8],    // Near Starry Campsite
+  [-4.2, -13.5],  // Near Snowman Peak
+  [4.8, -13.0],   // Near Dinosaur Garden
+  [-3.8, 13.8],   // West Beach Cove
+  [6.4, 10.6],    // Near Lighthouse Harbor
+];
+
+export interface ScenicSpotDef {
+  id: string;
+  x: number;
+  z: number;
+  radius: number;
+  msg: string;
+}
+
+export const SCENIC_SPOTS: ScenicSpotDef[] = [
+  { id: 'fountain', x: 0, z: -2.2, radius: 2.5, msg: '⛲ 来到中心许愿喷泉！水花闪闪发亮！' },
+  { id: 'pond', x: -6.8, z: -0.4, radius: 2.8, msg: '🦆 走上木拱桥啦！看看荷花池里的小鸭和小鱼！' },
+  { id: 'ferris', x: -15.6, z: 0.2, radius: 3.0, msg: '🎡 发现童话摩天轮游乐场！' },
+  { id: 'carousel', x: -14.2, z: -5.2, radius: 2.8, msg: '🎠 叮当叮当！旋转木马转起来啦！' },
+  { id: 'camp', x: 15.2, z: 0.6, radius: 3.0, msg: '🏕️ 来到樱花露营营地！篝火暖洋洋的！' },
+  { id: 'cherry', x: 11.2, z: -6.8, radius: 3.0, msg: '🌸 穿过粉色樱花林，花瓣飘落真美呀！' },
+  { id: 'dino', x: 6.8, z: -13.4, radius: 3.2, msg: '🦕 哇！走进恐龙秘密花园，长颈腕龙和三角龙在散步！' },
+  { id: 'snow', x: -6.8, z: -14.0, radius: 3.2, msg: '⛄ 来到北坡冰雪小屋！可爱的小雪人在向你挥手！' },
+  { id: 'beach', x: 0, z: 16.5, radius: 3.4, msg: '🏖️ 到达阳光海豚湾！快看两只海豚跃出海面啦！' },
 ];
 
 export interface ChestMicroChallenge {
@@ -72,8 +153,8 @@ export function generateChestChallenge(): ChestMicroChallenge {
       speech: `请找出念 ${target.words[0] || target.char} 的汉字宝宝！`,
       speechLang: 'zh',
       options,
-      rewardBlocks: 3,
-      successSpeech: `答对啦！这就是${target.char}！送你三块神奇建造积木！`,
+      rewardBlocks: 4,
+      successSpeech: `答对啦！这就是${target.char}！送你四块神奇建造积木！`,
     };
   }
 
@@ -92,8 +173,8 @@ export function generateChestChallenge(): ChestMicroChallenge {
       speech: target.word,
       speechLang: 'en',
       options,
-      rewardBlocks: 3,
-      successSpeech: `太棒啦！${target.word}就是${target.zh}！送你三块建造积木！`,
+      rewardBlocks: 4,
+      successSpeech: `太棒啦！${target.word}就是${target.zh}！送你四块建造积木！`,
     };
   }
 
@@ -126,8 +207,8 @@ export function generateChestChallenge(): ChestMicroChallenge {
       speech: spoken,
       speechLang: 'zh',
       options,
-      rewardBlocks: 3,
-      successSpeech: `算得真快真准！答案就是${ans}！送你三块建造积木！`,
+      rewardBlocks: 4,
+      successSpeech: `算得真快真准！答案就是${ans}！送你四块建造积木！`,
     };
   }
 
@@ -140,7 +221,7 @@ export function generateChestChallenge(): ChestMicroChallenge {
     speech: entry.quiz.question,
     speechLang: 'zh',
     options: shuffle(entry.quiz.options),
-    rewardBlocks: 4,
-    successSpeech: `百科小博士太厉害啦！送你四块神奇建造积木！`,
+    rewardBlocks: 5,
+    successSpeech: `百科小博士太厉害啦！送你五块神奇建造积木！`,
   };
 }
