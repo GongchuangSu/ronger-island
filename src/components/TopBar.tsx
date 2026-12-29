@@ -20,13 +20,13 @@ import { stopSpeaking } from '../utils/speech';
 import { assetUrl } from '../utils/asset';
 
 const NAV_ITEMS: { id: TabId; label: string; icon: React.ReactNode }[] = [
-  { id: 'home', label: '奇幻岛', icon: <Home className="w-5 h-5" /> },
-  { id: 'hanzi', label: '汉字岛', icon: <Sparkles className="w-5 h-5" /> },
-  { id: 'story', label: '故事屋', icon: <BookOpen className="w-5 h-5" /> },
-  { id: 'english', label: '英语角', icon: <Globe className="w-5 h-5" /> },
-  { id: 'math', label: '数学岛', icon: <Brain className="w-5 h-5" /> },
-  { id: 'encyclopedia', label: '百科馆', icon: <Compass className="w-5 h-5" /> },
-  { id: 'pet', label: '萌宠屋', icon: <Heart className="w-5 h-5" /> },
+  { id: 'home', label: '奇幻岛', icon: <Home className="w-4 h-4 shrink-0" /> },
+  { id: 'hanzi', label: '汉字岛', icon: <Sparkles className="w-4 h-4 shrink-0" /> },
+  { id: 'story', label: '故事屋', icon: <BookOpen className="w-4 h-4 shrink-0" /> },
+  { id: 'english', label: '英语角', icon: <Globe className="w-4 h-4 shrink-0" /> },
+  { id: 'math', label: '数学岛', icon: <Brain className="w-4 h-4 shrink-0" /> },
+  { id: 'encyclopedia', label: '百科馆', icon: <Compass className="w-4 h-4 shrink-0" /> },
+  { id: 'pet', label: '萌宠屋', icon: <Heart className="w-4 h-4 shrink-0" /> },
 ];
 
 export const TopBar: React.FC = () => {
@@ -91,7 +91,7 @@ export const TopBar: React.FC = () => {
             : 'bg-[#FFFDF7]/95 backdrop-blur-md border-b border-[#E6DFD1] shadow-xs'
         }`}
       >
-        <div className="max-w-6xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-2">
+        <div className="max-w-7xl mx-auto px-3 sm:px-5 h-16 flex items-center justify-between gap-2">
           {/* Brand Wordmark */}
           <button
             type="button"
@@ -101,16 +101,16 @@ export const TopBar: React.FC = () => {
             <img
               src={assetUrl('/favicon.svg')}
               alt="绒耳奇幻岛"
-              className="w-9 h-9 rounded-xl shadow-xs shrink-0"
+              className="w-8 h-8 xl:w-9 xl:h-9 rounded-xl shadow-xs shrink-0"
             />
-            <span className="text-lg sm:text-2xl font-extrabold tracking-tight text-[#1F2D3A]">
+            <span className="text-lg xl:text-xl font-extrabold tracking-tight text-[#1F2D3A] whitespace-nowrap">
               绒耳奇幻岛
             </span>
           </button>
 
           {/* Desktop single-line nav (hidden during deep lesson focus to avoid distraction) */}
           {!immersiveMode && (
-            <nav className="hidden lg:flex items-center gap-1" aria-label="主导航">
+            <nav className="hidden lg:flex items-center gap-0.5 xl:gap-1 shrink-0" aria-label="主导航">
               {NAV_ITEMS.map((item) => {
                 const active = activeTab === item.id;
                 return (
@@ -118,7 +118,7 @@ export const TopBar: React.FC = () => {
                     key={item.id}
                     type="button"
                     onClick={() => handleNav(item.id)}
-                    className={`btn-tactile flex items-center gap-1.5 px-3.5 py-2 rounded-full text-sm font-bold cursor-pointer ${
+                    className={`btn-tactile flex items-center gap-1 xl:gap-1.5 px-2.5 xl:px-3.5 py-2 rounded-full text-[13px] xl:text-sm font-bold whitespace-nowrap shrink-0 cursor-pointer ${
                       active
                         ? 'bg-[#248F5F] text-white shadow-xs'
                         : 'text-[#334656] hover:bg-[#ECF9F2] hover:text-[#1C754D]'
@@ -133,13 +133,13 @@ export const TopBar: React.FC = () => {
           )}
 
           {/* Right controls: Pinyin + BGM + Fullscreen Focus + Star balance + Parent */}
-          <div className="flex items-center gap-1.5 sm:gap-2">
+          <div className="flex items-center gap-1.5 shrink-0">
             <button
               type="button"
               onClick={togglePinyin}
               title={state.settings.showPinyin ? '关闭汉字拼音标注' : '开启汉字拼音标注'}
               aria-label="切换汉字拼音显示"
-              className={`btn-tactile flex items-center justify-center gap-1 min-w-10 px-2.5 sm:px-3 h-10 rounded-full border text-sm font-extrabold cursor-pointer ${
+              className={`btn-tactile flex items-center justify-center gap-0.5 min-w-9 px-2.5 xl:px-3 h-9 xl:h-10 rounded-full border text-xs xl:text-sm font-extrabold whitespace-nowrap shrink-0 cursor-pointer ${
                 state.settings.showPinyin
                   ? 'bg-[#E06D14] text-white border-[#E06D14] shadow-xs'
                   : 'bg-white/95 text-[#526475] border-[#E6DFD1] hover:border-[#248F5F]'
@@ -154,7 +154,7 @@ export const TopBar: React.FC = () => {
               onClick={toggleBgm}
               title={state.settings.bgmEnabled ? '关闭轻柔八音盒背景音乐' : '开启轻柔八音盒背景音乐'}
               aria-label="切换背景音乐"
-              className={`btn-tactile flex items-center justify-center w-10 h-10 rounded-full border cursor-pointer ${
+              className={`btn-tactile flex items-center justify-center w-9 h-9 xl:w-10 xl:h-10 rounded-full border shrink-0 cursor-pointer ${
                 state.settings.bgmEnabled
                   ? 'bg-[#248F5F] text-white border-[#248F5F] shadow-xs'
                   : 'bg-white/95 text-[#526475] border-[#E6DFD1] hover:border-[#248F5F]'
@@ -168,7 +168,7 @@ export const TopBar: React.FC = () => {
               onClick={toggleFullscreen}
               title={isFullscreen || immersiveMode ? '退出沉浸专注模式' : '进入全屏沉浸学习模式'}
               aria-label="切换全屏沉浸模式"
-              className={`btn-tactile hidden sm:flex items-center justify-center w-10 h-10 rounded-full border cursor-pointer ${
+              className={`btn-tactile hidden sm:flex items-center justify-center w-9 h-9 xl:w-10 xl:h-10 rounded-full border shrink-0 cursor-pointer ${
                 isFullscreen || immersiveMode
                   ? 'bg-[#248F5F] text-white border-[#248F5F]'
                   : 'bg-white/95 text-[#526475] border-[#E6DFD1] hover:border-[#248F5F]'
@@ -185,9 +185,9 @@ export const TopBar: React.FC = () => {
               type="button"
               onClick={() => handleNav('pet')}
               title="查看小星星并去萌宠屋"
-              className="btn-tactile flex items-center gap-1 px-3 h-10 rounded-full bg-[#FFF4E4] border border-[#F5D3A0] text-[#B85408] font-extrabold text-sm cursor-pointer tabular-nums"
+              className="btn-tactile flex items-center gap-1 px-2.5 xl:px-3 h-9 xl:h-10 rounded-full bg-[#FFF4E4] border border-[#F5D3A0] text-[#B85408] font-extrabold text-xs xl:text-sm whitespace-nowrap shrink-0 cursor-pointer tabular-nums"
             >
-              <Star className="w-4 h-4 fill-[#F59E0B] text-[#F59E0B]" />
+              <Star className="w-4 h-4 fill-[#F59E0B] text-[#F59E0B] shrink-0" />
               <span>{state.stars}</span>
             </button>
 
@@ -197,13 +197,13 @@ export const TopBar: React.FC = () => {
                 onClick={() => handleNav('parent')}
                 title="家长中心"
                 aria-label="家长中心"
-                className={`btn-tactile flex items-center justify-center gap-1.5 min-w-10 px-2.5 sm:px-3 h-10 rounded-full text-sm font-semibold cursor-pointer border ${
+                className={`btn-tactile flex items-center justify-center gap-1 min-w-9 px-2.5 xl:px-3 h-9 xl:h-10 rounded-full text-xs xl:text-sm font-semibold whitespace-nowrap shrink-0 cursor-pointer border ${
                   activeTab === 'parent'
                     ? 'bg-[#1F2D3A] text-white border-[#1F2D3A]'
                     : 'bg-white/95 text-[#526475] border-[#E6DFD1] hover:border-[#248F5F] hover:text-[#1F2D3A]'
                 }`}
               >
-                <ShieldCheck className="w-4 h-4" />
+                <ShieldCheck className="w-4 h-4 shrink-0" />
                 <span className="hidden sm:inline">家长</span>
               </button>
             )}
