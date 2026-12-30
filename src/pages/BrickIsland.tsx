@@ -41,7 +41,12 @@ import {
   type BrickShapeId,
   type SavedBrickCreation,
 } from '../data/brickBlueprintsData';
-import { buildBrickBaseplate, buildBrickObject } from '../utils/brickMeshBuilder';
+import {
+  buildBrickBaseplate,
+  buildBrickObject,
+  buildDropFootprintGroup,
+  renderBrickShapeThumbnails,
+} from '../utils/brickMeshBuilder';
 import { useApp } from '../store/AppContext';
 import { PinyinText } from '../components/PinyinText';
 import { playCelebration, playSuccess, playTap, playTryAgain } from '../utils/sound';
@@ -122,8 +127,24 @@ export const BrickIsland: React.FC = () => {
   const [savedCreations, setSavedCreations] = useState<SavedBrickCreation[]>(loadSavedCreations);
   const [saveToast, setSaveToast] = useState<string | null>(null);
 
-  // --- 3D Viewport Controls ---
+  // --- 3D Viewport Controls & Long-Press Drag Feedback ---
   const [autoRotate, setAutoRotate] = useState(false);
+  const [activeDragLabel, setActiveDragLabel] = useState<string | null>(null);
+  const [holdRing, setHoldRing] = useState<{ x: number; y: number } | null>(null);
+  const [paletteDragCursor, setPaletteDragCursor] = useState<{
+    shape: BrickShapeId;
+    x: number;
+    y: number;
+    overCanvas: boolean;
+  } | null>(null);
+  const suppressShapeClickRef = useRef(false);
+  const paletteDragCleanupRef = useRef<(() => void) | null>(null);
+
+  // Real 3D isometric studded thumbnails for all 8 brick shapes (live-updates with color & 90° rotation!)
+  const shapeThumbs = useMemo(
+    () => renderBrickShapeThumbnails(selectedColor, brickRot),
+    [selectedColor, brickRot]
+  );
 
   const blueprint: BrickBlueprint = useMemo(
     () => BRICK_BLUEPRINTS.find((b) => b.id === selectedBpId) || BRICK_BLUEPRINTS[0],
@@ -159,9 +180,12 @@ export const BrickIsland: React.FC = () => {
     }
   }, [savedCreations]);
 
-  // Clean up speech on unmount
+  // Clean up speech & any active drag listeners on unmount
   useEffect(() => {
-    return () => stopSpeaking();
+    return () => {
+      stopSpeaking();
+      paletteDragCleanupRef.current?.();
+    };
   }, []);
 
   const flashBanner = (msg: string) => {
@@ -363,9 +387,9 @@ export const BrickIsland: React.FC = () => {
       }));
     }
 
-    // Free Self-Build mode
+    // Free Self-Build mode (position/rot/color encoded in key so dragged bricks update cleanly in 3D!)
     return freeBricks.map((b) => ({
-      key: b.id,
+      key: `${b.id}@${b.x},${b.y},${b.z},${b.rot},${b.color}`,
       x: b.x,
       y: b.y,
       z: b.z,
@@ -416,6 +440,12 @@ export const BrickIsland: React.FC = () => {
   const zoomCameraRef = useRef<((factor: number) => void) | null>(null);
   const spawnBurstRef = useRef<((pos: [number, number, number]) => void) | null>(null);
   const syncSceneBricksRef = useRef<((specs: RenderBrickSpec[]) => void) | null>(null);
+  const paletteDragRef = useRef<{
+    start: (shape: BrickShapeId) => void;
+    move: (clientX: number, clientY: number) => boolean;
+    end: (clientX: number, clientY: number) => boolean;
+    cancel: () => void;
+  } | null>(null);
 
   useEffect(() => { modeRef.current = mode; }, [mode]);
   useEffect(() => { freeToolRef.current = freeTool; }, [freeTool]);
@@ -504,9 +534,53 @@ export const BrickIsland: React.FC = () => {
     const baseplate = buildBrickBaseplate();
     scene.add(baseplate.group);
 
-    // Dynamic Bricks Container + Animated Drop-In Registry
+    // Dynamic Bricks Container + Active Drag Preview Layer
     const bricksContainer = new THREE.Group();
     scene.add(bricksContainer);
+
+    const dragPreviewContainer = new THREE.Group();
+    scene.add(dragPreviewContainer);
+    let dragHoverGroup: THREE.Group | null = null;
+    let hiddenBrickId: string | null = null;
+    let recentDragDropId: string | null = null;
+
+    const clearDragPreview = () => {
+      while (dragPreviewContainer.children.length > 0) {
+        dragPreviewContainer.remove(dragPreviewContainer.children[0]);
+      }
+      dragHoverGroup = null;
+    };
+
+    const renderDragPreview = (
+      shape: BrickShapeId,
+      color: string,
+      rot: BrickRotation,
+      gx: number,
+      gy: number,
+      gz: number,
+      valid: boolean
+    ) => {
+      clearDragPreview();
+      const baseHoverY = gy * BRICK_HEIGHT + 0.62;
+      const lifted = buildBrickObject({
+        shape,
+        x: gx,
+        y: gy,
+        z: gz,
+        color,
+        rot,
+        highlight: true,
+      });
+      lifted.position.y = baseHoverY;
+      lifted.userData.baseHoverY = baseHoverY;
+      dragPreviewContainer.add(lifted);
+      dragHoverGroup = lifted;
+
+      if (valid) {
+        const pad = buildDropFootprintGroup(shape, gx, gy, gz, rot);
+        dragPreviewContainer.add(pad);
+      }
+    };
 
     interface ActiveBrickEntry {
       spec: RenderBrickSpec;
@@ -526,6 +600,14 @@ export const BrickIsland: React.FC = () => {
             clickableMeshes.push(ch);
           }
         });
+      });
+    };
+
+    const setPlacedBrickVisible = (brickId: string, visible: boolean) => {
+      activeMap.forEach((entry) => {
+        if (entry.spec.brickId === brickId) {
+          entry.group.visible = visible;
+        }
       });
     };
 
@@ -562,9 +644,16 @@ export const BrickIsland: React.FC = () => {
             },
           });
           const basePos = obj.position.clone();
-          const dropProgress = spec.ghost ? 1 : 0;
+          const isJustDragged = Boolean(spec.brickId && spec.brickId === recentDragDropId);
+          if (isJustDragged) {
+            recentDragDropId = null;
+          }
+          const dropProgress = spec.ghost ? 1 : isJustDragged ? 0.56 : 0;
           if (!spec.ghost) {
-            obj.position.y = basePos.y + 2.8;
+            obj.position.y = basePos.y + (isJustDragged ? 0.55 : 2.8);
+          }
+          if (spec.brickId && spec.brickId === hiddenBrickId) {
+            obj.visible = false;
           }
           bricksContainer.add(obj);
           activeMap.set(spec.key, { spec, group: obj, basePos, dropProgress });
@@ -627,10 +716,205 @@ export const BrickIsland: React.FC = () => {
       camera.position.copy(controls.target).add(offset);
     };
 
-    // --- Unified Tap-to-Build / Tap-Ghost-to-Snap vs Drag-to-Rotate ---
+    // --- Unified Tap, Long-Press Drag & Palette Drag vs 360° Orbit ---
     const raycaster = new THREE.Raycaster();
     const pointer = new THREE.Vector2();
-    let downPt: { x: number; y: number } | null = null;
+    const groundPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
+    const planeHitVec = new THREE.Vector3();
+
+    const computeDragTarget = (
+      clientX: number,
+      clientY: number,
+      shape: BrickShapeId,
+      rot: BrickRotation,
+      excludeBrickId?: string
+    ): { x: number; y: number; z: number; valid: boolean } | null => {
+      const rect = renderer.domElement.getBoundingClientRect();
+      if (rect.width <= 0 || rect.height <= 0) return null;
+      pointer.x = ((clientX - rect.left) / rect.width) * 2 - 1;
+      pointer.y = -((clientY - rect.top) / rect.height) * 2 + 1;
+      raycaster.setFromCamera(pointer, camera);
+
+      let hitPt: THREE.Vector3 | null = null;
+      const candidateMeshes = excludeBrickId
+        ? clickableMeshes.filter((m) => m.userData.brickId !== excludeBrickId)
+        : clickableMeshes;
+      const brickHits = raycaster.intersectObjects(candidateMeshes, false);
+      if (brickHits.length > 0) {
+        hitPt = brickHits[0].point.clone();
+        if (brickHits[0].face) {
+          const worldNorm = brickHits[0].face.normal
+            .clone()
+            .transformDirection(brickHits[0].object.matrixWorld);
+          hitPt.addScaledVector(worldNorm, 0.2);
+        }
+      } else {
+        const baseHits = raycaster.intersectObject(baseplate.hitPlane, false);
+        if (baseHits.length > 0) {
+          hitPt = baseHits[0].point;
+        } else if (raycaster.ray.intersectPlane(groundPlane, planeHitVec)) {
+          hitPt = planeHitVec;
+        }
+      }
+
+      if (!hitPt) return null;
+      const [gx, gz] = clampBrickAnchor(shape, hitPt.x, hitPt.z, rot);
+      const otherBricks = excludeBrickId
+        ? freeBricksRef.current.filter((b) => b.id !== excludeBrickId)
+        : freeBricksRef.current;
+      const stackY = findStackY(otherBricks, shape, gx, gz, rot);
+      return { x: gx, y: Math.min(stackY, 9), z: gz, valid: stackY < 10 };
+    };
+
+    const activePointers = new Set<number>();
+    let downPt: { x: number; y: number; pointerId: number } | null = null;
+    let pendingHold: {
+      timer: number;
+      pointerId: number;
+      startX: number;
+      startY: number;
+      piece: BrickPiece;
+    } | null = null;
+
+    let canvasDrag: {
+      pointerId: number;
+      piece: BrickPiece;
+      targetX: number;
+      targetY: number;
+      targetZ: number;
+      valid: boolean;
+    } | null = null;
+
+    let paletteDrag: {
+      shape: BrickShapeId;
+      color: string;
+      rot: BrickRotation;
+      overCanvas: boolean;
+      targetX: number;
+      targetY: number;
+      targetZ: number;
+      valid: boolean;
+    } | null = null;
+
+    const cancelPendingHold = () => {
+      if (pendingHold) {
+        window.clearTimeout(pendingHold.timer);
+        pendingHold = null;
+        setHoldRing(null);
+      }
+    };
+
+    const abortCanvasDrag = () => {
+      if (!canvasDrag) return;
+      const pieceId = canvasDrag.piece.id;
+      canvasDrag = null;
+      hiddenBrickId = null;
+      clearDragPreview();
+      setPlacedBrickVisible(pieceId, true);
+      controls.enabled = true;
+      setActiveDragLabel(null);
+    };
+
+    paletteDragRef.current = {
+      start(shape: BrickShapeId) {
+        cancelPendingHold();
+        abortCanvasDrag();
+        controls.enabled = false;
+        paletteDrag = {
+          shape,
+          color: selectedColorRef.current,
+          rot: brickRotRef.current,
+          overCanvas: false,
+          targetX: 0,
+          targetY: 0,
+          targetZ: 0,
+          valid: false,
+        };
+        clearDragPreview();
+      },
+      move(clientX: number, clientY: number) {
+        if (!paletteDrag) return false;
+        const rect = renderer.domElement.getBoundingClientRect();
+        const inside =
+          clientX >= rect.left &&
+          clientX <= rect.right &&
+          clientY >= rect.top &&
+          clientY <= rect.bottom;
+        if (!inside) {
+          if (paletteDrag.overCanvas) {
+            paletteDrag.overCanvas = false;
+            clearDragPreview();
+            setActiveDragLabel(`✋ 拖到上方 3D 底板上松手摆放「${getShapeName(paletteDrag.shape)}」`);
+          }
+          return false;
+        }
+        const res = computeDragTarget(clientX, clientY, paletteDrag.shape, paletteDrag.rot);
+        if (!res) return false;
+        const changed =
+          !paletteDrag.overCanvas ||
+          res.x !== paletteDrag.targetX ||
+          res.y !== paletteDrag.targetY ||
+          res.z !== paletteDrag.targetZ ||
+          res.valid !== paletteDrag.valid;
+        paletteDrag.overCanvas = true;
+        paletteDrag.targetX = res.x;
+        paletteDrag.targetY = res.y;
+        paletteDrag.targetZ = res.z;
+        paletteDrag.valid = res.valid;
+        if (changed) {
+          renderDragPreview(
+            paletteDrag.shape,
+            paletteDrag.color,
+            paletteDrag.rot,
+            res.x,
+            res.y,
+            res.z,
+            res.valid
+          );
+          setActiveDragLabel(
+            res.valid
+              ? `✋ 拖动中：移动「${getShapeName(paletteDrag.shape)}」到目标格子，松手落位`
+              : '⚠️ 这里已叠满 10 层，移到旁边松手'
+          );
+        }
+        return true;
+      },
+      end(clientX: number, clientY: number) {
+        if (!paletteDrag) return false;
+        this.move(clientX, clientY);
+        const pd = paletteDrag;
+        paletteDrag = null;
+        clearDragPreview();
+        controls.enabled = true;
+        setActiveDragLabel(null);
+
+        if (pd.overCanvas && pd.valid) {
+          const newId = `fb-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+          recentDragDropId = newId;
+          const newBrick: BrickPiece = {
+            id: newId,
+            x: pd.targetX,
+            y: pd.targetY,
+            z: pd.targetZ,
+            shape: pd.shape,
+            color: pd.color,
+            rot: pd.rot,
+          };
+          playSuccess();
+          setFreeBricks((prev) => [...prev, newBrick].slice(-140));
+          const { cx, cz } = getBrickCenter(pd.shape, pd.targetX, pd.targetZ, pd.rot);
+          spawnBurstRef.current?.([cx, pd.targetY * BRICK_HEIGHT + 0.45, cz]);
+          return true;
+        }
+        return false;
+      },
+      cancel() {
+        paletteDrag = null;
+        clearDragPreview();
+        controls.enabled = true;
+        setActiveDragLabel(null);
+      },
+    };
 
     const handleTap = (clientX: number, clientY: number) => {
       const rect = renderer.domElement.getBoundingClientRect();
@@ -713,19 +997,172 @@ export const BrickIsland: React.FC = () => {
     };
 
     const onPointerDown = (e: PointerEvent) => {
-      downPt = { x: e.clientX, y: e.clientY };
+      if (e.pointerType === 'mouse' && e.button !== 0) return;
+      activePointers.add(e.pointerId);
+      // Multi-touch (pinch zoom) cancels hold/drag cleanly
+      if (activePointers.size > 1) {
+        cancelPendingHold();
+        abortCanvasDrag();
+        downPt = null;
+        return;
+      }
+
+      downPt = { x: e.clientX, y: e.clientY, pointerId: e.pointerId };
+
+      // Long-press any placed 3D brick in Free Build mode to pick up & drag!
+      if (modeRef.current === 'free' && freeToolRef.current === 'build') {
+        const rect = renderer.domElement.getBoundingClientRect();
+        pointer.x = ((e.clientX - rect.left) / rect.width) * 2 - 1;
+        pointer.y = -((e.clientY - rect.top) / rect.height) * 2 + 1;
+        raycaster.setFromCamera(pointer, camera);
+        const hits = raycaster.intersectObjects(clickableMeshes, false);
+        const brickId = hits[0]?.object.userData.brickId as string | undefined;
+        if (brickId) {
+          const piece = freeBricksRef.current.find((b) => b.id === brickId);
+          if (piece) {
+            setHoldRing({ x: e.clientX - rect.left, y: e.clientY - rect.top });
+            const pointerId = e.pointerId;
+            const timer = window.setTimeout(() => {
+              if (!pendingHold || pendingHold.pointerId !== pointerId) return;
+              pendingHold = null;
+              setHoldRing(null);
+              downPt = null;
+              controls.enabled = false;
+              hiddenBrickId = piece.id;
+              setPlacedBrickVisible(piece.id, false);
+              canvasDrag = {
+                pointerId,
+                piece,
+                targetX: piece.x,
+                targetY: piece.y,
+                targetZ: piece.z,
+                valid: true,
+              };
+              renderDragPreview(piece.shape, piece.color, piece.rot, piece.x, piece.y, piece.z, true);
+              setActiveDragLabel(`✋ 拖动中：移动「${getShapeName(piece.shape)}」，松手落位`);
+              playTap();
+              try {
+                navigator.vibrate?.(18);
+              } catch {
+                // ignore unsupported vibrate
+              }
+            }, 280);
+            pendingHold = { timer, pointerId, startX: e.clientX, startY: e.clientY, piece };
+          }
+        }
+      }
     };
-    const onPointerUp = (e: PointerEvent) => {
-      if (!downPt) return;
-      const d = Math.hypot(e.clientX - downPt.x, e.clientY - downPt.y);
-      downPt = null;
-      if (d <= 9) {
-        handleTap(e.clientX, e.clientY);
+
+    const onWindowPointerMove = (e: PointerEvent) => {
+      if (pendingHold && e.pointerId === pendingHold.pointerId) {
+        if (Math.hypot(e.clientX - pendingHold.startX, e.clientY - pendingHold.startY) > 10) {
+          // User started orbiting 3D camera — cancel long-press immediately!
+          cancelPendingHold();
+        }
+        return;
+      }
+
+      if (canvasDrag && e.pointerId === canvasDrag.pointerId) {
+        const res = computeDragTarget(
+          e.clientX,
+          e.clientY,
+          canvasDrag.piece.shape,
+          canvasDrag.piece.rot,
+          canvasDrag.piece.id
+        );
+        if (
+          res &&
+          (res.x !== canvasDrag.targetX ||
+            res.y !== canvasDrag.targetY ||
+            res.z !== canvasDrag.targetZ ||
+            res.valid !== canvasDrag.valid)
+        ) {
+          canvasDrag.targetX = res.x;
+          canvasDrag.targetY = res.y;
+          canvasDrag.targetZ = res.z;
+          canvasDrag.valid = res.valid;
+          renderDragPreview(
+            canvasDrag.piece.shape,
+            canvasDrag.piece.color,
+            canvasDrag.piece.rot,
+            res.x,
+            res.y,
+            res.z,
+            res.valid
+          );
+          setActiveDragLabel(
+            res.valid
+              ? `✋ 拖动中：移动「${getShapeName(canvasDrag.piece.shape)}」，松手落位`
+              : '⚠️ 这里已叠满 10 层，移到旁边松手'
+          );
+        }
+      }
+    };
+
+    const onWindowPointerEnd = (e: PointerEvent) => {
+      activePointers.delete(e.pointerId);
+      if (pendingHold && e.pointerId === pendingHold.pointerId) {
+        cancelPendingHold();
+      }
+
+      if (canvasDrag && e.pointerId === canvasDrag.pointerId) {
+        const drag = canvasDrag;
+        canvasDrag = null;
+        clearDragPreview();
+        controls.enabled = true;
+        setActiveDragLabel(null);
+        hiddenBrickId = null;
+
+        const moved =
+          drag.targetX !== drag.piece.x ||
+          drag.targetY !== drag.piece.y ||
+          drag.targetZ !== drag.piece.z;
+
+        if (e.type === 'pointerup' && drag.valid && moved) {
+          recentDragDropId = drag.piece.id;
+          setFreeBricks((prev) =>
+            prev.map((b) =>
+              b.id === drag.piece.id
+                ? { ...b, x: drag.targetX, y: drag.targetY, z: drag.targetZ }
+                : b
+            )
+          );
+          playSuccess();
+          const { cx, cz } = getBrickCenter(
+            drag.piece.shape,
+            drag.targetX,
+            drag.targetZ,
+            drag.piece.rot
+          );
+          spawnBurstRef.current?.([cx, drag.targetY * BRICK_HEIGHT + 0.45, cz]);
+        } else {
+          setPlacedBrickVisible(drag.piece.id, true);
+          if (e.type === 'pointerup') playTap();
+        }
+        downPt = null;
+        return;
+      }
+
+      if (downPt && e.pointerId === downPt.pointerId) {
+        const d = Math.hypot(e.clientX - downPt.x, e.clientY - downPt.y);
+        downPt = null;
+        if (e.type === 'pointerup' && d <= 9) {
+          handleTap(e.clientX, e.clientY);
+        }
+      }
+    };
+
+    const onTouchMovePrevent = (e: TouchEvent) => {
+      if (canvasDrag || pendingHold || paletteDrag) {
+        e.preventDefault();
       }
     };
 
     renderer.domElement.addEventListener('pointerdown', onPointerDown);
-    renderer.domElement.addEventListener('pointerup', onPointerUp);
+    renderer.domElement.addEventListener('touchmove', onTouchMovePrevent, { passive: false });
+    window.addEventListener('pointermove', onWindowPointerMove);
+    window.addEventListener('pointerup', onWindowPointerEnd);
+    window.addEventListener('pointercancel', onWindowPointerEnd);
 
     const onResize = () => {
       if (!container) return;
@@ -789,6 +1226,11 @@ export const BrickIsland: React.FC = () => {
         }
       });
 
+      // Gentle floating bob for lifted dragged 3D brick!
+      if (dragHoverGroup && typeof dragHoverGroup.userData.baseHoverY === 'number') {
+        dragHoverGroup.position.y = dragHoverGroup.userData.baseHoverY + Math.sin(t * 7.2) * 0.055;
+      }
+
       // Update star-burst particles
       for (let i = sparkles.length - 1; i >= 0; i--) {
         const sp = sparkles[i];
@@ -811,14 +1253,133 @@ export const BrickIsland: React.FC = () => {
 
     return () => {
       cancelAnimationFrame(rafId);
+      cancelPendingHold();
       ro.disconnect();
       renderer.domElement.removeEventListener('pointerdown', onPointerDown);
-      renderer.domElement.removeEventListener('pointerup', onPointerUp);
+      renderer.domElement.removeEventListener('touchmove', onTouchMovePrevent);
+      window.removeEventListener('pointermove', onWindowPointerMove);
+      window.removeEventListener('pointerup', onWindowPointerEnd);
+      window.removeEventListener('pointercancel', onWindowPointerEnd);
+      paletteDragRef.current = null;
       controls.dispose();
       renderer.dispose();
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  // --- Long-Press (~220ms) or Drag Upward From Any 3D Shape Card Onto the 3D Canvas ---
+  const handleShapePointerDown = (
+    shape: BrickShapeId,
+    e: React.PointerEvent<HTMLButtonElement>
+  ) => {
+    if (e.pointerType === 'mouse' && e.button !== 0) return;
+    paletteDragCleanupRef.current?.();
+
+    const pointerId = e.pointerId;
+    const startX = e.clientX;
+    const startY = e.clientY;
+    const isTouch = e.pointerType === 'touch';
+    let dragStarted = false;
+    let finished = false;
+
+    const startPaletteDrag = (curX: number, curY: number) => {
+      if (dragStarted || finished) return;
+      dragStarted = true;
+      suppressShapeClickRef.current = true;
+      setFreeTool('build');
+      setSelectedShape(shape);
+      playTap();
+      try {
+        navigator.vibrate?.(16);
+      } catch {
+        // ignore unsupported vibrate
+      }
+      paletteDragRef.current?.start(shape);
+      const over = paletteDragRef.current?.move(curX, curY) ?? false;
+      setPaletteDragCursor({
+        shape,
+        x: curX,
+        y: curY - (isTouch ? 44 : 0),
+        overCanvas: over,
+      });
+      if (!over) {
+        setActiveDragLabel(`✋ 拖到上方 3D 底板上松手摆放「${getShapeName(shape)}」`);
+      }
+    };
+
+    const holdTimer = window.setTimeout(() => {
+      startPaletteDrag(startX, startY);
+    }, 220);
+
+    const onTouchMoveLock = (te: TouchEvent) => {
+      if (dragStarted) te.preventDefault();
+    };
+
+    const cleanup = () => {
+      if (finished) return;
+      finished = true;
+      window.clearTimeout(holdTimer);
+      window.removeEventListener('pointermove', onMove);
+      window.removeEventListener('pointerup', onUp);
+      window.removeEventListener('pointercancel', onCancel);
+      window.removeEventListener('touchmove', onTouchMoveLock);
+      if (paletteDragCleanupRef.current === cleanup) {
+        paletteDragCleanupRef.current = null;
+      }
+    };
+
+    const onMove = (me: PointerEvent) => {
+      if (me.pointerId !== pointerId) return;
+      const dx = me.clientX - startX;
+      const dy = me.clientY - startY;
+      if (!dragStarted) {
+        if (dy < -16) {
+          window.clearTimeout(holdTimer);
+          startPaletteDrag(me.clientX, me.clientY);
+          return;
+        }
+        if (Math.hypot(dx, dy) > 16) {
+          cleanup();
+        }
+        return;
+      }
+      const over = paletteDragRef.current?.move(me.clientX, me.clientY) ?? false;
+      setPaletteDragCursor({
+        shape,
+        x: me.clientX,
+        y: me.clientY - (isTouch ? 44 : 0),
+        overCanvas: over,
+      });
+    };
+
+    const onUp = (ue: PointerEvent) => {
+      if (ue.pointerId !== pointerId) return;
+      cleanup();
+      if (dragStarted) {
+        paletteDragRef.current?.end(ue.clientX, ue.clientY);
+        setPaletteDragCursor(null);
+        window.setTimeout(() => {
+          suppressShapeClickRef.current = false;
+        }, 80);
+      }
+    };
+
+    const onCancel = (ce: PointerEvent) => {
+      if (ce.pointerId !== pointerId) return;
+      cleanup();
+      if (dragStarted) {
+        paletteDragRef.current?.cancel();
+        setPaletteDragCursor(null);
+        suppressShapeClickRef.current = false;
+      }
+    };
+
+    paletteDragCleanupRef.current = cleanup;
+    window.addEventListener('pointermove', onMove);
+    window.addEventListener('pointerup', onUp);
+    window.addEventListener('pointercancel', onCancel);
+    window.addEventListener('touchmove', onTouchMoveLock, { passive: false });
+  };
 
   const totalBpBricks = countBlueprintBricks(blueprint);
   const completedInCurrentStep = bpFinished ? currentStepObj.bricks.length : placedInStep.length;
@@ -908,8 +1469,29 @@ export const BrickIsland: React.FC = () => {
 
       {/* Main 3D Interactive Studio Stage */}
       <div className="rounded-[2rem] overflow-hidden border-2 border-white shadow-xl bg-[#E3F4FF]">
-        <div className="relative w-full h-[335px] sm:h-[430px] select-none touch-none overflow-hidden">
+        <div
+          className="relative w-full h-[335px] sm:h-[430px] select-none touch-none overflow-hidden"
+          style={{ WebkitTouchCallout: 'none' }}
+          onContextMenu={(e) => e.preventDefault()}
+        >
           <div ref={mountRef} className="w-full h-full cursor-grab active:cursor-grabbing" />
+
+          {/* Subtle Long-Press Hold Ring Indicator */}
+          {holdRing && (
+            <div
+              className="pointer-events-none absolute z-30 -translate-x-1/2 -translate-y-1/2"
+              style={{ left: holdRing.x, top: holdRing.y }}
+            >
+              <div className="w-12 h-12 rounded-full border-[3px] border-[#F59E0B] bg-[#FEF08A]/35 animate-ping" />
+            </div>
+          )}
+
+          {/* Active Drag Status Pill */}
+          {activeDragLabel && (
+            <div className="pointer-events-none absolute top-13 left-1/2 -translate-x-1/2 z-30 px-3.5 py-1.5 rounded-full bg-[#E06D14] text-white text-xs sm:text-sm font-black shadow-lg whitespace-nowrap border-2 border-[#FEF08A]">
+              {activeDragLabel}
+            </div>
+          )}
 
           {/* Top-Left Live Status Badge */}
           <div className="pointer-events-none absolute top-3 left-3 z-20 flex flex-wrap items-center gap-1.5 max-w-[65%]">
@@ -999,7 +1581,7 @@ export const BrickIsland: React.FC = () => {
           <div className="pointer-events-none hidden sm:inline-flex absolute bottom-2.5 right-2.5 z-20 items-center gap-1 px-2.5 py-1 rounded-full bg-[#FFFDF7]/88 border border-[#E6DFD1] text-[11px] font-bold text-[#526475]">
             {mode === 'guided' && '🖐️ 拖动 3D 旋转 · 直接点发光虚影拼积木'}
             {mode === 'demo' && '🖐️ 拖动 360° 观察 · 下方拖动爆炸滑块拆解层次'}
-            {mode === 'free' && '🖐️ 拖动旋转 · 轻点底板或积木顶面自动堆叠'}
+            {mode === 'free' && '🖐️ 长按积木或形状卡可拖动摆放 · 轻点放置 · 滑屏 360° 旋转'}
           </div>
 
           {/* Floating Feedback Toast */}
@@ -1414,29 +1996,47 @@ export const BrickIsland: React.FC = () => {
               </div>
             </div>
 
-            {/* 8 Brick Shapes Picker */}
+            {/* 8 Real 3D Isometric Brick Shapes Picker (Tap or Long-Press & Drag onto Board!) */}
             <div className="space-y-1.5">
-              <div className="text-[11px] font-extrabold text-[#64748B]">选形状（点底板或已有积木顶面自动堆叠）</div>
+              <div className="flex items-center justify-between gap-2 text-[11px] font-extrabold text-[#64748B]">
+                <span>选立体形状（轻点选中，长按形状卡或场上积木可直接拖动摆放）</span>
+              </div>
               <div className="grid grid-cols-4 sm:grid-cols-8 gap-1.5">
                 {BRICK_SHAPES.map((sh) => {
                   const active = selectedShape === sh.id && freeTool === 'build';
+                  const thumb = shapeThumbs[sh.id];
                   return (
                     <button
                       key={sh.id}
                       type="button"
+                      onPointerDown={(e) => handleShapePointerDown(sh.id, e)}
+                      onContextMenu={(e) => e.preventDefault()}
+                      style={{ WebkitTouchCallout: 'none' }}
                       onClick={() => {
+                        if (suppressShapeClickRef.current) return;
                         playTap();
                         setFreeTool('build');
                         setSelectedShape(sh.id);
                       }}
-                      className={`btn-tactile flex flex-col items-center justify-center py-2 px-1 rounded-2xl border-2 cursor-pointer transition ${
+                      className={`btn-tactile touch-none select-none flex flex-col items-center justify-center py-1.5 px-1 rounded-2xl border-2 cursor-grab active:cursor-grabbing transition ${
                         active
-                          ? 'bg-[#ECF9F2] border-[#248F5F] scale-[1.03] shadow-xs'
-                          : 'bg-white border-[#EDE6D6]'
+                          ? 'bg-[#ECF9F2] border-[#248F5F] scale-[1.03] shadow-sm ring-2 ring-[#248F5F]/20'
+                          : 'bg-white border-[#EDE6D6] hover:border-[#248F5F]/45'
                       }`}
                     >
-                      <span className="text-lg leading-none">{sh.emoji}</span>
-                      <span className="mt-1 text-[11px] font-extrabold text-[#1F2D3A] whitespace-nowrap">
+                      <div className="w-11 h-11 sm:w-12 sm:h-12 rounded-xl bg-gradient-to-b from-[#E5F3FF] to-[#F7FBFF] border border-[#D8EAFB]/80 flex items-center justify-center overflow-hidden pointer-events-none">
+                        {thumb ? (
+                          <img
+                            src={thumb}
+                            alt={sh.name}
+                            draggable={false}
+                            className="w-10 h-10 sm:w-11 sm:h-11 object-contain drop-shadow-[0_3px_4px_rgba(15,23,42,0.22)] select-none pointer-events-none"
+                          />
+                        ) : (
+                          <span className="text-lg leading-none">{sh.emoji}</span>
+                        )}
+                      </div>
+                      <span className="mt-1 text-[11px] font-extrabold text-[#1F2D3A] whitespace-nowrap pointer-events-none">
                         {sh.shortName}
                       </span>
                     </button>
@@ -1544,6 +2144,29 @@ export const BrickIsland: React.FC = () => {
             ))}
           </div>
         </section>
+      )}
+      {/* Floating 3D Brick Ghost Cursor While Dragging From Shape Palette Toward the 3D Stage */}
+      {paletteDragCursor && !paletteDragCursor.overCanvas && (
+        <div
+          className="pointer-events-none fixed z-50 -translate-x-1/2 -translate-y-1/2 flex flex-col items-center"
+          style={{ left: paletteDragCursor.x, top: paletteDragCursor.y }}
+        >
+          <div className="w-16 h-16 rounded-2xl bg-[#FFFDF7]/95 border-[3px] border-[#E06D14] shadow-2xl flex items-center justify-center ring-4 ring-[#FEF08A]/70">
+            {shapeThumbs[paletteDragCursor.shape] ? (
+              <img
+                src={shapeThumbs[paletteDragCursor.shape]}
+                alt=""
+                draggable={false}
+                className="w-14 h-14 object-contain drop-shadow-[0_4px_6px_rgba(15,23,42,0.28)]"
+              />
+            ) : (
+              <span className="text-2xl">🧱</span>
+            )}
+          </div>
+          <span className="mt-1 px-2.5 py-0.5 rounded-full bg-[#1F2D3A]/90 text-[#FDE68A] text-[10px] font-black whitespace-nowrap shadow-md">
+            拖到上方底板松手
+          </span>
+        </div>
       )}
     </div>
   );

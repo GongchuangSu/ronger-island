@@ -3,6 +3,7 @@ import {
   BOARD_MAX,
   BOARD_MIN,
   BRICK_HEIGHT,
+  BRICK_SHAPES,
   BRICK_UNIT,
   getBrickCells,
   getBrickCenter,
@@ -93,6 +94,26 @@ export function createGhostMaterial(color: string): THREE.MeshStandardMaterial {
   });
 }
 
+const edgeGeoCache = new WeakMap<THREE.BufferGeometry, THREE.EdgesGeometry>();
+function getEdgesGeometry(geo: THREE.BufferGeometry): THREE.EdgesGeometry {
+  let e = edgeGeoCache.get(geo);
+  if (!e) {
+    e = new THREE.EdgesGeometry(geo, 25);
+    edgeGeoCache.set(geo, e);
+  }
+  return e;
+}
+const GHOST_EDGE_MAT = new THREE.LineBasicMaterial({
+  color: '#FEF08A',
+  transparent: true,
+  opacity: 0.92,
+});
+const HIGHLIGHT_EDGE_MAT = new THREE.LineBasicMaterial({
+  color: '#FDE047',
+  transparent: true,
+  opacity: 0.95,
+});
+
 /** Build a single 3D studded LEGO-like brick Group positioned cleanly at grid (x, y, z) */
 export function buildBrickObject(params: {
   shape: BrickShapeId;
@@ -102,9 +123,10 @@ export function buildBrickObject(params: {
   color: string;
   rot?: BrickRotation;
   ghost?: boolean;
+  highlight?: boolean;
   userData?: Record<string, unknown>;
 }): THREE.Group {
-  const { shape, x, y, z, color, rot = 0, ghost = false, userData } = params;
+  const { shape, x, y, z, color, rot = 0, ghost = false, highlight = false, userData } = params;
   const g = new THREE.Group();
   const mat = ghost ? createGhostMaterial(color) : getSolidMaterial(color);
 
@@ -159,14 +181,15 @@ export function buildBrickObject(params: {
     }
   }
 
-  // Wireframe glow edges on ghost bricks so kids immediately spot where to tap!
-  if (ghost) {
+  // Wireframe glow edges on ghost bricks & lifted/dragged bricks!
+  if (ghost || highlight) {
     const edges = new THREE.LineSegments(
-      new THREE.EdgesGeometry(bodyMesh.geometry, 25),
-      new THREE.LineBasicMaterial({ color: '#FEF08A', transparent: true, opacity: 0.92 })
+      getEdgesGeometry(bodyMesh.geometry),
+      ghost ? GHOST_EDGE_MAT : HIGHLIGHT_EDGE_MAT
     );
     edges.position.copy(bodyMesh.position);
     edges.rotation.copy(bodyMesh.rotation);
+    if (highlight) edges.scale.setScalar(1.025);
     g.add(edges);
   }
 
@@ -239,4 +262,125 @@ export function buildBrickBaseplate(): {
   group.add(hitPlane);
 
   return { group, hitPlane };
+}
+
+/**
+ * Reusable single offscreen WebGLRenderer that renders crisp 3D isometric
+ * thumbnails of all 8 studded brick shapes in the currently chosen color & rotation.
+ * Zero extra WebGL context churn; cached by `${color}|${rot}`!
+ */
+let thumbRenderer: THREE.WebGLRenderer | null = null;
+const thumbCache = new Map<string, Record<BrickShapeId, string>>();
+
+export function renderBrickShapeThumbnails(
+  color: string,
+  rot: BrickRotation = 0
+): Record<BrickShapeId, string> {
+  const cacheKey = `${color.toLowerCase()}|${rot}`;
+  const cached = thumbCache.get(cacheKey);
+  if (cached) return cached;
+
+  const result = {} as Record<BrickShapeId, string>;
+  try {
+    if (!thumbRenderer) {
+      thumbRenderer = new THREE.WebGLRenderer({
+        antialias: true,
+        alpha: true,
+        preserveDrawingBuffer: true,
+      });
+      thumbRenderer.setSize(128, 128);
+      thumbRenderer.setPixelRatio(1);
+      thumbRenderer.setClearColor(0x000000, 0);
+      thumbRenderer.toneMapping = THREE.ACESFilmicToneMapping;
+      thumbRenderer.toneMappingExposure = 1.15;
+    }
+
+    const scene = new THREE.Scene();
+    const hemi = new THREE.HemisphereLight('#FFFFFF', '#CBD5E1', 1.25);
+    scene.add(hemi);
+    const keyLight = new THREE.DirectionalLight('#FFF7E0', 1.4);
+    keyLight.position.set(4, 7, 5);
+    scene.add(keyLight);
+    const rimLight = new THREE.DirectionalLight('#BFDBFE', 0.65);
+    rimLight.position.set(-5, 3, -4);
+    scene.add(rimLight);
+
+    const camera = new THREE.PerspectiveCamera(34, 1, 0.1, 40);
+
+    for (const meta of BRICK_SHAPES) {
+      const obj = buildBrickObject({
+        shape: meta.id,
+        x: 0,
+        y: 0,
+        z: 0,
+        color,
+        rot,
+      });
+      // Center bounding box cleanly in frame
+      const box = new THREE.Box3().setFromObject(obj);
+      const center = new THREE.Vector3();
+      const size = new THREE.Vector3();
+      box.getCenter(center);
+      box.getSize(size);
+      obj.position.sub(center);
+      scene.add(obj);
+
+      const maxDim = Math.max(size.x * 0.86, size.y, size.z * 0.86, 1.12);
+      const dist = maxDim * 1.82;
+      camera.position.set(dist * 0.78, dist * 0.68, dist * 0.88);
+      camera.lookAt(0, -0.04, 0);
+
+      thumbRenderer.clear();
+      thumbRenderer.render(scene, camera);
+      result[meta.id] = thumbRenderer.domElement.toDataURL('image/png');
+      scene.remove(obj);
+    }
+
+    if (thumbCache.size > 40) {
+      const firstKey = thumbCache.keys().next().value;
+      if (firstKey) thumbCache.delete(firstKey);
+    }
+    thumbCache.set(cacheKey, result);
+  } catch {
+    // Graceful empty fallback if WebGL unavailable
+  }
+  return result;
+}
+
+const DROP_PAD_GEO = (() => {
+  const g = new THREE.PlaneGeometry(0.92, 0.92);
+  g.rotateX(-Math.PI / 2);
+  return g;
+})();
+const DROP_PAD_EDGES_GEO = new THREE.EdgesGeometry(DROP_PAD_GEO);
+const DROP_PAD_MAT = new THREE.MeshBasicMaterial({
+  color: '#FACC15',
+  transparent: true,
+  opacity: 0.58,
+  side: THREE.DoubleSide,
+  depthWrite: false,
+});
+const DROP_BORDER_MAT = new THREE.LineBasicMaterial({ color: '#EA580C' });
+
+/** Build a glowing golden drop-footprint pad showing where a dragged 3D brick will snap */
+export function buildDropFootprintGroup(
+  shape: BrickShapeId,
+  x: number,
+  y: number,
+  z: number,
+  rot: BrickRotation
+): THREE.Group {
+  const g = new THREE.Group();
+  const cells = getBrickCells(shape, x, z, rot);
+
+  for (const [cx, cz] of cells) {
+    const pad = new THREE.Mesh(DROP_PAD_GEO, DROP_PAD_MAT);
+    pad.position.set(cx * BRICK_UNIT, y * BRICK_HEIGHT + 0.03, cz * BRICK_UNIT);
+    g.add(pad);
+    const edges = new THREE.LineSegments(DROP_PAD_EDGES_GEO, DROP_BORDER_MAT);
+    edges.position.copy(pad.position);
+    edges.position.y += 0.01;
+    g.add(edges);
+  }
+  return g;
 }
