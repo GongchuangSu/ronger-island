@@ -98,8 +98,10 @@ ruby.pinyin-ruby.pinyin-accent rt {
     border-color 180ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 
-.btn-tactile:hover:not(:disabled) {
-  transform: translateY(-2px);
+@media (hover: hover) and (pointer: fine) {
+  .btn-tactile:hover:not(:disabled) {
+    transform: translateY(-2px);
+  }
 }
 
 .btn-tactile:active:not(:disabled) {

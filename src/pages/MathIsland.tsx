@@ -591,7 +591,7 @@ export const MathIsland: React.FC = () => {
           <div className="order-1 lg:order-2 lg:col-span-8 bg-white rounded-[2rem] p-4 sm:p-7 border border-[#E6DFD1] shadow-sm flex flex-col items-center">
             {/* Compact Mobile Level & Controls Bar */}
             <div className="lg:hidden w-full mb-3.5 space-y-2.5">
-              <div className="no-scrollbar flex gap-2 overflow-x-auto pb-1">
+              <div className="no-scrollbar flex gap-2 overflow-x-auto py-1 px-0.5">
                 {SUDOKU_PRESETS.map((p, idx) => {
                   const active = idx === presetIdx;
                   return (

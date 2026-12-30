@@ -382,7 +382,7 @@ export const EnglishCorner: React.FC = () => {
       {/* SUBTAB 2: THEMED VOCABULARY */}
       {subTab === 'words' && (
         <div>
-          <div className="no-scrollbar flex gap-2.5 overflow-x-auto pb-2 mb-5 -mx-4 px-4 sm:mx-0 sm:px-0">
+          <div className="no-scrollbar flex gap-2.5 overflow-x-auto pt-1 pb-2 mb-5 -mx-4 px-4 sm:mx-0 sm:px-0">
             {ENGLISH_CATEGORIES.map((cat) => {
               const active = cat.id === categoryId;
               return (

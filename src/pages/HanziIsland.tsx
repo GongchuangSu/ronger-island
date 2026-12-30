@@ -748,7 +748,7 @@ export const HanziIsland: React.FC = () => {
       </div>
 
       {/* Island Theme Selector (Segmented Tabs) */}
-      <div className="no-scrollbar flex gap-2.5 overflow-x-auto pb-2 mb-5 -mx-4 px-4 sm:mx-0 sm:px-0">
+      <div className="no-scrollbar flex gap-2.5 overflow-x-auto pt-1 pb-2 mb-5 -mx-4 px-4 sm:mx-0 sm:px-0">
         {HANZI_ISLANDS.map((island) => {
           const isSelected = island.id === selectedIslandId;
           const charsInThis = HANZI_LIST.filter((c) => c.islandId === island.id);

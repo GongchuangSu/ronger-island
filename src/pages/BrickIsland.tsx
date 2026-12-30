@@ -1415,7 +1415,7 @@ export const BrickIsland: React.FC = () => {
                 key={tab.id}
                 type="button"
                 onClick={() => switchMode(tab.id)}
-                className={`btn-tactile flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl text-xs sm:text-sm font-black whitespace-nowrap cursor-pointer transition ${
+                className={`flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl text-xs sm:text-sm font-black whitespace-nowrap cursor-pointer transition-all active:scale-[0.98] ${
                   active
                     ? 'bg-[#248F5F] text-white shadow-sm'
                     : 'text-[#526475] hover:bg-white/80'
@@ -1431,7 +1431,7 @@ export const BrickIsland: React.FC = () => {
 
       {/* Blueprint Picker Strip (Guided & Dynamic Demo Modes) */}
       {mode !== 'free' && (
-        <div className="flex items-center gap-2 overflow-x-auto no-scrollbar pb-1">
+        <div className="flex items-center gap-2.5 overflow-x-auto no-scrollbar py-1.5 px-1.5 -mx-1.5">
           {BRICK_BLUEPRINTS.map((bp) => {
             const active = bp.id === blueprint.id;
             const done = completedBlueprints.includes(bp.id);
@@ -1442,7 +1442,7 @@ export const BrickIsland: React.FC = () => {
                 onClick={() => selectBlueprint(bp, true)}
                 className={`btn-tactile shrink-0 flex items-center gap-2 px-3.5 py-2 rounded-2xl border-2 text-left cursor-pointer transition ${
                   active
-                    ? 'bg-white border-[#248F5F] shadow-sm scale-[1.02]'
+                    ? 'bg-white border-[#248F5F] shadow-sm ring-2 ring-[#248F5F]/20'
                     : 'bg-[#FFFDF7] border-[#E6DFD1] hover:border-[#248F5F]/50'
                 }`}
               >
@@ -2020,7 +2020,7 @@ export const BrickIsland: React.FC = () => {
                       }}
                       className={`btn-tactile touch-none select-none flex flex-col items-center justify-center py-1.5 px-1 rounded-2xl border-2 cursor-grab active:cursor-grabbing transition ${
                         active
-                          ? 'bg-[#ECF9F2] border-[#248F5F] scale-[1.03] shadow-sm ring-2 ring-[#248F5F]/20'
+                          ? 'bg-[#ECF9F2] border-[#248F5F] shadow-sm ring-2 ring-[#248F5F]/25'
                           : 'bg-white border-[#EDE6D6] hover:border-[#248F5F]/45'
                       }`}
                     >
@@ -2046,7 +2046,7 @@ export const BrickIsland: React.FC = () => {
             </div>
 
             {/* 10 Vivid Colors Swatches */}
-            <div className="flex items-center gap-2 overflow-x-auto no-scrollbar py-2 px-1">
+            <div className="flex items-center gap-2.5 overflow-x-auto no-scrollbar py-2.5 px-2 -mx-1">
               <span className="text-[11px] font-extrabold text-[#64748B] shrink-0">配色：</span>
               {BRICK_COLORS.map((col) => {
                 const active = selectedColor === col.hex;
