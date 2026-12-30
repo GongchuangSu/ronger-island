@@ -55,6 +55,7 @@ export interface SavedBrickCreation {
   emoji: string;
   bricks: BrickPiece[];
   createdAt: number;
+  thumbnail?: string;
 }
 
 export const BRICK_UNIT = 1.0;

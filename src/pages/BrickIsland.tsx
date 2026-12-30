@@ -2,18 +2,27 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import {
+  ArrowDown,
+  ArrowLeft,
+  ArrowRight,
+  ArrowUp,
   Blocks,
   BookOpen,
+  Camera,
+  Check,
   CheckCircle2,
   ChevronLeft,
   ChevronRight,
+  Copy,
   Eraser,
   Hammer,
   Layers,
   MousePointerClick,
   Pause,
+  Pencil,
   Play,
   Plus,
+  Redo2,
   RotateCcw,
   RotateCw,
   Save,
@@ -55,7 +64,7 @@ import {
 } from '../utils/brickMeshBuilder';
 import { useApp } from '../store/AppContext';
 import { PinyinText } from '../components/PinyinText';
-import { playCelebration, playSuccess, playTap, playTryAgain } from '../utils/sound';
+import { playBrickSnap, playCelebration, playTap, playTryAgain } from '../utils/sound';
 import { speakZh, stopSpeaking } from '../utils/speech';
 
 type StudioMode = 'guided' | 'demo' | 'free';
@@ -118,6 +127,9 @@ export const BrickIsland: React.FC = () => {
   const [guidedStepIdx, setGuidedStepIdx] = useState(0);
   const [placedInStep, setPlacedInStep] = useState<number[]>([]);
   const [bpFinished, setBpFinished] = useState(false);
+  const [guidedChallenge, setGuidedChallenge] = useState(false); // true = pick matching 3D part first!
+  const [pickedPartKey, setPickedPartKey] = useState<string | null>(null);
+  const bpBtnRefs = useRef<Record<string, HTMLButtonElement | null>>({});
 
   // --- Dynamic Demo State ---
   const [demoPlaying, setDemoPlaying] = useState(true);
@@ -125,8 +137,14 @@ export const BrickIsland: React.FC = () => {
   const [demoCount, setDemoCount] = useState(0);
   const [explodeLevel, setExplodeLevel] = useState(0); // 0..100%
 
-  // --- Free Self-Build State ---
+  // --- Free Self-Build State (with full 30-step Undo/Redo history & safe two-stage Clear!) ---
   const [freeBricks, setFreeBricks] = useState<BrickPiece[]>(loadFreeBricks);
+  const [historyPast, setHistoryPast] = useState<BrickPiece[][]>([]);
+  const [historyFuture, setHistoryFuture] = useState<BrickPiece[][]>([]);
+  const [clearArmed, setClearArmed] = useState(false);
+  const clearArmTimerRef = useRef<number | null>(null);
+  const [editingCreationId, setEditingCreationId] = useState<string | null>(null);
+  const [editingCreationName, setEditingCreationName] = useState('');
   const [selectedShape, setSelectedShape] = useState<BrickShapeId>('2x1');
   const [selectedColor, setSelectedColor] = useState<string>(BRICK_COLORS[0].hex);
   const [brickRot, setBrickRot] = useState<BrickRotation>(0);
@@ -193,11 +211,12 @@ export const BrickIsland: React.FC = () => {
     }
   }, [savedCreations]);
 
-  // Clean up speech & any active drag listeners on unmount
+  // Clean up speech & any active drag/timer listeners on unmount
   useEffect(() => {
     return () => {
       stopSpeaking();
       paletteDragCleanupRef.current?.();
+      if (clearArmTimerRef.current) window.clearTimeout(clearArmTimerRef.current);
     };
   }, []);
 
@@ -214,10 +233,18 @@ export const BrickIsland: React.FC = () => {
     setSelectedBpId(bp.id);
     setGuidedStepIdx(0);
     setPlacedInStep([]);
+    setPickedPartKey(null);
     setBpFinished(false);
     setDemoCount(0);
     setDemoPlaying(true);
     setExplodeLevel(0);
+    window.setTimeout(() => {
+      bpBtnRefs.current[bp.id]?.scrollIntoView({
+        inline: 'center',
+        block: 'nearest',
+        behavior: 'smooth',
+      });
+    }, 30);
     if (speak) speakZh(bp.introSpeech);
   };
 
@@ -244,27 +271,52 @@ export const BrickIsland: React.FC = () => {
   };
 
   // --- Guided Mode: Snap a specific ghost brick in current step ---
-  const snapGuidedBrick = (idxInStep?: number) => {
+  const snapGuidedBrick = (idxInStep?: number, fromHelperBtn = false) => {
     if (bpFinished) return;
     const step = blueprint.steps[guidedStepIdx];
     if (!step) return;
 
     let targetIdx = idxInStep;
     if (targetIdx === undefined || placedInStep.includes(targetIdx)) {
-      targetIdx = step.bricks.findIndex((_, i) => !placedInStep.includes(i));
+      if (guidedChallenge && pickedPartKey && !fromHelperBtn) {
+        targetIdx = step.bricks.findIndex(
+          (b, i) => !placedInStep.includes(i) && `${b.shape}|${b.color}` === pickedPartKey
+        );
+      }
+      if (targetIdx === undefined || targetIdx === -1 || placedInStep.includes(targetIdx)) {
+        targetIdx = step.bricks.findIndex((_, i) => !placedInStep.includes(i));
+      }
     }
     if (targetIdx === -1 || targetIdx === undefined) return;
 
+    const brick = step.bricks[targetIdx];
+    // In "找件挑战" mode, verify the child picked the matching 3D part from the tray first!
+    if (guidedChallenge && !fromHelperBtn && idxInStep !== undefined) {
+      const neededKey = `${brick.shape}|${brick.color}`;
+      if (!pickedPartKey) {
+        playTryAgain();
+        flashBanner('👆 先点选下方托盘里对应的 3D 零件，再点发光虚影哦！');
+        return;
+      }
+      if (pickedPartKey !== neededKey) {
+        playTryAgain();
+        flashBanner(
+          `🔍 这里需要「${getColorName(brick.color)}${getShapeName(brick.shape)}」，再从托盘挑一下吧！`
+        );
+        return;
+      }
+    }
+
     const nextPlaced = [...placedInStep, targetIdx];
     setPlacedInStep(nextPlaced);
-    playSuccess();
+    playBrickSnap();
 
-    const brick = step.bricks[targetIdx];
     const { cx, cz } = getBrickCenter(brick.shape, brick.x, brick.z, brick.rot || 0);
     spawnBurstRef.current?.([cx, brick.y * BRICK_HEIGHT + 0.5, cz]);
 
     if (nextPlaced.length >= step.bricks.length) {
       // Completed this step!
+      setPickedPartKey(null);
       if (guidedStepIdx + 1 < blueprint.steps.length) {
         flashBanner(`🎉 完成「${step.title}」！进入下一步！`);
         window.setTimeout(() => {
@@ -273,9 +325,16 @@ export const BrickIsland: React.FC = () => {
         }, 550);
       } else {
         setBpFinished(true);
+        playCelebration();
         recordBlueprintComplete(blueprint.id, blueprint.name);
         speakZh(blueprint.completeSpeech);
       }
+    } else if (guidedChallenge && pickedPartKey) {
+      // Clear picked part once all bricks of that part type in this step are placed
+      const remainingSame = step.bricks.some(
+        (b, i) => !nextPlaced.includes(i) && `${b.shape}|${b.color}` === pickedPartKey
+      );
+      if (!remainingSame) setPickedPartKey(null);
     }
   };
 
@@ -284,6 +343,7 @@ export const BrickIsland: React.FC = () => {
     const clamped = Math.max(0, Math.min(blueprint.steps.length - 1, nextStep));
     setGuidedStepIdx(clamped);
     setPlacedInStep([]);
+    setPickedPartKey(null);
     setBpFinished(false);
     const st = blueprint.steps[clamped];
     if (st) speakZh(`${st.title}。${st.tip}`);
@@ -303,12 +363,55 @@ export const BrickIsland: React.FC = () => {
       if (b) {
         const { cx, cz } = getBrickCenter(b.shape, b.x, b.z, b.rot || 0);
         spawnBurstRef.current?.([cx, b.y * BRICK_HEIGHT + 0.5, cz]);
-        playTap();
+        playBrickSnap();
       }
       setDemoCount((c) => c + 1);
     }, intervalMs);
     return () => window.clearTimeout(timer);
   }, [mode, demoPlaying, demoCount, demoSpeed, flatBlueprintBricks]);
+
+  // --- Undo / Redo History Commit Helper (StrictMode-safe!) ---
+  const commitFreeBricks = (updater: (prev: BrickPiece[]) => BrickPiece[]) => {
+    const prev = freeBricksRef.current;
+    const next = updater(prev);
+    if (next === prev) return;
+    freeBricksRef.current = next;
+    setFreeBricks(next);
+    setHistoryPast((past) => [...past.slice(-29), prev]);
+    setHistoryFuture([]);
+    setClearArmed(false);
+  };
+
+  const undoFreeBricks = () => {
+    if (historyPast.length === 0) return;
+    playTap();
+    const prevSnap = historyPast[historyPast.length - 1];
+    const currSnap = freeBricksRef.current;
+    setHistoryPast((p) => p.slice(0, -1));
+    setHistoryFuture((f) => [currSnap, ...f.slice(0, 29)]);
+    freeBricksRef.current = prevSnap;
+    setFreeBricks(prevSnap);
+    if (selectedBrickIdRef.current && !prevSnap.some((b) => b.id === selectedBrickIdRef.current)) {
+      setSelectedBrickId(null);
+    }
+    setClearArmed(false);
+    flashBanner('↩️ 已撤销上一步操作');
+  };
+
+  const redoFreeBricks = () => {
+    if (historyFuture.length === 0) return;
+    playTap();
+    const nextSnap = historyFuture[0];
+    const currSnap = freeBricksRef.current;
+    setHistoryFuture((f) => f.slice(1));
+    setHistoryPast((p) => [...p.slice(-29), currSnap]);
+    freeBricksRef.current = nextSnap;
+    setFreeBricks(nextSnap);
+    if (selectedBrickIdRef.current && !nextSnap.some((b) => b.id === selectedBrickIdRef.current)) {
+      setSelectedBrickId(null);
+    }
+    flashBanner('↪️ 已重做这一步');
+  };
 
   // --- Load Blueprint into Free Build for Remixing ---
   const remixBlueprintInFreeMode = () => {
@@ -322,7 +425,7 @@ export const BrickIsland: React.FC = () => {
       color: b.color,
       rot: b.rot || 0,
     }));
-    setFreeBricks(converted);
+    commitFreeBricks(() => converted);
     setSelectedBrickId(null);
     setMode('free');
     setAutoRotate(false);
@@ -330,7 +433,76 @@ export const BrickIsland: React.FC = () => {
     flashBanner(`🛠️ 已把「${blueprint.name}」搬进自由工坊，尽情改装吧！`);
   };
 
-  // --- Save Custom Creation ---
+  // --- Export Branded Keepsake Poster PNG ---
+  const handleDownloadPoster = (title: string, brickCount: number, existingThumb?: string) => {
+    const rawImg = existingThumb || captureSnapshotRef.current?.(true);
+    if (!rawImg) {
+      playTryAgain();
+      flashBanner('先搭几块积木再拍照留念吧！');
+      return;
+    }
+    playTap();
+    const img = new Image();
+    img.onload = () => {
+      const cw = 960;
+      const ch = 820;
+      const canvas = document.createElement('canvas');
+      canvas.width = cw;
+      canvas.height = ch;
+      const ctx = canvas.getContext('2d');
+      if (!ctx) return;
+
+      // Warm cream keepsake frame
+      ctx.fillStyle = '#FFFDF7';
+      ctx.fillRect(0, 0, cw, ch);
+      ctx.strokeStyle = '#F5D3A0';
+      ctx.lineWidth = 10;
+      ctx.strokeRect(18, 18, cw - 36, ch - 36);
+
+      // Header band
+      ctx.fillStyle = '#1F2D3A';
+      ctx.font = 'bold 34px "PingFang SC", sans-serif';
+      ctx.fillText(`🧱 ${title}`, 48, 82);
+      ctx.fillStyle = '#248F5F';
+      ctx.font = 'bold 22px "PingFang SC", sans-serif';
+      ctx.fillText(`绒耳奇幻岛 · 3D 积木工坊原创纪念卡 · 共 ${brickCount} 块积木`, 48, 120);
+
+      // 3D Stage Snapshot
+      const px = 48;
+      const py = 148;
+      const pw = cw - 96;
+      const ph = 590;
+      ctx.save();
+      ctx.beginPath();
+      ctx.roundRect(px, py, pw, ph, 28);
+      ctx.clip();
+      const scale = Math.max(pw / img.width, ph / img.height);
+      const dw = img.width * scale;
+      const dh = img.height * scale;
+      ctx.drawImage(img, px + (pw - dw) / 2, py + (ph - dh) / 2, dw, dh);
+      ctx.restore();
+
+      ctx.strokeStyle = '#D8EAFB';
+      ctx.lineWidth = 4;
+      ctx.beginPath();
+      ctx.roundRect(px, py, pw, ph, 28);
+      ctx.stroke();
+
+      // Footer stamp
+      ctx.fillStyle = '#64748B';
+      ctx.font = 'bold 20px "PingFang SC", sans-serif';
+      ctx.fillText('🐰 和小兔子绒绒一起，边玩边学上小学', 48, ch - 38);
+
+      const link = document.createElement('a');
+      link.download = `${title.replace(/\s+/g, '-')}-3D积木纪念照.png`;
+      link.href = canvas.toDataURL('image/png');
+      link.click();
+      flashBanner('📸 3D 积木纪念照已保存！');
+    };
+    img.src = rawImg;
+  };
+
+  // --- Save Custom Creation (with real 3D Snapshot Thumbnail!) ---
   const handleSaveCreation = () => {
     if (freeBricks.length === 0) {
       playTryAgain();
@@ -340,12 +512,14 @@ export const BrickIsland: React.FC = () => {
     playCelebration();
     const emojis = ['🏰', '🚀', '🤖', '🏡', '🌈', '🚗', '🦕', '🎪'];
     const idx = savedCreations.length + 1;
+    const thumbnail = captureSnapshotRef.current?.(false) || undefined;
     const item: SavedBrickCreation = {
       id: `cre-${Date.now()}`,
       name: `我的积木作品 #${idx}`,
       emoji: emojis[(idx - 1) % emojis.length],
       bricks: [...freeBricks],
       createdAt: Date.now(),
+      thumbnail,
     };
     setSavedCreations((prev) => [item, ...prev].slice(0, 12));
     awardStars(2, `保存了原创 3D 积木作品「${item.name}」！`);
@@ -427,19 +601,38 @@ export const BrickIsland: React.FC = () => {
     return last ? last.stepIdx : 0;
   }, [demoCount, flatBlueprintBricks]);
 
-  // Group parts required for the current Guided step (for clean LEGO-style parts list!)
+  // Group parts required for the current Guided step (with real 3D mini brick thumbnails!)
   const currentStepPartsSummary = useMemo(() => {
     if (!currentStepObj) return [];
-    const map = new Map<string, { shape: BrickShapeId; color: string; count: number; done: number }>();
+    const map = new Map<
+      string,
+      { key: string; shape: BrickShapeId; color: string; count: number; done: number; thumb: string }
+    >();
     currentStepObj.bricks.forEach((b, idx) => {
       const k = `${b.shape}|${b.color}`;
-      const existing = map.get(k) || { shape: b.shape, color: b.color, count: 0, done: 0 };
+      let existing = map.get(k);
+      if (!existing) {
+        const thumbs = renderBrickShapeThumbnails(b.color, 0);
+        existing = {
+          key: k,
+          shape: b.shape,
+          color: b.color,
+          count: 0,
+          done: 0,
+          thumb: thumbs[b.shape] || '',
+        };
+        map.set(k, existing);
+      }
       existing.count += 1;
       if (bpFinished || placedInStep.includes(idx)) existing.done += 1;
-      map.set(k, existing);
     });
     return Array.from(map.values());
   }, [currentStepObj, placedInStep, bpFinished]);
+
+  const maxLayerY = useMemo(
+    () => renderSpecs.reduce((m, s) => Math.max(m, s.y), 0),
+    [renderSpecs]
+  );
 
   // =========================================================================
   // THREE.JS 3D BRICK STUDIO SCENE LIFECYCLE
@@ -454,7 +647,9 @@ export const BrickIsland: React.FC = () => {
   const selectedBrickIdRef = useRef(selectedBrickId);
   const autoRotateRef = useRef(autoRotate);
   const explodeRef = useRef(explodeLevel / 100);
+  const maxLayerYRef = useRef(maxLayerY);
   const snapGuidedRef = useRef(snapGuidedBrick);
+  const commitFreeBricksRef = useRef(commitFreeBricks);
 
   const cameraPresetRef = useRef<((preset: CameraPreset) => void) | null>(null);
   const zoomCameraRef = useRef<((factor: number) => void) | null>(null);
@@ -462,6 +657,7 @@ export const BrickIsland: React.FC = () => {
   const syncSceneBricksRef = useRef<((specs: RenderBrickSpec[]) => void) | null>(null);
   const clearHoverGhostRef = useRef<(() => void) | null>(null);
   const refreshHoverGhostRef = useRef<(() => void) | null>(null);
+  const captureSnapshotRef = useRef<((highRes?: boolean) => string | null) | null>(null);
   const paletteDragRef = useRef<{
     start: (shape: BrickShapeId) => void;
     move: (clientX: number, clientY: number) => boolean;
@@ -478,9 +674,11 @@ export const BrickIsland: React.FC = () => {
   useEffect(() => { selectedBrickIdRef.current = selectedBrickId; }, [selectedBrickId]);
   useEffect(() => { autoRotateRef.current = autoRotate; }, [autoRotate]);
   useEffect(() => { explodeRef.current = explodeLevel / 100; }, [explodeLevel]);
+  useEffect(() => { maxLayerYRef.current = maxLayerY; }, [maxLayerY]);
   useEffect(() => { snapGuidedRef.current = snapGuidedBrick; });
+  useEffect(() => { commitFreeBricksRef.current = commitFreeBricks; });
 
-  // --- Direct Selected-Brick Manipulation Actions (Rotate, Stack, Recolor, Nudge, Delete) ---
+  // --- Direct Selected-Brick Manipulation Actions (Rotate, Stack, Duplicate, Recolor, Nudge, Delete) ---
   const rotateSelectedOrNext = (delta: 90 | -90 = 90) => {
     const selId = selectedBrickIdRef.current;
     if (modeRef.current === 'free' && selId) {
@@ -488,7 +686,7 @@ export const BrickIsland: React.FC = () => {
       if (target) {
         const meta = BRICK_SHAPES.find((s) => s.id === target.shape);
         if (meta && !meta.rotatable) {
-          playTap();
+          playBrickSnap();
           const { cx, cz } = getBrickCenter(target.shape, target.x, target.z, target.rot);
           spawnBurstRef.current?.([cx, target.y * BRICK_HEIGHT + 0.55, cz]);
           flashBanner(`✨ 「${meta.name}」四面一样，换长砖/斜坡/拱门旋转更明显哦！`);
@@ -500,9 +698,9 @@ export const BrickIsland: React.FC = () => {
           flashBanner('这里上方空间满啦，先把积木拖到空地再旋转吧！');
           return;
         }
-        playTap();
+        playBrickSnap();
         setBrickRot(res.rot);
-        setFreeBricks((prev) =>
+        commitFreeBricks((prev) =>
           prev.map((b) =>
             b.id === target.id ? { ...b, x: res.x, y: res.y, z: res.z, rot: res.rot } : b
           )
@@ -540,11 +738,87 @@ export const BrickIsland: React.FC = () => {
       color: selectedColorRef.current,
       rot,
     };
-    playSuccess();
-    setFreeBricks((prev) => [...prev, newBrick].slice(-140));
+    playBrickSnap();
+    commitFreeBricks((prev) => [...prev, newBrick].slice(-140));
     setSelectedBrickId(newBrick.id);
     const newCenter = getBrickCenter(shape, gx, gz, rot);
     spawnBurstRef.current?.([newCenter.cx, stackY * BRICK_HEIGHT + 0.45, newCenter.cz]);
+  };
+
+  const duplicateSelectedBrick = () => {
+    const selId = selectedBrickIdRef.current;
+    if (!selId) return;
+    const base = freeBricksRef.current.find((b) => b.id === selId);
+    if (!base) return;
+    const cur = freeBricksRef.current;
+    const isVert = base.rot === 90 || base.rot === 270;
+    const spanX =
+      base.shape === '3x1' || base.shape === 'arch'
+        ? isVert
+          ? 1
+          : 3
+        : base.shape === '2x1'
+          ? isVert
+            ? 1
+            : 2
+          : base.shape === '2x2'
+            ? 2
+            : 1;
+    const spanZ =
+      base.shape === '3x1' || base.shape === 'arch'
+        ? isVert
+          ? 3
+          : 1
+        : base.shape === '2x1'
+          ? isVert
+            ? 2
+            : 1
+          : base.shape === '2x2'
+            ? 2
+            : 1;
+
+    const candidates: [number, number][] = [
+      [base.x + spanX, base.z],
+      [base.x - spanX, base.z],
+      [base.x, base.z + spanZ],
+      [base.x, base.z - spanZ],
+      [base.x, base.z],
+    ];
+
+    let placed: { x: number; y: number; z: number } | null = null;
+    for (const [tx, tz] of candidates) {
+      const [gx, gz] = clampBrickAnchor(base.shape, tx, tz, base.rot);
+      if (gx === base.x && gz === base.z && !(tx === base.x && tz === base.z)) continue;
+      const sy = findStackY(cur, base.shape, gx, gz, base.rot);
+      if (sy < 10 && (sy === base.y || (tx === base.x && tz === base.z))) {
+        placed = { x: gx, y: sy, z: gz };
+        break;
+      }
+      if (!placed && sy < 10) {
+        placed = { x: gx, y: sy, z: gz };
+      }
+    }
+
+    if (!placed) {
+      playTryAgain();
+      flashBanner('周围都摆满啦，先挪出一点空位再复制吧！');
+      return;
+    }
+
+    const clone: BrickPiece = {
+      id: `fb-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+      x: placed.x,
+      y: placed.y,
+      z: placed.z,
+      shape: base.shape,
+      color: base.color,
+      rot: base.rot,
+    };
+    playBrickSnap();
+    commitFreeBricks((prev) => [...prev, clone].slice(-140));
+    setSelectedBrickId(clone.id);
+    const { cx, cz } = getBrickCenter(clone.shape, clone.x, clone.z, clone.rot);
+    spawnBurstRef.current?.([cx, clone.y * BRICK_HEIGHT + 0.45, cz]);
   };
 
   const deleteSelectedBrick = () => {
@@ -555,7 +829,7 @@ export const BrickIsland: React.FC = () => {
     playTap();
     const { cx, cz } = getBrickCenter(target.shape, target.x, target.z, target.rot);
     spawnBurstRef.current?.([cx, target.y * BRICK_HEIGHT + 0.45, cz]);
-    setFreeBricks((prev) => prev.filter((b) => b.id !== selId));
+    commitFreeBricks((prev) => prev.filter((b) => b.id !== selId));
     setSelectedBrickId(null);
   };
 
@@ -569,8 +843,8 @@ export const BrickIsland: React.FC = () => {
     const others = freeBricksRef.current.filter((b) => b.id !== target.id);
     const ny = findStackY(others, target.shape, nx, nz, target.rot);
     if (ny >= 10) return;
-    playTap();
-    setFreeBricks((prev) =>
+    playBrickSnap();
+    commitFreeBricks((prev) =>
       prev.map((b) => (b.id === target.id ? { ...b, x: nx, y: ny, z: nz } : b))
     );
   };
@@ -581,7 +855,7 @@ export const BrickIsland: React.FC = () => {
     if (mode === 'free' && selectedBrickId) {
       const target = freeBricks.find((b) => b.id === selectedBrickId);
       if (target && target.color !== hex) {
-        setFreeBricks((prev) =>
+        commitFreeBricks((prev) =>
           prev.map((b) => (b.id === selectedBrickId ? { ...b, color: hex } : b))
         );
         const { cx, cz } = getBrickCenter(target.shape, target.x, target.z, target.rot);
@@ -592,10 +866,22 @@ export const BrickIsland: React.FC = () => {
     if (freeTool === 'erase') setFreeTool('build');
   };
 
-  // Desktop keyboard shortcuts in Free Build: R rotate, Del remove, Esc deselect, Arrows nudge!
-  const keyActionsRef = useRef({ rotateSelectedOrNext, deleteSelectedBrick, nudgeSelectedBrick });
+  // Desktop keyboard shortcuts in Free Build: R rotate, Ctrl/Cmd+Z undo, Del remove, Esc deselect, Arrows nudge!
+  const keyActionsRef = useRef({
+    rotateSelectedOrNext,
+    deleteSelectedBrick,
+    nudgeSelectedBrick,
+    undoFreeBricks,
+    redoFreeBricks,
+  });
   useEffect(() => {
-    keyActionsRef.current = { rotateSelectedOrNext, deleteSelectedBrick, nudgeSelectedBrick };
+    keyActionsRef.current = {
+      rotateSelectedOrNext,
+      deleteSelectedBrick,
+      nudgeSelectedBrick,
+      undoFreeBricks,
+      redoFreeBricks,
+    };
   });
 
   useEffect(() => {
@@ -603,6 +889,17 @@ export const BrickIsland: React.FC = () => {
     const onKeyDown = (e: KeyboardEvent) => {
       const tag = (e.target as HTMLElement | null)?.tagName;
       if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'z') {
+        e.preventDefault();
+        if (e.shiftKey) keyActionsRef.current.redoFreeBricks();
+        else keyActionsRef.current.undoFreeBricks();
+        return;
+      }
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'y') {
+        e.preventDefault();
+        keyActionsRef.current.redoFreeBricks();
+        return;
+      }
       if (e.key === 'r' || e.key === 'R') {
         e.preventDefault();
         keyActionsRef.current.rotateSelectedOrNext(e.shiftKey ? -90 : 90);
@@ -657,7 +954,7 @@ export const BrickIsland: React.FC = () => {
     controls.dampingFactor = 0.07;
     controls.enablePan = false;
     controls.minDistance = 5.5;
-    controls.maxDistance = 26;
+    controls.maxDistance = 34;
     controls.minPolarAngle = 0.15;
     controls.maxPolarAngle = Math.PI / 2.08;
     controls.target.set(0.5, 1.5, 0.5);
@@ -1164,8 +1461,8 @@ export const BrickIsland: React.FC = () => {
             color: pd.color,
             rot: pd.rot,
           };
-          playSuccess();
-          setFreeBricks((prev) => [...prev, newBrick].slice(-140));
+          playBrickSnap();
+          commitFreeBricksRef.current((prev) => [...prev, newBrick].slice(-140));
           setSelectedBrickId(newId);
           const { cx, cz } = getBrickCenter(pd.shape, pd.targetX, pd.targetZ, pd.rot);
           spawnBurstRef.current?.([cx, pd.targetY * BRICK_HEIGHT + 0.45, cz]);
@@ -1212,7 +1509,7 @@ export const BrickIsland: React.FC = () => {
               playTap();
               const pt = brickHits[0].point;
               spawnBurstRef.current?.([pt.x, pt.y, pt.z]);
-              setFreeBricks((prev) => prev.filter((b) => b.id !== bid));
+              commitFreeBricksRef.current((prev) => prev.filter((b) => b.id !== bid));
               if (selectedBrickIdRef.current === bid) setSelectedBrickId(null);
             }
           }
@@ -1269,8 +1566,8 @@ export const BrickIsland: React.FC = () => {
             color: selectedColorRef.current,
             rot,
           };
-          playSuccess();
-          setFreeBricks((prev) => [...prev, newBrick].slice(-140));
+          playBrickSnap();
+          commitFreeBricksRef.current((prev) => [...prev, newBrick].slice(-140));
           setSelectedBrickId(newId);
           const { cx, cz } = getBrickCenter(shape, gx, gz, rot);
           spawnBurstRef.current?.([cx, stackY * BRICK_HEIGHT + 0.45, cz]);
@@ -1508,7 +1805,7 @@ export const BrickIsland: React.FC = () => {
 
         if (e.type === 'pointerup' && drag.valid && moved) {
           recentDragDropId = drag.piece.id;
-          setFreeBricks((prev) =>
+          commitFreeBricksRef.current((prev) =>
             prev.map((b) =>
               b.id === drag.piece.id
                 ? { ...b, x: drag.targetX, y: drag.targetY, z: drag.targetZ }
@@ -1516,7 +1813,7 @@ export const BrickIsland: React.FC = () => {
             )
           );
           setSelectedBrickId(drag.piece.id);
-          playSuccess();
+          playBrickSnap();
           const { cx, cz } = getBrickCenter(
             drag.piece.shape,
             drag.targetX,
@@ -1558,6 +1855,42 @@ export const BrickIsland: React.FC = () => {
     window.addEventListener('pointerup', onWindowPointerEnd);
     window.addEventListener('pointercancel', onWindowPointerEnd);
 
+    captureSnapshotRef.current = (highRes = false) => {
+      try {
+        const prevHalo = selectionHaloContainer.visible;
+        const prevGhost = hoverGhostContainer.visible;
+        selectionHaloContainer.visible = false;
+        hoverGhostContainer.visible = false;
+        renderer.render(scene, camera);
+        let dataUrl: string;
+        if (highRes) {
+          dataUrl = renderer.domElement.toDataURL('image/png');
+        } else {
+          const thumbCanvas = document.createElement('canvas');
+          thumbCanvas.width = 320;
+          thumbCanvas.height = 240;
+          const tctx = thumbCanvas.getContext('2d');
+          if (tctx) {
+            const srcW = renderer.domElement.width;
+            const srcH = renderer.domElement.height;
+            const sc = Math.max(320 / srcW, 240 / srcH);
+            const dw = srcW * sc;
+            const dh = srcH * sc;
+            tctx.drawImage(renderer.domElement, (320 - dw) / 2, (240 - dh) / 2, dw, dh);
+            dataUrl = thumbCanvas.toDataURL('image/jpeg', 0.82);
+          } else {
+            dataUrl = renderer.domElement.toDataURL('image/jpeg', 0.78);
+          }
+        }
+        selectionHaloContainer.visible = prevHalo;
+        hoverGhostContainer.visible = prevGhost;
+        renderer.render(scene, camera);
+        return dataUrl;
+      } catch {
+        return null;
+      }
+    };
+
     const onResize = () => {
       if (!container) return;
       const w = container.clientWidth || 360;
@@ -1590,6 +1923,22 @@ export const BrickIsland: React.FC = () => {
       }
 
       const exp = explodeRef.current;
+
+      // Auto-framing for 3D Exploded View so tall 6-layer castles never clip off the top on mobile!
+      if (!cameraGoal) {
+        const topLayer = maxLayerYRef.current;
+        const desiredTargetY = 1.5 + topLayer * exp * 0.44;
+        controls.target.y = THREE.MathUtils.lerp(controls.target.y, desiredTargetY, Math.min(1, dt * 4.5));
+        if (exp > 0.04) {
+          const offset = camera.position.clone().sub(controls.target);
+          const dist = offset.length();
+          const minSafeDist = 12.2 + topLayer * exp * 1.65;
+          if (dist < minSafeDist) {
+            offset.setLength(THREE.MathUtils.lerp(dist, minSafeDist, Math.min(1, dt * 4.5)));
+            camera.position.copy(controls.target).add(offset);
+          }
+        }
+      }
 
       // Animate every brick: spring drop-in, exploded layer spread, ghost breathing glow!
       activeMap.forEach((entry) => {
@@ -1668,6 +2017,7 @@ export const BrickIsland: React.FC = () => {
       window.removeEventListener('pointercancel', onWindowPointerEnd);
       clearHoverGhostRef.current = null;
       refreshHoverGhostRef.current = null;
+      captureSnapshotRef.current = null;
       paletteDragRef.current = null;
       controls.dispose();
       renderer.dispose();
@@ -1846,6 +2196,9 @@ export const BrickIsland: React.FC = () => {
             return (
               <button
                 key={bp.id}
+                ref={(el) => {
+                  bpBtnRefs.current[bp.id] = el;
+                }}
                 type="button"
                 onClick={() => selectBlueprint(bp, true)}
                 className={`btn-tactile shrink-0 flex items-center gap-2 px-3.5 py-2 rounded-2xl border-2 text-left cursor-pointer transition ${
@@ -1915,7 +2268,7 @@ export const BrickIsland: React.FC = () => {
             )}
           </div>
 
-          {/* Top-Right 3D Camera Rotation & Zoom Controls */}
+          {/* Top-Right 3D Camera Rotation & Zoom Controls (Kid-Friendly 36px+ Touch Targets) */}
           <div className="absolute top-3 right-3 z-20 flex items-center gap-1.5">
             <button
               type="button"
@@ -1924,13 +2277,13 @@ export const BrickIsland: React.FC = () => {
                 setAutoRotate((r) => !r);
               }}
               title="360° 自动展示台旋转"
-              className={`btn-tactile inline-flex items-center gap-1 px-2.5 py-1.5 rounded-full text-xs font-extrabold border shadow-xs cursor-pointer ${
+              className={`btn-tactile h-9 inline-flex items-center justify-center gap-1 px-2.5 sm:px-3 rounded-full text-xs font-extrabold border shadow-xs cursor-pointer ${
                 autoRotate
                   ? 'bg-[#248F5F] text-white border-[#248F5F]'
-                  : 'bg-[#FFFDF7]/92 text-[#1F2D3A] border-[#E6DFD1]'
+                  : 'bg-[#FFFDF7]/94 text-[#1F2D3A] border-[#E6DFD1]'
               }`}
             >
-              <RotateCw className={`w-3.5 h-3.5 ${autoRotate ? 'animate-spin' : ''}`} />
+              <RotateCw className={`w-4 h-4 ${autoRotate ? 'animate-spin' : ''}`} />
               <span className="hidden sm:inline">{autoRotate ? '旋转中' : '3D自转'}</span>
             </button>
 
@@ -1942,7 +2295,7 @@ export const BrickIsland: React.FC = () => {
               }}
               title="放大观察"
               aria-label="放大观察"
-              className="btn-tactile p-1.5 rounded-full bg-[#FFFDF7]/92 text-[#1F2D3A] border border-[#E6DFD1] shadow-xs cursor-pointer"
+              className="btn-tactile w-9 h-9 inline-flex items-center justify-center rounded-full bg-[#FFFDF7]/94 text-[#1F2D3A] border border-[#E6DFD1] shadow-xs cursor-pointer"
             >
               <ZoomIn className="w-4 h-4" />
             </button>
@@ -1954,39 +2307,48 @@ export const BrickIsland: React.FC = () => {
               }}
               title="拉远全景"
               aria-label="拉远全景"
-              className="btn-tactile p-1.5 rounded-full bg-[#FFFDF7]/92 text-[#1F2D3A] border border-[#E6DFD1] shadow-xs cursor-pointer"
+              className="btn-tactile w-9 h-9 inline-flex items-center justify-center rounded-full bg-[#FFFDF7]/94 text-[#1F2D3A] border border-[#E6DFD1] shadow-xs cursor-pointer"
             >
               <ZoomOut className="w-4 h-4" />
             </button>
           </div>
 
-          {/* Floating Selected-Brick Direct Action Bar (Rotate 90°, Stack on Top, Delete, Done) */}
+          {/* Floating Selected-Brick Direct Action Bar (Rotate 90°, Duplicate, Stack on Top, Delete, Done) */}
           {mode === 'free' && selectedBrick && !activeDragLabel && (
-            <div className="absolute bottom-2.5 left-2.5 right-2.5 sm:left-1/2 sm:right-auto sm:-translate-x-1/2 z-30 flex items-center justify-between sm:justify-center gap-1.5 px-2.5 py-1.5 rounded-2xl bg-[#FFFDF7]/96 backdrop-blur-sm border-2 border-[#0EA5E9] shadow-xl animate-pop-in">
-              <div className="flex items-center gap-1.5 min-w-0 pr-0.5">
+            <div className="absolute bottom-2.5 left-2 right-2 sm:left-1/2 sm:right-auto sm:-translate-x-1/2 z-30 flex items-center justify-between sm:justify-center gap-1.5 px-2 sm:px-2.5 py-1.5 rounded-2xl bg-[#FFFDF7]/96 backdrop-blur-sm border-2 border-[#0EA5E9] shadow-xl animate-pop-in">
+              <div className="flex items-center gap-1 sm:gap-1.5 min-w-0">
                 <span
                   className="w-3.5 h-3.5 rounded-full border border-black/20 shrink-0"
                   style={{ backgroundColor: selectedBrick.color }}
                 />
                 <span className="text-xs font-black text-[#1F2D3A] whitespace-nowrap truncate">
                   {BRICK_SHAPES.find((s) => s.id === selectedBrick.shape)?.shortName || selectedBrick.shape}
-                  <span className="text-[#0284C7] ml-1 tabular-nums">{selectedBrick.rot}°</span>
+                  <span className="hidden sm:inline text-[#0284C7] ml-0.5 tabular-nums">{selectedBrick.rot}°</span>
                 </span>
               </div>
 
-              <div className="flex items-center gap-1.5 shrink-0">
+              <div className="flex items-center gap-1 sm:gap-1.5 shrink-0">
                 <button
                   type="button"
                   onClick={() => rotateSelectedOrNext(90)}
-                  className="btn-tactile inline-flex items-center gap-1 px-3 py-1.5 rounded-full bg-[#2B59C3] hover:bg-[#1E449E] text-white text-xs font-black shadow-xs whitespace-nowrap cursor-pointer"
+                  className="btn-tactile h-8 inline-flex items-center gap-1 px-2 sm:px-3 rounded-full bg-[#2B59C3] hover:bg-[#1E449E] text-white text-xs font-black shadow-xs whitespace-nowrap cursor-pointer"
                 >
                   <RotateCw className="w-3.5 h-3.5" />
                   <span>旋转</span>
                 </button>
                 <button
                   type="button"
+                  onClick={duplicateSelectedBrick}
+                  title="复制一块同样积木"
+                  className="btn-tactile h-8 inline-flex items-center gap-1 px-2 sm:px-2.5 rounded-full bg-[#7C3AED] hover:bg-[#6D28D9] text-white text-xs font-black shadow-xs whitespace-nowrap cursor-pointer"
+                >
+                  <Copy className="w-3.5 h-3.5" />
+                  <span>复制</span>
+                </button>
+                <button
+                  type="button"
                   onClick={stackOnSelectedBrick}
-                  className="btn-tactile inline-flex items-center gap-1 px-2.5 py-1.5 rounded-full bg-[#248F5F] hover:bg-[#1C754D] text-white text-xs font-black shadow-xs whitespace-nowrap cursor-pointer"
+                  className="btn-tactile h-8 inline-flex items-center gap-1 px-2 sm:px-2.5 rounded-full bg-[#248F5F] hover:bg-[#1C754D] text-white text-xs font-black shadow-xs whitespace-nowrap cursor-pointer"
                 >
                   <Plus className="w-3.5 h-3.5" />
                   <span>叠放</span>
@@ -1996,7 +2358,7 @@ export const BrickIsland: React.FC = () => {
                   onClick={deleteSelectedBrick}
                   title="删除选中积木"
                   aria-label="删除选中积木"
-                  className="btn-tactile p-1.5 rounded-full bg-[#FEE2E2] text-[#DC2626] cursor-pointer"
+                  className="btn-tactile w-8 h-8 inline-flex items-center justify-center rounded-full bg-[#FEE2E2] text-[#DC2626] cursor-pointer"
                 >
                   <Trash2 className="w-3.5 h-3.5" />
                 </button>
@@ -2008,7 +2370,7 @@ export const BrickIsland: React.FC = () => {
                   }}
                   title="取消选中"
                   aria-label="取消选中"
-                  className="btn-tactile p-1.5 rounded-full bg-[#F1F5F9] text-[#475569] cursor-pointer"
+                  className="btn-tactile w-8 h-8 inline-flex items-center justify-center rounded-full bg-[#F1F5F9] text-[#475569] cursor-pointer"
                 >
                   <X className="w-3.5 h-3.5" />
                 </button>
@@ -2016,9 +2378,9 @@ export const BrickIsland: React.FC = () => {
             </div>
           )}
 
-          {/* Bottom-Left 3D Camera Angle Quick Presets (hidden cleanly while selected-brick action bar is open) */}
+          {/* Bottom-Left 3D Camera Angle Quick Presets (Enlarged Touch Targets) */}
           {!(mode === 'free' && selectedBrick && !activeDragLabel) && (
-            <div className="absolute bottom-2.5 left-2.5 z-20 flex items-center gap-1 bg-[#FFFDF7]/90 backdrop-blur-xs border border-[#E6DFD1] rounded-full p-1 shadow-xs">
+            <div className="absolute bottom-2.5 left-2.5 z-20 flex items-center gap-1 bg-[#FFFDF7]/94 backdrop-blur-xs border border-[#E6DFD1] rounded-full p-1 shadow-xs">
               {(
                 [
                   ['iso', '立体'],
@@ -2035,7 +2397,7 @@ export const BrickIsland: React.FC = () => {
                     setAutoRotate(false);
                     cameraPresetRef.current?.(preset);
                   }}
-                  className="px-2 py-0.5 rounded-full text-[11px] font-extrabold text-[#334656] hover:bg-[#ECF9F2] hover:text-[#1C754D] cursor-pointer"
+                  className="px-2.5 py-1.5 rounded-full text-xs font-extrabold text-[#334656] hover:bg-[#ECF9F2] hover:text-[#1C754D] cursor-pointer"
                 >
                   {label}
                 </button>
@@ -2121,29 +2483,102 @@ export const BrickIsland: React.FC = () => {
                   />
                 </p>
 
-                {/* LEGO-Style Current Step Parts Checklist */}
+                {/* Real 3D LEGO-Manual Parts Tray + Easy/Challenge Toggle */}
                 {!bpFinished && (
-                  <div className="flex flex-wrap items-center gap-1.5 pt-1">
-                    <span className="text-[11px] font-extrabold text-[#64748B]">本步零件：</span>
-                    {currentStepPartsSummary.map((part) => (
-                      <span
-                        key={`${part.shape}-${part.color}`}
-                        className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-extrabold border ${
-                          part.done >= part.count
-                            ? 'bg-[#ECF9F2] border-[#248F5F] text-[#1C754D] line-through'
-                            : 'bg-white border-[#E6DFD1] text-[#1F2D3A]'
-                        }`}
-                      >
-                        <span
-                          className="w-3 h-3 rounded-full border border-black/15 shrink-0"
-                          style={{ backgroundColor: part.color }}
-                        />
-                        <span>
-                          {getColorName(part.color)}
-                          {getShapeName(part.shape)} ×{part.count}
-                        </span>
+                  <div className="space-y-2 pt-1.5">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <span className="text-xs font-extrabold text-[#64748B]">
+                        {guidedChallenge
+                          ? '🧠 找件挑战：先点选下面对应 3D 零件，再点上方发光虚影拼合'
+                          : '📦 本步 3D 零件清单：'}
                       </span>
-                    ))}
+                      <div className="inline-flex bg-[#F3EFE6] p-0.5 rounded-full border border-[#E6DFD1]">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            playTap();
+                            setGuidedChallenge(false);
+                            setPickedPartKey(null);
+                          }}
+                          className={`px-2.5 py-1 rounded-full text-[11px] font-extrabold cursor-pointer transition ${
+                            !guidedChallenge ? 'bg-[#248F5F] text-white shadow-2xs' : 'text-[#526475]'
+                          }`}
+                        >
+                          轻松跟拼
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            playTap();
+                            setGuidedChallenge(true);
+                            setPickedPartKey(null);
+                            flashBanner('🧠 开启找件挑战！先选对下方 3D 零件再点虚影！');
+                          }}
+                          className={`px-2.5 py-1 rounded-full text-[11px] font-extrabold cursor-pointer transition ${
+                            guidedChallenge ? 'bg-[#E06D14] text-white shadow-2xs' : 'text-[#526475]'
+                          }`}
+                        >
+                          找件挑战
+                        </button>
+                      </div>
+                    </div>
+
+                    <div className="flex flex-wrap items-center gap-2">
+                      {currentStepPartsSummary.map((part) => {
+                        const isDone = part.done >= part.count;
+                        const isPicked = guidedChallenge && pickedPartKey === part.key && !isDone;
+                        return (
+                          <button
+                            key={part.key}
+                            type="button"
+                            disabled={isDone}
+                            onClick={() => {
+                              if (isDone) return;
+                              playTap();
+                              if (guidedChallenge) {
+                                setPickedPartKey((curr) => (curr === part.key ? null : part.key));
+                              } else {
+                                // In Easy mode, tapping a 3D part card snaps one of those bricks right away!
+                                const idx = currentStepObj.bricks.findIndex(
+                                  (b, i) => !placedInStep.includes(i) && `${b.shape}|${b.color}` === part.key
+                                );
+                                if (idx !== -1) snapGuidedBrick(idx, true);
+                              }
+                            }}
+                            className={`inline-flex items-center gap-1.5 pl-1.5 pr-2.5 py-1 rounded-2xl text-xs font-extrabold border-2 transition cursor-pointer disabled:opacity-55 ${
+                              isDone
+                                ? 'bg-[#ECF9F2] border-[#248F5F]/40 text-[#1C754D] line-through'
+                                : isPicked
+                                  ? 'bg-[#FFF4E4] border-[#E06D14] text-[#9A4200] shadow-sm ring-2 ring-[#E06D14]/25'
+                                  : 'bg-white border-[#E6DFD1] text-[#1F2D3A] hover:border-[#248F5F]/60'
+                            }`}
+                          >
+                            <span className="w-8 h-8 rounded-xl bg-gradient-to-b from-[#E5F3FF] to-[#F7FBFF] border border-[#D8EAFB] flex items-center justify-center shrink-0 overflow-hidden">
+                              {part.thumb ? (
+                                <img
+                                  src={part.thumb}
+                                  alt={getShapeName(part.shape)}
+                                  draggable={false}
+                                  className="w-7 h-7 object-contain drop-shadow-[0_2px_2px_rgba(15,23,42,0.2)]"
+                                />
+                              ) : (
+                                <span
+                                  className="w-3.5 h-3.5 rounded-full border border-black/15"
+                                  style={{ backgroundColor: part.color }}
+                                />
+                              )}
+                            </span>
+                            <span className="whitespace-nowrap">
+                              {getColorName(part.color)}
+                              {BRICK_SHAPES.find((s) => s.id === part.shape)?.shortName || part.shape}
+                              <span className="ml-1 tabular-nums text-[#E06D14]">
+                                {part.done}/{part.count}
+                              </span>
+                            </span>
+                          </button>
+                        );
+                      })}
+                    </div>
                   </div>
                 )}
               </div>
@@ -2154,7 +2589,7 @@ export const BrickIsland: React.FC = () => {
                   type="button"
                   onClick={() => goGuidedStep(guidedStepIdx - 1)}
                   disabled={guidedStepIdx === 0 && !bpFinished}
-                  className="btn-tactile px-3 py-2.5 rounded-full bg-white border border-[#E6DFD1] text-[#334656] text-xs font-extrabold disabled:opacity-40 cursor-pointer inline-flex items-center gap-1"
+                  className="btn-tactile px-3.5 py-2.5 rounded-full bg-white border border-[#E6DFD1] text-[#334656] text-xs font-extrabold disabled:opacity-40 cursor-pointer inline-flex items-center gap-1"
                 >
                   <ChevronLeft className="w-4 h-4" />
                   <span>上一步</span>
@@ -2163,11 +2598,11 @@ export const BrickIsland: React.FC = () => {
                 {!bpFinished ? (
                   <button
                     type="button"
-                    onClick={() => snapGuidedBrick()}
+                    onClick={() => snapGuidedBrick(undefined, true)}
                     className="btn-tactile flex-1 sm:flex-none px-5 py-2.5 rounded-full bg-[#E06D14] hover:bg-[#C45B0B] text-white text-sm font-black shadow-md cursor-pointer inline-flex items-center justify-center gap-1.5"
                   >
                     <Sparkles className="w-4 h-4" />
-                    <span>拼这一块</span>
+                    <span>{guidedChallenge ? '帮我拼一块' : '拼这一块'}</span>
                   </button>
                 ) : (
                   <button
@@ -2263,7 +2698,7 @@ export const BrickIsland: React.FC = () => {
                       playTap();
                       setDemoSpeed(sp);
                     }}
-                    className={`px-2.5 py-1 rounded-full text-[11px] font-extrabold cursor-pointer ${
+                    className={`px-3 py-1.5 rounded-full text-xs font-extrabold cursor-pointer ${
                       demoSpeed === sp ? 'bg-[#E06D14] text-white' : 'text-[#526475]'
                     }`}
                   >
@@ -2319,7 +2754,7 @@ export const BrickIsland: React.FC = () => {
                         }
                         setExplodeLevel(val as number);
                       }}
-                      className={`px-2.5 py-1 rounded-full text-[11px] font-extrabold whitespace-nowrap shrink-0 cursor-pointer ${
+                      className={`px-3 py-1.5 rounded-full text-xs font-extrabold whitespace-nowrap shrink-0 cursor-pointer ${
                         explodeLevel === val
                           ? 'bg-[#E06D14] text-white'
                           : 'bg-white text-[#B85408] border border-[#F5D3A0]'
@@ -2442,51 +2877,108 @@ export const BrickIsland: React.FC = () => {
                 </button>
               </div>
 
-              <div className="flex items-center gap-1.5">
+              <div className="flex flex-wrap items-center gap-1.5">
                 <button
                   type="button"
-                  onClick={() => {
-                    if (freeBricks.length === 0) return;
-                    playTap();
-                    setFreeBricks((prev) => {
-                      const last = prev[prev.length - 1];
-                      if (last && last.id === selectedBrickId) setSelectedBrickId(null);
-                      return prev.slice(0, -1);
-                    });
-                  }}
-                  disabled={freeBricks.length === 0}
-                  className="btn-tactile inline-flex items-center gap-1 px-3 py-2 rounded-full bg-white border border-[#E6DFD1] text-[#334656] text-xs font-extrabold disabled:opacity-40 cursor-pointer"
+                  onClick={undoFreeBricks}
+                  disabled={historyPast.length === 0}
+                  title="撤销上一步 (Ctrl/Cmd+Z)"
+                  className="btn-tactile h-9 inline-flex items-center gap-1 px-3 rounded-full bg-white border border-[#E6DFD1] text-[#334656] text-xs font-extrabold disabled:opacity-40 cursor-pointer"
                 >
                   <Undo2 className="w-3.5 h-3.5" />
                   <span>撤销</span>
                 </button>
                 <button
                   type="button"
+                  onClick={redoFreeBricks}
+                  disabled={historyFuture.length === 0}
+                  title="重做 (Ctrl/Cmd+Shift+Z)"
+                  aria-label="重做"
+                  className="btn-tactile w-9 h-9 inline-flex items-center justify-center rounded-full bg-white border border-[#E6DFD1] text-[#334656] disabled:opacity-35 cursor-pointer"
+                >
+                  <Redo2 className="w-3.5 h-3.5" />
+                </button>
+                <button
+                  type="button"
                   onClick={handleSaveCreation}
-                  className="btn-tactile inline-flex items-center gap-1 px-3.5 py-2 rounded-full bg-[#E06D14] text-white text-xs font-black shadow-xs cursor-pointer"
+                  className="btn-tactile h-9 inline-flex items-center gap-1 px-3.5 rounded-full bg-[#E06D14] text-white text-xs font-black shadow-xs cursor-pointer"
                 >
                   <Save className="w-3.5 h-3.5" />
                   <span>保存作品</span>
                 </button>
                 <button
                   type="button"
+                  onClick={() => handleDownloadPoster('我的 3D 积木作品', freeBricks.length)}
+                  disabled={freeBricks.length === 0}
+                  title="拍 3D 作品纪念照"
+                  aria-label="拍纪念照"
+                  className="btn-tactile w-9 h-9 inline-flex items-center justify-center rounded-full bg-[#ECF9F2] border border-[#BFE6D0] text-[#1C754D] disabled:opacity-40 cursor-pointer"
+                >
+                  <Camera className="w-4 h-4" />
+                </button>
+                <button
+                  type="button"
                   onClick={() => {
                     if (freeBricks.length === 0) return;
+                    if (!clearArmed) {
+                      playTap();
+                      setClearArmed(true);
+                      if (clearArmTimerRef.current) window.clearTimeout(clearArmTimerRef.current);
+                      clearArmTimerRef.current = window.setTimeout(() => setClearArmed(false), 3200);
+                      return;
+                    }
                     playTap();
-                    setFreeBricks([]);
+                    if (clearArmTimerRef.current) window.clearTimeout(clearArmTimerRef.current);
+                    setClearArmed(false);
+                    commitFreeBricks(() => []);
                     setSelectedBrickId(null);
                     setExplodeLevel(0);
-                    flashBanner('🧹 底板已清空，开始全新创作吧！');
+                    flashBanner('🧹 底板已清空，随时可点「撤销」恢复哦！');
                   }}
                   disabled={freeBricks.length === 0}
-                  className="btn-tactile p-2 rounded-full bg-white border border-[#E6DFD1] text-[#EF4444] disabled:opacity-40 cursor-pointer"
-                  title="清空底板"
-                  aria-label="清空底板"
+                  className={`btn-tactile h-9 inline-flex items-center justify-center gap-1 rounded-full text-xs font-black disabled:opacity-40 cursor-pointer transition ${
+                    clearArmed
+                      ? 'px-3 bg-[#EF4444] text-white shadow-sm ring-2 ring-[#FCA5A5]'
+                      : 'w-9 bg-white border border-[#E6DFD1] text-[#EF4444]'
+                  }`}
+                  title={clearArmed ? '再点一次确认清空' : '清空底板'}
+                  aria-label={clearArmed ? '确认清空底板' : '清空底板'}
                 >
                   <Trash2 className="w-4 h-4" />
+                  {clearArmed && <span>确认清空?</span>}
                 </button>
               </div>
             </div>
+
+            {/* Directional Micro-Nudge Row when a Brick is Selected (great for placing chimneys on wide roofs!) */}
+            {selectedBrick && (
+              <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 rounded-2xl bg-[#EEF8FF] border border-[#BAE6FD]">
+                <span className="text-xs font-black text-[#0369A1]">
+                  🎯 精调选中积木位置（也可直接拖动或换色）：
+                </span>
+                <div className="flex items-center gap-1.5">
+                  {(
+                    [
+                      [-1, 0, '左移一格', <ArrowLeft key="l" className="w-4 h-4" />],
+                      [0, -1, '后移一格', <ArrowUp key="u" className="w-4 h-4" />],
+                      [0, 1, '前移一格', <ArrowDown key="d" className="w-4 h-4" />],
+                      [1, 0, '右移一格', <ArrowRight key="r" className="w-4 h-4" />],
+                    ] as [number, number, string, React.ReactNode][]
+                  ).map(([dx, dz, label, icon]) => (
+                    <button
+                      key={label}
+                      type="button"
+                      onClick={() => nudgeSelectedBrick(dx, dz)}
+                      aria-label={label}
+                      title={label}
+                      className="btn-tactile w-9 h-9 rounded-xl bg-white border border-[#BAE6FD] text-[#0284C7] hover:bg-[#E0F2FE] inline-flex items-center justify-center shadow-2xs cursor-pointer"
+                    >
+                      {icon}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
 
             {/* 8 Real 3D Isometric Brick Shapes Picker (Tap or Long-Press & Drag onto Board!) */}
             <div className="space-y-1.5">
@@ -2558,9 +3050,9 @@ export const BrickIsland: React.FC = () => {
                     onClick={() => handleSelectColor(col.hex)}
                     title={selectedBrick ? `给选中积木换${col.name}` : col.name}
                     aria-label={`选择${col.name}`}
-                    className={`w-8 h-8 rounded-full shrink-0 border-2 transition cursor-pointer ${
+                    className={`w-9 h-9 rounded-full shrink-0 border-2 transition cursor-pointer ${
                       active
-                        ? 'scale-115 ring-2 ring-[#248F5F] ring-offset-2 border-white shadow-md'
+                        ? 'scale-110 ring-2 ring-[#248F5F] ring-offset-2 border-white shadow-md'
                         : 'border-black/15 hover:scale-105'
                     }`}
                     style={{ backgroundColor: col.hex }}
@@ -2589,56 +3081,134 @@ export const BrickIsland: React.FC = () => {
         )}
       </div>
 
-      {/* Saved Custom Creations Gallery (visible in Free Mode when user has creations) */}
+      {/* Saved Custom Creations Gallery (Real 3D Snapshots + Rename + Keepsake Poster!) */}
       {mode === 'free' && savedCreations.length > 0 && (
         <section className="bg-white rounded-[1.75rem] p-4 sm:p-5 border border-[#E6DFD1] space-y-3">
           <h2 className="text-base sm:text-lg font-black text-[#1F2D3A]">
             🏆 我的 3D 积木展柜（{savedCreations.length} 件）
           </h2>
-          <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5">
-            {savedCreations.map((cre) => (
-              <div
-                key={cre.id}
-                className="rounded-2xl bg-[#FFFDF7] border border-[#EDE6D6] p-3 flex flex-col justify-between gap-2"
-              >
-                <div className="flex items-center gap-2">
-                  <span className="text-2xl">{cre.emoji}</span>
-                  <div className="min-w-0">
-                    <div className="text-xs sm:text-sm font-black text-[#1F2D3A] truncate">
-                      {cre.name}
-                    </div>
-                    <div className="text-[11px] font-bold text-[#64748B]">
-                      共 {cre.bricks.length} 块积木
+          <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
+            {savedCreations.map((cre) => {
+              const isRenaming = editingCreationId === cre.id;
+              return (
+                <div
+                  key={cre.id}
+                  className="rounded-2xl bg-[#FFFDF7] border border-[#EDE6D6] overflow-hidden flex flex-col justify-between shadow-2xs"
+                >
+                  {/* Real 3D Creation Snapshot */}
+                  <div className="relative w-full aspect-[4/3] bg-gradient-to-b from-[#E3F4FF] to-[#F4FAFF] flex items-center justify-center overflow-hidden">
+                    {cre.thumbnail ? (
+                      <img
+                        src={cre.thumbnail}
+                        alt={cre.name}
+                        className="w-full h-full object-cover"
+                      />
+                    ) : (
+                      <span className="text-4xl">{cre.emoji}</span>
+                    )}
+                    <span className="absolute bottom-1.5 right-1.5 px-2 py-0.5 rounded-full bg-[#1F2D3A]/80 text-white text-[10px] font-black">
+                      {cre.bricks.length} 块
+                    </span>
+                  </div>
+
+                  <div className="p-2.5 space-y-2">
+                    {isRenaming ? (
+                      <div className="flex items-center gap-1">
+                        <input
+                          type="text"
+                          value={editingCreationName}
+                          onChange={(e) => setEditingCreationName(e.target.value)}
+                          onKeyDown={(e) => {
+                            if (e.key === 'Enter') {
+                              const nextName = editingCreationName.trim() || cre.name;
+                              setSavedCreations((prev) =>
+                                prev.map((c) => (c.id === cre.id ? { ...c, name: nextName } : c))
+                              );
+                              setEditingCreationId(null);
+                            }
+                          }}
+                          maxLength={16}
+                          autoFocus
+                          className="w-full min-w-0 px-2 py-1 rounded-lg bg-white border border-[#248F5F] text-xs font-bold text-[#1F2D3A] outline-none"
+                        />
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const nextName = editingCreationName.trim() || cre.name;
+                            setSavedCreations((prev) =>
+                              prev.map((c) => (c.id === cre.id ? { ...c, name: nextName } : c))
+                            );
+                            setEditingCreationId(null);
+                            playTap();
+                          }}
+                          className="p-1.5 rounded-lg bg-[#248F5F] text-white cursor-pointer shrink-0"
+                          aria-label="保存名称"
+                        >
+                          <Check className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
+                    ) : (
+                      <div className="flex items-center justify-between gap-1">
+                        <div className="text-xs sm:text-sm font-black text-[#1F2D3A] truncate">
+                          {cre.name}
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            playTap();
+                            setEditingCreationId(cre.id);
+                            setEditingCreationName(cre.name);
+                          }}
+                          title="修改作品名称"
+                          aria-label="修改作品名称"
+                          className="p-1 rounded-lg text-[#64748B] hover:bg-[#F1F5F9] cursor-pointer shrink-0"
+                        >
+                          <Pencil className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
+                    )}
+
+                    <div className="flex items-center gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          playTap();
+                          commitFreeBricks(() => cre.bricks);
+                          setSelectedBrickId(null);
+                          setExplodeLevel(0);
+                          flashBanner(`✨ 已载入「${cre.name}」！`);
+                        }}
+                        className="flex-1 py-1.5 rounded-xl bg-[#ECF9F2] text-[#1C754D] text-xs font-extrabold cursor-pointer"
+                      >
+                        载入编辑
+                      </button>
+                      {cre.thumbnail && (
+                        <button
+                          type="button"
+                          onClick={() => handleDownloadPoster(cre.name, cre.bricks.length, cre.thumbnail)}
+                          className="p-1.5 rounded-xl bg-[#EEF4FF] text-[#2B59C3] cursor-pointer"
+                          title="下载纪念照"
+                          aria-label="下载纪念照"
+                        >
+                          <Camera className="w-3.5 h-3.5" />
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        onClick={() => {
+                          playTap();
+                          setSavedCreations((prev) => prev.filter((c) => c.id !== cre.id));
+                        }}
+                        className="p-1.5 rounded-xl bg-[#FEE2E2] text-[#DC2626] cursor-pointer"
+                        aria-label="删除作品"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </button>
                     </div>
                   </div>
                 </div>
-                <div className="flex items-center gap-1.5">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      playTap();
-                      setFreeBricks(cre.bricks);
-                      setExplodeLevel(0);
-                      flashBanner(`✨ 已载入「${cre.name}」！`);
-                    }}
-                    className="flex-1 py-1.5 rounded-xl bg-[#ECF9F2] text-[#1C754D] text-xs font-extrabold cursor-pointer"
-                  >
-                    载入编辑
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      playTap();
-                      setSavedCreations((prev) => prev.filter((c) => c.id !== cre.id));
-                    }}
-                    className="p-1.5 rounded-xl bg-[#FEE2E2] text-[#DC2626] cursor-pointer"
-                    aria-label="删除作品"
-                  >
-                    <Trash2 className="w-3.5 h-3.5" />
-                  </button>
-                </div>
-              </div>
-            ))}
+              );
+            })}
           </div>
         </section>
       )}
