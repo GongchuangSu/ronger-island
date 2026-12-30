@@ -9,25 +9,49 @@ const root = '/Users/wps/Documents/Github/ronger-island';
 const outDir = path.join(root, 'public/audio');
 fs.mkdirSync(outDir, { recursive: true });
 
-// Extract exact strings from TS data files so manifest matches runtime speakZh/speakEn calls 1:1
-const hanziSrc = fs.readFileSync(path.join(root, 'src/data/hanziData.ts'), 'utf8');
-const storySrc = fs.readFileSync(path.join(root, 'src/data/storyData.ts'), 'utf8');
-const englishSrc = fs.readFileSync(path.join(root, 'src/data/englishData.ts'), 'utf8');
-const mathSrc = fs.readFileSync(path.join(root, 'src/data/mathData.ts'), 'utf8');
-const petSrc = fs.readFileSync(path.join(root, 'src/data/petData.ts'), 'utf8');
+const FORCE_REGEN = process.argv.includes('--force');
+const EDGE_TTS_BIN =
+  process.env.EDGE_TTS_BIN ||
+  '/Users/wps/.gemini/antigravity/brain/fb456f3d-0703-470d-b682-ca8670580c1a/scratch/tts_venv/bin/edge-tts';
+const FFMPEG_BIN = process.env.FFMPEG_BIN || '/usr/local/bin/ffmpeg';
 
-const entries = new Map(); // key: `${lang}|${text}` -> { lang, text }
+// Voice profiles:
+// - Chinese (Hanzi precision): zh-CN-YunxiaNeural at clear standard pace (0%, +0Hz)
+// - Chinese (Story/Encyclopedia/3D Island/Math/Pet): zh-CN-YunxiaNeural lively kid tone (+4%, +2Hz)
+// - English (Phonics/Words/Sentences): en-US-AriaNeural clear kid-friendly pace (-6%, +0Hz)
+const VOICE_PROFILES = {
+  'zh-hanzi': { voice: 'zh-CN-YunxiaNeural', rate: '+0%', pitch: '+0Hz' },
+  'zh-lively': { voice: 'zh-CN-YunxiaNeural', rate: '+4%', pitch: '+2Hz' },
+  'en-US': { voice: 'en-US-AriaNeural', rate: '-6%', pitch: '+0Hz' },
+};
 
-function add(lang, text) {
+// Read all TS data & component sources so manifest keys match runtime speakZh / speakEn 1:1
+const read = (rel) => fs.readFileSync(path.join(root, rel), 'utf8');
+const hanziSrc = read('src/data/hanziData.ts');
+const storySrc = read('src/data/storyData.ts');
+const englishSrc = read('src/data/englishData.ts');
+const mathSrc = read('src/data/mathData.ts');
+const petSrc = read('src/data/petData.ts');
+const encyDataSrc = read('src/data/encyclopediaData.ts');
+const encyLabsSrc = read('src/components/EncyclopediaLabs.tsx');
+const islandQuestsSrc = read('src/data/islandQuestsData.ts');
+const interactiveMapSrc = read('src/components/InteractiveIslandMap.tsx');
+const hanziPageSrc = read('src/pages/HanziIsland.tsx');
+
+const entries = new Map(); // key: `${lang}|${text}` -> { lang, text, profile }
+
+function add(lang, text, profile = lang === 'en-US' ? 'en-US' : 'zh-lively') {
   const clean = text.trim();
   if (!clean) return;
   const key = `${lang}|${clean}`;
   if (!entries.has(key)) {
-    entries.set(key, { lang, text: clean });
+    entries.set(key, { lang, text: clean, profile });
   }
 }
 
-// 1. Parse Hanzi items
+// =========================================================================
+// 1. HANZI ISLAND (96 characters — crisp precision pronunciation!)
+// =========================================================================
 const hanziBlocks = hanziSrc.split(/\{\s*\n\s*char:\s*'/).slice(1);
 for (const block of hanziBlocks) {
   const char = block.split("'")[0];
@@ -38,41 +62,54 @@ for (const block of hanziBlocks) {
   const words = [...wordsMatch.matchAll(/'([^']+)'/g)].map((m) => m[1]);
 
   if (words.length > 0) {
-    add('zh-CN', `${char}，${words[0]}的${char}。${rhyme}`);
-    add('zh-CN', `${char}，${words.join('，')}`);
-    add('zh-CN', `${char}，${words[0]}的${char}`);
-    add('zh-CN', `听一听，下面哪一个是「${char}」字呀？${words[0]}的${char}。`);
-    add('zh-CN', `${char}，${words[0]}。${meaning}`);
-    for (const w of words) add('zh-CN', w);
+    add('zh-CN', `${char}，${words[0]}的${char}。${rhyme}`, 'zh-hanzi');
+    add('zh-CN', `${char}，${words.join('，')}`, 'zh-hanzi');
+    add('zh-CN', `${char}，${words[0]}的${char}`, 'zh-hanzi');
+    add('zh-CN', `听一听，下面哪一个是「${char}」字呀？${words[0]}的${char}。`, 'zh-hanzi');
+    add('zh-CN', `${char}，${words[0]}。${meaning}`, 'zh-hanzi');
+    add('zh-CN', `啵！答对啦！这就是「${char}」，${words[0]}！`, 'zh-lively');
+    add('zh-CN', `太棒了！「${char}」就是${meaning}！`, 'zh-lively');
+    add('zh-CN', `请找出念 ${words[0]} 的汉字宝宝！`, 'zh-hanzi');
+    add('zh-CN', `答对啦！这就是${char}！送你四块神奇建造积木！`, 'zh-lively');
+    for (const w of words) add('zh-CN', w, 'zh-hanzi');
   }
-  add('zh-CN', sentence);
-  add('zh-CN', `帮「${char}」字找到它的好朋友图片吧！`);
-  add('zh-CN', `现在来写一写「${char}」字，先看绒绒写一遍哦。`);
-  add('zh-CN', `太棒了，你把${char}字写得真漂亮！`);
+  add('zh-CN', sentence, 'zh-lively');
+  add('zh-CN', `帮「${char}」字找到它的好朋友图片吧！`, 'zh-lively');
+  add('zh-CN', `现在来写一写「${char}」字，先看绒绒写一遍哦。`, 'zh-lively');
+  add('zh-CN', `太棒了，你把${char}字写得真漂亮！`, 'zh-lively');
+  add('zh-CN', `答对啦！就是${char}！`, 'zh-lively');
 }
 
-// 2. Parse StoryBooks
+// Word Connect pairs from HanziIsland
+for (const m of hanziPageSrc.matchAll(/\['([^']+)',\s*'([^']+)',\s*'[^']+'\]/g)) {
+  add('zh-CN', `${m[1]}${m[2]}`, 'zh-hanzi');
+}
+
+// =========================================================================
+// 2. STORY HOUSE (4 illustrated interactive storybooks)
+// =========================================================================
 const storyTitles = [...storySrc.matchAll(/title:\s*'([^']+)'/g)].map((m) => m[1]);
 const storyTexts = [...storySrc.matchAll(/text:\s*'([^']+)'/g)].map((m) => m[1]);
 const storyFeedbacks = [...storySrc.matchAll(/feedback:\s*'([^']+)'/g)].map((m) => m[1]);
 const storyQuestions = [...storySrc.matchAll(/question:\s*'([^']+)'/g)].map((m) => m[1]);
 const storyEncs = [...storySrc.matchAll(/encouragement:\s*'([^']+)'/g)].map((m) => m[1]);
 
-// Each story has 5 pages; first page of each story is also read with `${title}。${firstPage.text}`
 storyTitles.forEach((title, idx) => {
   const firstText = storyTexts[idx * 5];
-  if (firstText) add('zh-CN', `${title}。${firstText}`);
+  if (firstText) add('zh-CN', `${title}。${firstText}`, 'zh-lively');
 });
-for (const t of storyTexts) add('zh-CN', t);
-for (const f of storyFeedbacks) add('zh-CN', f);
+for (const t of storyTexts) add('zh-CN', t, 'zh-lively');
+for (const f of storyFeedbacks) add('zh-CN', f, 'zh-lively');
 for (const q of storyQuestions) {
-  add('zh-CN', q);
-  add('zh-CN', `故事听完啦！来回答一个有趣的小问题吧：${q}`);
+  add('zh-CN', q, 'zh-lively');
+  add('zh-CN', `故事听完啦！来回答一个有趣的小问题吧：${q}`, 'zh-lively');
 }
-for (const e of storyEncs) add('zh-CN', e);
-add('zh-CN', '差一点点哦，再想一想刚才的故事吧！');
+for (const e of storyEncs) add('zh-CN', e, 'zh-lively');
+add('zh-CN', '差一点点哦，再想一想刚才的故事吧！', 'zh-lively');
 
-// 3. Parse English Phonics & Words
+// =========================================================================
+// 3. ENGLISH CORNER (26 Phonics + 76 Theme Words + CVC + Letters -> AriaNeural)
+// =========================================================================
 const phonicsRegex = /letter:\s*'([A-Z])'.*?soundCue:\s*'([^']+)'.*?word:\s*'([^']+)'.*?chant:\s*'([^']+)'/g;
 for (const m of englishSrc.matchAll(phonicsRegex)) {
   const [, letter, soundCue, word, chant] = m;
@@ -83,12 +120,13 @@ for (const m of englishSrc.matchAll(phonicsRegex)) {
 }
 const wordRegex = /word:\s*'([^']+)',\s*zh:\s*'([^']+)'.*?sentence:\s*'([^']+)'/g;
 for (const m of englishSrc.matchAll(wordRegex)) {
-  const [, word, , sentence] = m;
+  const [, word, zh, sentence] = m;
   add('en-US', word);
   add('en-US', `${word}. ${sentence}`);
   add('en-US', `Awesome! ${word}!`);
+  // Chest reward speech for English words
+  add('zh-CN', `太棒啦！${word}就是${zh}！送你四块建造积木！`, 'zh-lively');
 }
-// CVC Spelling words + single lowercase letters for letter tiles
 const cvcRegex = /\{\s*word:\s*'([a-z]+)',\s*zh:/g;
 for (const m of englishSrc.matchAll(cvcRegex)) {
   const w = m[1];
@@ -99,13 +137,9 @@ for (let c = 97; c <= 122; c++) {
   add('en-US', String.fromCharCode(c));
 }
 
-// Word Connect pairs from HanziIsland
-const hanziPageSrc = fs.readFileSync(path.join(root, 'src/pages/HanziIsland.tsx'), 'utf8');
-for (const m of hanziPageSrc.matchAll(/\['([^']+)',\s*'([^']+)',\s*'[^']+'\]/g)) {
-  add('zh-CN', `${m[1]}${m[2]}`);
-}
-
-// 4. Parse Math Olympiad
+// =========================================================================
+// 4. MATH ISLAND & FOCUS CAMP
+// =========================================================================
 for (const m of mathSrc.matchAll(/questionSpeech:\s*'([^']+)'/g)) add('zh-CN', m[1]);
 for (const m of mathSrc.matchAll(/story:\s*'([^']+)'/g)) add('zh-CN', m[1]);
 for (const m of mathSrc.matchAll(/hint:\s*'([^']+)'/g)) add('zh-CN', m[1]);
@@ -114,63 +148,195 @@ for (const m of mathSrc.matchAll(/explanation:\s*'([^']+)'/g)) {
   add('zh-CN', `呜呜呜！小火车出发啦！${m[1]}`);
   add('zh-CN', `太聪明啦！${m[1]}`);
 }
+add('zh-CN', '哇！你把每一步指令都记在脑子里并按顺序完成了，上课一定超级专心！');
+add('zh-CN', '差一点点！没关系，点上面的喇叭再听一遍绒绒的指令吧。');
 
-// 5. Pet & Home greetings
+// =========================================================================
+// 5. ENCYCLOPEDIA HALL & INTERACTIVE SCIENCE LABS (NEW!)
+// =========================================================================
+const encyBlocks = encyDataSrc.split(/\{\s*\n\s*id:\s*'ency-/).slice(1);
+for (const block of encyBlocks) {
+  const title = block.match(/title:\s*'([^']+)'/)?.[1] || '';
+  const summary = block.match(/summary:\s*\n?\s*'([^']+)'/)?.[1] || '';
+  const factsMatch = block.match(/funFacts:\s*\[([\s\S]*?)\]/)?.[1] || '';
+  const funFacts = [...factsMatch.matchAll(/'([^']+)'/g)].map((m) => m[1]);
+  const question = block.match(/question:\s*'([^']+)'/)?.[1] || '';
+  const explanation = block.match(/explanation:\s*'([^']+)'/)?.[1] || '';
+
+  if (title && summary && funFacts.length > 0) {
+    add('zh-CN', `${title}。${summary}。${funFacts.join('。')}`);
+  }
+  for (const f of funFacts) add('zh-CN', f);
+  if (question) add('zh-CN', question);
+  if (explanation) add('zh-CN', explanation);
+}
+add('zh-CN', '差一点点！再听听上面的百科小秘密，换一个选项试试吧！');
+
+// Solar System planets in EncyclopediaLabs.tsx
+const planetBlocks = encyLabsSrc.split(/\{\s*\n\s*name:\s*'/).slice(1);
+for (const pb of planetBlocks) {
+  const name = pb.split("'")[0];
+  const order = pb.match(/order:\s*(\d+)/)?.[1];
+  const fact = pb.match(/fact:\s*'([^']+)'/)?.[1];
+  if (name && order && fact) {
+    add('zh-CN', `${name}，排在第${order}位。${fact}`);
+    add('zh-CN', `${name}。${fact}`);
+  }
+}
+
+// Cycle Labs (Water, Butterfly, Solar Terms) in EncyclopediaLabs.tsx
+for (const m of encyLabsSrc.matchAll(/title:\s*'([^']+)',\s*desc:\s*'([^']+)'/g)) {
+  add('zh-CN', `${m[1]}。${m[2]}`);
+}
+
+// Magnet Lab lines
+add('zh-CN', '啪嗒！一红一蓝，异极相吸，紧紧抱在一起啦！');
+add('zh-CN', '哎呀弹开啦！同极相斥，两个一样的磁极会互相推开！');
+add('zh-CN', '啪嗒！异极相吸，紧紧吸在一起啦！');
+add('zh-CN', '哇，弹开啦！同极相斥，两个相同的磁极会互相推开！');
+
+// =========================================================================
+// 6. 3D SIX-ISLAND ARCHIPELAGO & 2D MAP PROMPTS (NEW!)
+// =========================================================================
+for (const m of islandQuestsSrc.matchAll(/speech:\s*'([^']+)'/g)) add('zh-CN', m[1]);
+for (const m of interactiveMapSrc.matchAll(/speech:\s*'([^']+)'/g)) add('zh-CN', m[1]);
+add('zh-CN', '太棒啦！你和小兔子绒绒完成了知识寻宝、捡星星和亲手搭积木三大探险任务，获得超级大奖励！');
+add('zh-CN', '差一点点！再仔细想想，点上面的喇叭可以再听一遍哦！');
+add('zh-CN', '积木用完啦！快去找岛上发光的宝箱，答对一道小题目就能赢取新积木哦！');
+add('zh-CN', '群岛漫游开始啦！和小兔子绒绒一起走跨海大桥去汉字岛、百科岛和数学岛，或者开小帆船扬帆出海去故事岛和英语岛吧！');
+add('zh-CN', '哇！你和小兔子绒绒集齐了奇幻群岛全部三十颗闪亮星星，超级探险家大满贯！');
+add('zh-CN', '哇！星星、月亮和萤火虫出来啦，奇幻岛变成童话夜景啦！');
+add('zh-CN', '早安！彩虹和太阳公公升起来啦！');
+add('zh-CN', '起飞啦！和小兔子绒绒一起环岛飞行看风景！');
+add('zh-CN', '进入积木工坊啦！点草地或者点放前方，就能亲手搭建你的奇幻小屋！');
+add('zh-CN', '百科小博士太厉害啦！送你五块神奇建造积木！');
+
+// =========================================================================
+// 7. PET HOUSE, HOME PAGE & PARENT CENTER
+// =========================================================================
 for (const m of petSrc.matchAll(/reaction:\s*'([^']+)'/g)) add('zh-CN', m[1]);
+for (const m of petSrc.matchAll(/name:\s*'([^']+)',\s*\n\s*slot:/g)) {
+  add('zh-CN', `还差几颗小星星就可以解锁${m[1]}啦，加油哦！`);
+  add('zh-CN', `戴上${m[1]}真神气！谢谢你！`);
+}
+add('zh-CN', '小星星还差一点点哦，去汉字岛、故事屋或英语角玩一关就能赚到星星啦！');
 add('zh-CN', '嗨，小探险家！欢迎来到绒耳奇幻岛，我是小兔子绒绒。今天我们一起认汉字、听故事、还是玩英语小游戏呀？');
+add('zh-CN', '哇！太厉害了小探险家！你完成了今天的全部奇幻冒险，打开神秘大宝箱，获得 10 颗闪亮小星星！');
+add('zh-CN', '太棒啦！你把学到的本领用到了真实生活里，奖励你五颗大星星！');
+add('zh-CN', '嗨，小探险家！这就是我们的绒耳奇幻岛全景地图！点地图上任意一座小岛，爸爸、宝贝和绒绒就会立刻飞过去探险哦！');
 add('zh-CN', '你好呀，我是小兔子绒绒，中文朗读很清晰！');
 add('en-US', 'Hello! I am Rongrong the little rabbit!');
 add('zh-CN', '嘻嘻，摸摸长耳朵好舒服呀！我们今天一起学了好多本领！');
 add('zh-CN', '哇，你真是我最棒的探险好朋友！');
 add('zh-CN', '再多收集一点小星星，我们就可以换新帽子和脆甜胡萝卜啦！');
 add('zh-CN', '每天认几个新汉字、听听绘本，上小学一定超轻松！');
+add('zh-CN', '这是一幅超棒的画！');
 
 const list = [...entries.entries()];
-console.log(`Total audio clips to generate: ${list.length}`);
+const zhCount = list.filter(([, v]) => v.lang === 'zh-CN').length;
+const enCount = list.filter(([, v]) => v.lang === 'en-US').length;
+console.log(
+  `Total clips: ${list.length} (zh-CN Yunxia: ${zhCount}, en-US Aria: ${enCount}), force=${FORCE_REGEN}`
+);
 
 const manifest = {};
+const activeFilenames = new Set();
 const CONCURRENCY = 6;
 let nextIndex = 0;
 let generatedCount = 0;
+let skippedCount = 0;
+let failedCount = 0;
+
+async function synthClip(text, profileKey, outPath, hash) {
+  const { voice, rate, pitch } = VOICE_PROFILES[profileKey];
+  const tmpMp3 = `/tmp/ronger_edge_${hash}.mp3`;
+  for (let attempt = 1; attempt <= 4; attempt++) {
+    try {
+      await execFileAsync(EDGE_TTS_BIN, [
+        '--voice', voice,
+        `--rate=${rate}`,
+        `--pitch=${pitch}`,
+        '--text', text,
+        '--write-media', tmpMp3,
+      ], { timeout: 25000 });
+
+      await execFileAsync(FFMPEG_BIN, [
+        '-y',
+        '-i', tmpMp3,
+        '-af', 'silenceremove=start_periods=1:start_threshold=-55dB:detection=peak',
+        '-c:a', 'aac',
+        '-b:a', '28k',
+        '-ar', '24000',
+        '-ac', '1',
+        '-movflags', '+faststart',
+        outPath,
+      ], { timeout: 20000 });
+
+      try { fs.unlinkSync(tmpMp3); } catch {}
+      return true;
+    } catch (err) {
+      try { fs.unlinkSync(tmpMp3); } catch {}
+      if (attempt === 4) {
+        console.error(`FAILED [${profileKey}] ${text.slice(0, 30)}:`, err.message);
+        return false;
+      }
+      await new Promise((r) => setTimeout(r, 600 * attempt));
+    }
+  }
+  return false;
+}
 
 async function worker() {
   while (nextIndex < list.length) {
     const idx = nextIndex++;
-    const [key, { lang, text }] = list[idx];
+    const [key, { text, profile }] = list[idx];
     const hash = crypto.createHash('md5').update(key).digest('hex').slice(0, 10);
     const filename = `${hash}.m4a`;
     const m4aPath = path.join(outDir, filename);
     manifest[key] = filename;
+    activeFilenames.add(filename);
 
-    if (fs.existsSync(m4aPath) && fs.statSync(m4aPath).size > 1500) {
+    if (!FORCE_REGEN && fs.existsSync(m4aPath) && fs.statSync(m4aPath).size > 1200) {
+      skippedCount++;
       continue;
     }
 
-    const tmpAiff = `/tmp/ronger_${hash}.aiff`;
-    const voice = lang === 'en-US' ? 'Samantha' : 'Tingting';
-    const rate = lang === 'en-US' ? '155' : '168';
+    const ok = await synthClip(text, profile, m4aPath, hash);
+    if (ok) {
+      generatedCount++;
+    } else {
+      failedCount++;
+    }
 
-    await execFileAsync('/usr/bin/say', ['-v', voice, '-r', rate, '-o', tmpAiff, text]);
-    await execFileAsync('/usr/bin/afconvert', [
-      '-f', 'm4af',
-      '-d', 'aac',
-      '-b', '24000',
-      tmpAiff,
-      m4aPath,
-    ]);
-    fs.unlinkSync(tmpAiff);
-    generatedCount++;
+    const done = generatedCount + skippedCount + failedCount;
+    if (done % 100 === 0 || done === list.length) {
+      console.log(`Progress: ${done}/${list.length} (generated=${generatedCount}, skipped=${skippedCount}, failed=${failedCount})`);
+    }
   }
 }
 
 await Promise.all(Array.from({ length: CONCURRENCY }, () => worker()));
 
-const manifestTs = `// Auto-generated static audio manifest for WeChat / iOS / Android universal playback
+// Clean up any orphaned .m4a files no longer referenced by manifest
+let removedOrphans = 0;
+for (const f of fs.readdirSync(outDir)) {
+  if (f.endsWith('.m4a') && !activeFilenames.has(f)) {
+    fs.unlinkSync(path.join(outDir, f));
+    removedOrphans++;
+  }
+}
+
+const manifestTs = `// Auto-generated static Neural TTS audio manifest (zh-CN: YunxiaNeural, en-US: AriaNeural)
+// Universal offline-first playback for WeChat, iOS Safari, Android Chrome & Desktop
 export const AUDIO_MANIFEST: Record<string, string> = ${JSON.stringify(manifest, null, 2)};
 `;
 fs.writeFileSync(path.join(root, 'src/data/audioManifest.ts'), manifestTs);
 
-// Report total size
 const files = fs.readdirSync(outDir).filter((f) => f.endsWith('.m4a'));
 const totalBytes = files.reduce((acc, f) => acc + fs.statSync(path.join(outDir, f)).size, 0);
-console.log(`Done! Newly generated: ${generatedCount}, total files: ${files.length}, total size: ${(totalBytes / 1024 / 1024).toFixed(2)} MB`);
+console.log(
+  `Done! Generated: ${generatedCount}, Skipped: ${skippedCount}, Failed: ${failedCount}, Removed orphans: ${removedOrphans}, Total files: ${files.length}, Total size: ${(totalBytes / 1024 / 1024).toFixed(2)} MB`
+);
+if (failedCount > 0) {
+  process.exitCode = 1;
+}

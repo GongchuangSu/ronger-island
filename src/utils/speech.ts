@@ -82,8 +82,8 @@ function pickBestVoice(langPrefix: 'zh' | 'en'): SpeechSynthesisVoice | null {
 
   const preferredNames =
     langPrefix === 'zh'
-      ? ['Tingting', 'Ting-Ting', 'Xiaoxiao', 'Yunxi', 'Google 普通话', 'Li-Mu', 'Yu-shu']
-      : ['Samantha', 'Karen', 'Moira', 'Daniel', 'Google US English', 'Aria', 'Jenny'];
+      ? ['Yunxia', 'Xiaoxiao', 'Xiaoyi', 'Tingting', 'Ting-Ting', 'Google 普通话', 'Li-Mu', 'Yu-shu']
+      : ['Aria', 'Jenny', 'Ana', 'Samantha', 'Karen', 'Google US English'];
 
   for (const name of preferredNames) {
     const found = searchPool.find((v) => v.name.includes(name));
