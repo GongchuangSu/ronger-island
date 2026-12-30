@@ -1,12 +1,14 @@
 import * as THREE from 'three';
 import {
-  BOARD_MAX,
-  BOARD_MIN,
   BRICK_HEIGHT,
   BRICK_SHAPES,
   BRICK_UNIT,
+  getBoardBounds,
+  getBoardThemeMeta,
   getBrickCells,
   getBrickCenter,
+  type BoardSize,
+  type BoardThemeId,
   type BrickRotation,
   type BrickShapeId,
 } from '../data/brickBlueprintsData';
@@ -220,40 +222,50 @@ export function buildBrickObject(params: {
   return g;
 }
 
-/** Build the sunny 12×12 studded green/cream LEGO Baseplate + soft table rim */
-export function buildBrickBaseplate(): {
+/** Build a resizable, themed studded LEGO Baseplate (12×12 / 16×16 / 20×20) + clean dispose() */
+export function buildBrickBaseplate(
+  boardSize: BoardSize = 12,
+  themeId: BoardThemeId = 'meadow'
+): {
   group: THREE.Group;
   hitPlane: THREE.Mesh;
+  dispose: () => void;
 } {
   const group = new THREE.Group();
-  const count = BOARD_MAX - BOARD_MIN + 1; // 12
-  const center = (BOARD_MIN + BOARD_MAX) / 2; // 0.5
+  const { min, max, count, center } = getBoardBounds(boardSize);
+  const theme = getBoardThemeMeta(themeId);
 
-  // Outer warm wooden table mat
-  const rim = new THREE.Mesh(
-    new THREE.BoxGeometry(count + 1.1, 0.42, count + 1.1),
-    new THREE.MeshStandardMaterial({ color: '#E8D5B5', roughness: 0.78 })
-  );
+  const disposableGeos: THREE.BufferGeometry[] = [];
+  const disposableMats: THREE.Material[] = [];
+
+  // Outer table / ocean / cosmos rim
+  const rimGeo = new THREE.BoxGeometry(count + 1.2, 0.42, count + 1.2);
+  const rimMat = new THREE.MeshStandardMaterial({ color: theme.rimColor, roughness: 0.78 });
+  disposableGeos.push(rimGeo);
+  disposableMats.push(rimMat);
+  const rim = new THREE.Mesh(rimGeo, rimMat);
   rim.position.set(center, -0.26, center);
   rim.receiveShadow = true;
   group.add(rim);
 
-  // Fresh mint-green LEGO baseplate slab
-  const slab = new THREE.Mesh(
-    new THREE.BoxGeometry(count + 0.16, 0.24, count + 0.16),
-    new THREE.MeshStandardMaterial({ color: '#78CA69', roughness: 0.58 })
-  );
+  // Main studded LEGO baseplate slab
+  const slabGeo = new THREE.BoxGeometry(count + 0.16, 0.24, count + 0.16);
+  const slabMat = new THREE.MeshStandardMaterial({ color: theme.slabColor, roughness: 0.56 });
+  disposableGeos.push(slabGeo);
+  disposableMats.push(slabMat);
+  const slab = new THREE.Mesh(slabGeo, slabMat);
   slab.position.set(center, -0.12, center);
   slab.receiveShadow = true;
   group.add(slab);
 
-  // Instanced 144 raised studs across the baseplate (1 draw call!)
-  const studMat = new THREE.MeshStandardMaterial({ color: '#86D678', roughness: 0.48 });
+  // Instanced raised studs across the baseplate (1 single draw call even at 20×20 = 400 studs!)
+  const studMat = new THREE.MeshStandardMaterial({ color: theme.studColor, roughness: 0.46 });
+  disposableMats.push(studMat);
   const studInst = new THREE.InstancedMesh(STUD_GEO, studMat, count * count);
   const dummy = new THREE.Object3D();
   let idx = 0;
-  for (let gx = BOARD_MIN; gx <= BOARD_MAX; gx++) {
-    for (let gz = BOARD_MIN; gz <= BOARD_MAX; gz++) {
+  for (let gx = min; gx <= max; gx++) {
+    for (let gz = min; gz <= max; gz++) {
       dummy.position.set(gx, 0.04, gz);
       dummy.updateMatrix();
       studInst.setMatrixAt(idx++, dummy.matrix);
@@ -263,22 +275,54 @@ export function buildBrickBaseplate(): {
   group.add(studInst);
 
   // Crisp subtle grid lines on baseplate for easy spatial alignment
-  const grid = new THREE.GridHelper(count, count, '#58A84C', '#67B85B');
+  const grid = new THREE.GridHelper(count, count, theme.gridMajor, theme.gridMinor);
   grid.position.set(center, 0.006, center);
-  (grid.material as THREE.Material).transparent = true;
-  (grid.material as THREE.Material).opacity = 0.35;
+  const gridMats = Array.isArray(grid.material) ? grid.material : [grid.material];
+  for (const m of gridMats) {
+    m.transparent = true;
+    m.opacity = themeId === 'space' ? 0.42 : 0.34;
+    disposableMats.push(m);
+  }
+  disposableGeos.push(grid.geometry);
   group.add(grid);
 
+  // Decorative subtle starlight ring for Space theme
+  if (themeId === 'space') {
+    const starGeo = new THREE.OctahedronGeometry(0.11, 0);
+    const starMat = new THREE.MeshBasicMaterial({ color: '#FDE68A' });
+    disposableGeos.push(starGeo);
+    disposableMats.push(starMat);
+    const starInst = new THREE.InstancedMesh(starGeo, starMat, 28);
+    const rBase = count * 0.68 + 3.2;
+    for (let i = 0; i < 28; i++) {
+      const a = (i / 28) * Math.PI * 2;
+      const r = rBase + ((i * 19) % 7) * 0.55;
+      const y = 3.2 + ((i * 13) % 9) * 0.9;
+      dummy.position.set(center + Math.cos(a) * r, y, center + Math.sin(a) * r);
+      dummy.scale.setScalar(0.75 + ((i * 7) % 5) * 0.16);
+      dummy.updateMatrix();
+      starInst.setMatrixAt(i, dummy.matrix);
+    }
+    dummy.scale.setScalar(1);
+    group.add(starInst);
+  }
+
   // Invisible exact raycast ground plane at y = 0
-  const hitPlane = new THREE.Mesh(
-    new THREE.PlaneGeometry(count, count),
-    new THREE.MeshBasicMaterial({ visible: false })
-  );
+  const hitGeo = new THREE.PlaneGeometry(count, count);
+  const hitMat = new THREE.MeshBasicMaterial({ visible: false });
+  disposableGeos.push(hitGeo);
+  disposableMats.push(hitMat);
+  const hitPlane = new THREE.Mesh(hitGeo, hitMat);
   hitPlane.rotation.x = -Math.PI / 2;
   hitPlane.position.set(center, 0.01, center);
   group.add(hitPlane);
 
-  return { group, hitPlane };
+  const dispose = () => {
+    for (const g of disposableGeos) g.dispose();
+    for (const m of disposableMats) m.dispose();
+  };
+
+  return { group, hitPlane, dispose };
 }
 
 /**

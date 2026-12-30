@@ -49,6 +49,9 @@ export interface BrickBlueprint {
   steps: BlueprintStep[];
 }
 
+export type BoardSize = 12 | 16 | 20;
+export type BoardThemeId = 'meadow' | 'beach' | 'space';
+
 export interface SavedBrickCreation {
   id: string;
   name: string;
@@ -56,12 +59,112 @@ export interface SavedBrickCreation {
   bricks: BrickPiece[];
   createdAt: number;
   thumbnail?: string;
+  boardSize?: BoardSize;
+  boardTheme?: BoardThemeId;
 }
 
 export const BRICK_UNIT = 1.0;
 export const BRICK_HEIGHT = 0.78;
 export const BOARD_MIN = -5;
-export const BOARD_MAX = 6; // 12×12 stud baseplate (-5..6)
+export const BOARD_MAX = 6; // Default 12×12 stud baseplate (-5..6)
+export const MAX_FREE_BRICKS = 300;
+
+export interface BoardSizeOption {
+  size: BoardSize;
+  label: string;
+  shortLabel: string;
+  desc: string;
+}
+
+export const BOARD_SIZE_OPTIONS: BoardSizeOption[] = [
+  { size: 12, label: '12×12 标准', shortLabel: '12×12', desc: '144 格 · 轻松好点' },
+  { size: 16, label: '16×16 宽敞', shortLabel: '16×16', desc: '256 格 · 城堡花园' },
+  { size: 20, label: '20×20 超大', shortLabel: '20×20', desc: '400 格 · 积木小镇' },
+];
+
+export interface BoardThemeMeta {
+  id: BoardThemeId;
+  name: string;
+  emoji: string;
+  swatch: string;
+  rimColor: string;
+  slabColor: string;
+  studColor: string;
+  gridMajor: string;
+  gridMinor: string;
+  skyColor: string;
+  hemiGround: string;
+  sunColor: string;
+  sunIntensity: number;
+  cloudColor: string;
+}
+
+export const BOARD_THEMES: BoardThemeMeta[] = [
+  {
+    id: 'meadow',
+    name: '草坪',
+    emoji: '🌿',
+    swatch: '#78CA69',
+    rimColor: '#E8D5B5',
+    slabColor: '#78CA69',
+    studColor: '#86D678',
+    gridMajor: '#58A84C',
+    gridMinor: '#67B85B',
+    skyColor: '#E3F4FF',
+    hemiGround: '#9AD6A0',
+    sunColor: '#FFF6DC',
+    sunIntensity: 1.45,
+    cloudColor: '#FFFFFF',
+  },
+  {
+    id: 'beach',
+    name: '沙滩',
+    emoji: '🏖️',
+    swatch: '#F3CF7A',
+    rimColor: '#56B8E6',
+    slabColor: '#F3CF7A',
+    studColor: '#F8DA90',
+    gridMajor: '#D4AC4E',
+    gridMinor: '#E2BE68',
+    skyColor: '#DCF3FF',
+    hemiGround: '#F2D48E',
+    sunColor: '#FFF8E2',
+    sunIntensity: 1.5,
+    cloudColor: '#FFFFFF',
+  },
+  {
+    id: 'space',
+    name: '星空',
+    emoji: '🌌',
+    swatch: '#2E3B6E',
+    rimColor: '#192242',
+    slabColor: '#2E3B6E',
+    studColor: '#3E4F91',
+    gridMajor: '#5D72BD',
+    gridMinor: '#4A5DA3',
+    skyColor: '#121B3A',
+    hemiGround: '#3E528C',
+    sunColor: '#E8F1FF',
+    sunIntensity: 1.58,
+    cloudColor: '#84A8F8',
+  },
+];
+
+export function getBoardBounds(size: BoardSize = 12): {
+  min: number;
+  max: number;
+  count: number;
+  center: number;
+} {
+  // Keeps exact geometric center = 0.5 across 12, 16, and 20 so existing bricks never drift!
+  const min = 1 - size / 2;
+  const max = size / 2;
+  return { min, max, count: size, center: (min + max) / 2 };
+}
+
+export function getBoardThemeMeta(themeId: BoardThemeId = 'meadow'): BoardThemeMeta {
+  return BOARD_THEMES.find((t) => t.id === themeId) || BOARD_THEMES[0];
+}
 
 export interface BrickShapeMeta {
   id: BrickShapeId;
@@ -145,40 +248,54 @@ export function getBrickCenter(
   return { cx: sx / cells.length, cz: sz / cells.length };
 }
 
-/** Check if every occupied cell of a brick fits inside the 12x12 baseplate */
+/** Check if every occupied cell of a brick fits inside the current baseplate */
 export function isBrickWithinBoard(
   shape: BrickShapeId,
   x: number,
   z: number,
-  rot: BrickRotation = 0
+  rot: BrickRotation = 0,
+  boardSize: BoardSize = 12
 ): boolean {
+  const { min, max } = getBoardBounds(boardSize);
   const cells = getBrickCells(shape, x, z, rot);
-  return cells.every(([cx, cz]) => cx >= BOARD_MIN && cx <= BOARD_MAX && cz >= BOARD_MIN && cz <= BOARD_MAX);
+  return cells.every(([cx, cz]) => cx >= min && cx <= max && cz >= min && cz <= max);
 }
 
-/** Clamp anchor (x, z) so the entire brick stays on the 12x12 stud baseplate */
+/** Determine the smallest board size that comfortably fits all provided bricks */
+export function getMinBoardSizeForBricks(bricks: BrickPiece[]): BoardSize {
+  for (const size of [12, 16, 20] as BoardSize[]) {
+    if (bricks.every((b) => isBrickWithinBoard(b.shape, b.x, b.z, b.rot, size))) {
+      return size;
+    }
+  }
+  return 20;
+}
+
+/** Clamp anchor (x, z) so the entire brick stays on the current stud baseplate */
 export function clampBrickAnchor(
   shape: BrickShapeId,
   x: number,
   z: number,
-  rot: BrickRotation = 0
+  rot: BrickRotation = 0,
+  boardSize: BoardSize = 12
 ): [number, number] {
+  const { min, max } = getBoardBounds(boardSize);
   const vertical = rot === 90 || rot === 270;
-  let maxX = BOARD_MAX;
-  let maxZ = BOARD_MAX;
+  let maxX = max;
+  let maxZ = max;
   if (shape === '2x1') {
-    if (vertical) maxZ = BOARD_MAX - 1;
-    else maxX = BOARD_MAX - 1;
+    if (vertical) maxZ = max - 1;
+    else maxX = max - 1;
   } else if (shape === '3x1' || shape === 'arch') {
-    if (vertical) maxZ = BOARD_MAX - 2;
-    else maxX = BOARD_MAX - 2;
+    if (vertical) maxZ = max - 2;
+    else maxX = max - 2;
   } else if (shape === '2x2') {
-    maxX = BOARD_MAX - 1;
-    maxZ = BOARD_MAX - 1;
+    maxX = max - 1;
+    maxZ = max - 1;
   }
   return [
-    Math.max(BOARD_MIN, Math.min(maxX, Math.round(x))),
-    Math.max(BOARD_MIN, Math.min(maxZ, Math.round(z))),
+    Math.max(min, Math.min(maxX, Math.round(x))),
+    Math.max(min, Math.min(maxZ, Math.round(z))),
   ];
 }
 
@@ -208,10 +325,11 @@ export function clampBrickCentered(
   shape: BrickShapeId,
   wx: number,
   wz: number,
-  rot: BrickRotation = 0
+  rot: BrickRotation = 0,
+  boardSize: BoardSize = 12
 ): [number, number] {
   const { cx: dx, cz: dz } = getBrickCenter(shape, 0, 0, rot);
-  return clampBrickAnchor(shape, wx - dx, wz - dz, rot);
+  return clampBrickAnchor(shape, wx - dx, wz - dz, rot, boardSize);
 }
 
 /**
@@ -222,7 +340,8 @@ export function clampBrickCentered(
 export function computeRotatedBrickPlacement(
   allBricks: BrickPiece[],
   brick: BrickPiece,
-  deltaDeg: 90 | -90 = 90
+  deltaDeg: 90 | -90 = 90,
+  boardSize: BoardSize = 12
 ): { x: number; y: number; z: number; rot: BrickRotation; ok: boolean } {
   const nextRot = ((((brick.rot + deltaDeg) % 360) + 360) % 360) as BrickRotation;
   let nx = brick.x;
@@ -235,10 +354,11 @@ export function computeRotatedBrickPlacement(
       brick.shape,
       curCenter.cx - nextOffset.cx,
       curCenter.cz - nextOffset.cz,
-      nextRot
+      nextRot,
+      boardSize
     );
   } else {
-    [nx, nz] = clampBrickAnchor(brick.shape, brick.x, brick.z, nextRot);
+    [nx, nz] = clampBrickAnchor(brick.shape, brick.x, brick.z, nextRot, boardSize);
   }
 
   const others = allBricks.filter((b) => b.id !== brick.id);

@@ -36,19 +36,27 @@ import {
   ZoomOut,
 } from 'lucide-react';
 import {
+  BOARD_SIZE_OPTIONS,
+  BOARD_THEMES,
   BRICK_BLUEPRINTS,
   BRICK_COLORS,
   BRICK_HEIGHT,
   BRICK_SHAPES,
+  MAX_FREE_BRICKS,
   clampBrickAnchor,
   clampBrickCentered,
   computeRotatedBrickPlacement,
   countBlueprintBricks,
   findStackY,
+  getBoardThemeMeta,
   getBrickCenter,
   getColorName,
+  getMinBoardSizeForBricks,
   getShapeName,
+  isBrickWithinBoard,
   type BlueprintBrick,
+  type BoardSize,
+  type BoardThemeId,
   type BrickBlueprint,
   type BrickPiece,
   type BrickRotation,
@@ -72,6 +80,27 @@ type CameraPreset = 'front' | 'side' | 'top' | 'iso';
 
 const CREATIONS_KEY = 'ronger_brick_creations_v1';
 const FREE_AUTOSAVE_KEY = 'ronger_brick_free_autosave_v1';
+const BOARD_PREFS_KEY = 'ronger_brick_board_prefs_v1';
+
+function loadBoardPrefs(bricks: BrickPiece[]): { size: BoardSize; theme: BoardThemeId } {
+  const minRequired = getMinBoardSizeForBricks(bricks);
+  try {
+    const raw = localStorage.getItem(BOARD_PREFS_KEY);
+    if (raw) {
+      const parsed = JSON.parse(raw);
+      const savedSize: BoardSize = parsed?.size === 20 ? 20 : parsed?.size === 16 ? 16 : 12;
+      const savedTheme: BoardThemeId =
+        parsed?.theme === 'beach' || parsed?.theme === 'space' ? parsed.theme : 'meadow';
+      return {
+        size: savedSize >= minRequired ? savedSize : minRequired,
+        theme: savedTheme,
+      };
+    }
+  } catch {
+    // ignore storage errors
+  }
+  return { size: minRequired, theme: 'meadow' };
+}
 
 function loadSavedCreations(): SavedBrickCreation[] {
   try {
@@ -96,7 +125,7 @@ function loadFreeBricks(): BrickPiece[] {
       ];
     }
     const arr = JSON.parse(raw);
-    return Array.isArray(arr) ? arr.slice(0, 140) : [];
+    return Array.isArray(arr) ? arr.slice(0, MAX_FREE_BRICKS) : [];
   } catch {
     return [];
   }
@@ -137,8 +166,12 @@ export const BrickIsland: React.FC = () => {
   const [demoCount, setDemoCount] = useState(0);
   const [explodeLevel, setExplodeLevel] = useState(0); // 0..100%
 
-  // --- Free Self-Build State (with full 30-step Undo/Redo history & safe two-stage Clear!) ---
+  // --- Free Self-Build State (with full 30-step Undo/Redo history, resizable baseplate & themes!) ---
   const [freeBricks, setFreeBricks] = useState<BrickPiece[]>(loadFreeBricks);
+  const [freeBoardSize, setFreeBoardSize] = useState<BoardSize>(() => loadBoardPrefs(freeBricks).size);
+  const [freeBoardTheme, setFreeBoardTheme] = useState<BoardThemeId>(() => loadBoardPrefs(freeBricks).theme);
+  const activeBoardSize: BoardSize = mode === 'free' ? freeBoardSize : 12;
+  const activeBoardTheme: BoardThemeId = mode === 'free' ? freeBoardTheme : 'meadow';
   const [historyPast, setHistoryPast] = useState<BrickPiece[][]>([]);
   const [historyFuture, setHistoryFuture] = useState<BrickPiece[][]>([]);
   const [clearArmed, setClearArmed] = useState(false);
@@ -210,6 +243,17 @@ export const BrickIsland: React.FC = () => {
       // ignore quota errors
     }
   }, [savedCreations]);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(
+        BOARD_PREFS_KEY,
+        JSON.stringify({ size: freeBoardSize, theme: freeBoardTheme })
+      );
+    } catch {
+      // ignore quota errors
+    }
+  }, [freeBoardSize, freeBoardTheme]);
 
   // Clean up speech & any active drag/timer listeners on unmount
   useEffect(() => {
@@ -391,6 +435,8 @@ export const BrickIsland: React.FC = () => {
     setHistoryFuture((f) => [currSnap, ...f.slice(0, 29)]);
     freeBricksRef.current = prevSnap;
     setFreeBricks(prevSnap);
+    const needed = getMinBoardSizeForBricks(prevSnap);
+    if (needed > freeBoardSize) setFreeBoardSize(needed);
     if (selectedBrickIdRef.current && !prevSnap.some((b) => b.id === selectedBrickIdRef.current)) {
       setSelectedBrickId(null);
     }
@@ -407,6 +453,8 @@ export const BrickIsland: React.FC = () => {
     setHistoryPast((p) => [...p.slice(-29), currSnap]);
     freeBricksRef.current = nextSnap;
     setFreeBricks(nextSnap);
+    const needed = getMinBoardSizeForBricks(nextSnap);
+    if (needed > freeBoardSize) setFreeBoardSize(needed);
     if (selectedBrickIdRef.current && !nextSnap.some((b) => b.id === selectedBrickIdRef.current)) {
       setSelectedBrickId(null);
     }
@@ -520,6 +568,8 @@ export const BrickIsland: React.FC = () => {
       bricks: [...freeBricks],
       createdAt: Date.now(),
       thumbnail,
+      boardSize: freeBoardSize,
+      boardTheme: freeBoardTheme,
     };
     setSavedCreations((prev) => [item, ...prev].slice(0, 12));
     awardStars(2, `保存了原创 3D 积木作品「${item.name}」！`);
@@ -644,6 +694,8 @@ export const BrickIsland: React.FC = () => {
   const selectedColorRef = useRef(selectedColor);
   const brickRotRef = useRef(brickRot);
   const freeBricksRef = useRef(freeBricks);
+  const activeBoardSizeRef = useRef<BoardSize>(activeBoardSize);
+  const activeBoardThemeRef = useRef<BoardThemeId>(activeBoardTheme);
   const selectedBrickIdRef = useRef(selectedBrickId);
   const autoRotateRef = useRef(autoRotate);
   const explodeRef = useRef(explodeLevel / 100);
@@ -655,6 +707,9 @@ export const BrickIsland: React.FC = () => {
   const zoomCameraRef = useRef<((factor: number) => void) | null>(null);
   const spawnBurstRef = useRef<((pos: [number, number, number]) => void) | null>(null);
   const syncSceneBricksRef = useRef<((specs: RenderBrickSpec[]) => void) | null>(null);
+  const updateBoardSceneRef = useRef<
+    ((size: BoardSize, theme: BoardThemeId, refocusCamera?: boolean) => void) | null
+  >(null);
   const clearHoverGhostRef = useRef<(() => void) | null>(null);
   const refreshHoverGhostRef = useRef<(() => void) | null>(null);
   const captureSnapshotRef = useRef<((highRes?: boolean) => string | null) | null>(null);
@@ -678,6 +733,45 @@ export const BrickIsland: React.FC = () => {
   useEffect(() => { snapGuidedRef.current = snapGuidedBrick; });
   useEffect(() => { commitFreeBricksRef.current = commitFreeBricks; });
 
+  useEffect(() => {
+    const sizeChanged = activeBoardSizeRef.current !== activeBoardSize;
+    activeBoardSizeRef.current = activeBoardSize;
+    activeBoardThemeRef.current = activeBoardTheme;
+    updateBoardSceneRef.current?.(activeBoardSize, activeBoardTheme, sizeChanged);
+  }, [activeBoardSize, activeBoardTheme]);
+
+  // --- Safe Board Size Expansion / Shrink & Theme Switch ---
+  const handleChangeBoardSize = (nextSize: BoardSize) => {
+    if (nextSize === freeBoardSize) return;
+    if (nextSize < freeBoardSize) {
+      const outOfBounds = freeBricks.filter(
+        (b) => !isBrickWithinBoard(b.shape, b.x, b.z, b.rot, nextSize)
+      );
+      if (outOfBounds.length > 0) {
+        playTryAgain();
+        flashBanner(
+          `⚠️ 边缘有 ${outOfBounds.length} 块积木超出 ${nextSize}×${nextSize}，先移进中间再缩小哦！`
+        );
+        return;
+      }
+    }
+    playTap();
+    setFreeBoardSize(nextSize);
+    if (nextSize > freeBoardSize) {
+      flashBanner(`🗺️ 底板已扩大至 ${nextSize}×${nextSize}（${nextSize * nextSize} 格）！尽情创作吧！`);
+    } else {
+      flashBanner(`📐 底板已切换为 ${nextSize}×${nextSize} 尺寸`);
+    }
+  };
+
+  const handleChangeBoardTheme = (nextTheme: BoardThemeId) => {
+    if (nextTheme === freeBoardTheme) return;
+    playTap();
+    setFreeBoardTheme(nextTheme);
+    const meta = getBoardThemeMeta(nextTheme);
+    flashBanner(`${meta.emoji} 已切换为「${meta.name}底板」场景！`);
+  };
+
   // --- Direct Selected-Brick Manipulation Actions (Rotate, Stack, Duplicate, Recolor, Nudge, Delete) ---
   const rotateSelectedOrNext = (delta: 90 | -90 = 90) => {
     const selId = selectedBrickIdRef.current;
@@ -692,7 +786,12 @@ export const BrickIsland: React.FC = () => {
           flashBanner(`✨ 「${meta.name}」四面一样，换长砖/斜坡/拱门旋转更明显哦！`);
           return;
         }
-        const res = computeRotatedBrickPlacement(freeBricksRef.current, target, delta);
+        const res = computeRotatedBrickPlacement(
+          freeBricksRef.current,
+          target,
+          delta,
+          activeBoardSizeRef.current
+        );
         if (!res.ok) {
           playTryAgain();
           flashBanner('这里上方空间满啦，先把积木拖到空地再旋转吧！');
@@ -722,7 +821,7 @@ export const BrickIsland: React.FC = () => {
     const shape = selectedShapeRef.current;
     const rot = brickRotRef.current;
     const { cx, cz } = getBrickCenter(base.shape, base.x, base.z, base.rot);
-    const [gx, gz] = clampBrickCentered(shape, cx, cz, rot);
+    const [gx, gz] = clampBrickCentered(shape, cx, cz, rot, activeBoardSizeRef.current);
     const stackY = findStackY(freeBricksRef.current, shape, gx, gz, rot);
     if (stackY >= 10) {
       playTryAgain();
@@ -739,7 +838,7 @@ export const BrickIsland: React.FC = () => {
       rot,
     };
     playBrickSnap();
-    commitFreeBricks((prev) => [...prev, newBrick].slice(-140));
+    commitFreeBricks((prev) => [...prev, newBrick].slice(-MAX_FREE_BRICKS));
     setSelectedBrickId(newBrick.id);
     const newCenter = getBrickCenter(shape, gx, gz, rot);
     spawnBurstRef.current?.([newCenter.cx, stackY * BRICK_HEIGHT + 0.45, newCenter.cz]);
@@ -787,7 +886,7 @@ export const BrickIsland: React.FC = () => {
 
     let placed: { x: number; y: number; z: number } | null = null;
     for (const [tx, tz] of candidates) {
-      const [gx, gz] = clampBrickAnchor(base.shape, tx, tz, base.rot);
+      const [gx, gz] = clampBrickAnchor(base.shape, tx, tz, base.rot, activeBoardSizeRef.current);
       if (gx === base.x && gz === base.z && !(tx === base.x && tz === base.z)) continue;
       const sy = findStackY(cur, base.shape, gx, gz, base.rot);
       if (sy < 10 && (sy === base.y || (tx === base.x && tz === base.z))) {
@@ -815,7 +914,7 @@ export const BrickIsland: React.FC = () => {
       rot: base.rot,
     };
     playBrickSnap();
-    commitFreeBricks((prev) => [...prev, clone].slice(-140));
+    commitFreeBricks((prev) => [...prev, clone].slice(-MAX_FREE_BRICKS));
     setSelectedBrickId(clone.id);
     const { cx, cz } = getBrickCenter(clone.shape, clone.x, clone.z, clone.rot);
     spawnBurstRef.current?.([cx, clone.y * BRICK_HEIGHT + 0.45, cz]);
@@ -838,7 +937,13 @@ export const BrickIsland: React.FC = () => {
     if (!selId) return;
     const target = freeBricksRef.current.find((b) => b.id === selId);
     if (!target) return;
-    const [nx, nz] = clampBrickAnchor(target.shape, target.x + dx, target.z + dz, target.rot);
+    const [nx, nz] = clampBrickAnchor(
+      target.shape,
+      target.x + dx,
+      target.z + dz,
+      target.rot,
+      activeBoardSizeRef.current
+    );
     if (nx === target.x && nz === target.z) return;
     const others = freeBricksRef.current.filter((b) => b.id !== target.id);
     const ny = findStackY(others, target.shape, nx, nz, target.rot);
@@ -933,10 +1038,11 @@ export const BrickIsland: React.FC = () => {
     const height = container.clientHeight || 340;
 
     const scene = new THREE.Scene();
-    scene.background = new THREE.Color('#E3F4FF');
-    scene.fog = new THREE.FogExp2('#E3F4FF', 0.014);
+    const initTheme = getBoardThemeMeta(activeBoardThemeRef.current);
+    scene.background = new THREE.Color(initTheme.skyColor);
+    scene.fog = new THREE.FogExp2(initTheme.skyColor, 0.011);
 
-    const camera = new THREE.PerspectiveCamera(42, width / height, 0.1, 140);
+    const camera = new THREE.PerspectiveCamera(42, width / height, 0.1, 180);
     camera.position.set(8.8, 8.2, 10.6);
 
     const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
@@ -994,9 +1100,30 @@ export const BrickIsland: React.FC = () => {
       scene.add(cg);
     });
 
-    // Build 12×12 Stud Baseplate
-    const baseplate = buildBrickBaseplate();
+    // Build dynamic resizable & themed Stud Baseplate
+    let baseplate = buildBrickBaseplate(activeBoardSizeRef.current, activeBoardThemeRef.current);
     scene.add(baseplate.group);
+
+    const applyBoardLightingAndBounds = (size: BoardSize, themeId: BoardThemeId) => {
+      const theme = getBoardThemeMeta(themeId);
+      scene.background = new THREE.Color(theme.skyColor);
+      scene.fog = new THREE.FogExp2(theme.skyColor, size >= 20 ? 0.0085 : 0.011);
+      hemi.groundColor.set(theme.hemiGround);
+      sun.color.set(theme.sunColor);
+      sun.intensity = theme.sunIntensity;
+      cloudMat.color.set(theme.cloudColor);
+
+      const shadowHalf = size * 0.7 + 2.6;
+      sun.shadow.camera.left = -shadowHalf;
+      sun.shadow.camera.right = shadowHalf;
+      sun.shadow.camera.top = shadowHalf;
+      sun.shadow.camera.bottom = -shadowHalf;
+      sun.shadow.camera.far = size >= 20 ? 64 : 52;
+      sun.shadow.camera.updateProjectionMatrix();
+
+      controls.maxDistance = size >= 20 ? 48 : size >= 16 ? 40 : 34;
+    };
+    applyBoardLightingAndBounds(activeBoardSizeRef.current, activeBoardThemeRef.current);
 
     // Dynamic Bricks Container + Selection Halo + Hover Placement Ghost + Active Drag Preview Layer
     const bricksContainer = new THREE.Group();
@@ -1218,15 +1345,36 @@ export const BrickIsland: React.FC = () => {
     });
 
     cameraPresetRef.current = (preset: CameraPreset) => {
+      const scale = activeBoardSizeRef.current / 12;
       const target = new THREE.Vector3(0.5, 1.5, 0.5);
       if (preset === 'front') {
-        cameraGoal = { pos: new THREE.Vector3(0.5, 4.4, 12.2), target };
+        cameraGoal = { pos: new THREE.Vector3(0.5, 4.4 * scale, 12.2 * scale), target };
       } else if (preset === 'side') {
-        cameraGoal = { pos: new THREE.Vector3(12.2, 4.4, 0.5), target };
+        cameraGoal = { pos: new THREE.Vector3(12.2 * scale, 4.4 * scale, 0.5), target };
       } else if (preset === 'top') {
-        cameraGoal = { pos: new THREE.Vector3(0.5, 14.5, 2.2), target };
+        cameraGoal = { pos: new THREE.Vector3(0.5, 14.5 * scale, 2.2 * scale), target };
       } else {
-        cameraGoal = { pos: new THREE.Vector3(8.8, 8.2, 10.6), target };
+        cameraGoal = { pos: new THREE.Vector3(8.8 * scale, 8.2 * scale, 10.6 * scale), target };
+      }
+    };
+
+    updateBoardSceneRef.current = (
+      size: BoardSize,
+      themeId: BoardThemeId,
+      refocusCamera = false
+    ) => {
+      scene.remove(baseplate.group);
+      baseplate.dispose();
+      baseplate = buildBrickBaseplate(size, themeId);
+      scene.add(baseplate.group);
+      applyBoardLightingAndBounds(size, themeId);
+      clearHoverGhost();
+      if (refocusCamera) {
+        const scale = size / 12;
+        cameraGoal = {
+          pos: new THREE.Vector3(8.8 * scale, 8.2 * scale, 10.6 * scale),
+          target: new THREE.Vector3(0.5, 1.5, 0.5),
+        };
       }
     };
 
@@ -1234,7 +1382,8 @@ export const BrickIsland: React.FC = () => {
       cameraGoal = null;
       const offset = camera.position.clone().sub(controls.target);
       const len = offset.length();
-      const nextLen = Math.max(5.5, Math.min(24, len * factor));
+      const maxZoom = activeBoardSizeRef.current >= 20 ? 44 : activeBoardSizeRef.current >= 16 ? 34 : 26;
+      const nextLen = Math.max(5.5, Math.min(maxZoom, len * factor));
       offset.setLength(nextLen);
       camera.position.copy(controls.target).add(offset);
     };
@@ -1281,7 +1430,7 @@ export const BrickIsland: React.FC = () => {
       }
 
       if (!hitPt) return null;
-      const [gx, gz] = clampBrickCentered(shape, hitPt.x, hitPt.z, rot);
+      const [gx, gz] = clampBrickCentered(shape, hitPt.x, hitPt.z, rot, activeBoardSizeRef.current);
       const otherBricks = excludeBrickId
         ? freeBricksRef.current.filter((b) => b.id !== excludeBrickId)
         : freeBricksRef.current;
@@ -1462,7 +1611,7 @@ export const BrickIsland: React.FC = () => {
             rot: pd.rot,
           };
           playBrickSnap();
-          commitFreeBricksRef.current((prev) => [...prev, newBrick].slice(-140));
+          commitFreeBricksRef.current((prev) => [...prev, newBrick].slice(-MAX_FREE_BRICKS));
           setSelectedBrickId(newId);
           const { cx, cz } = getBrickCenter(pd.shape, pd.targetX, pd.targetZ, pd.rot);
           spawnBurstRef.current?.([cx, pd.targetY * BRICK_HEIGHT + 0.45, cz]);
@@ -1548,7 +1697,7 @@ export const BrickIsland: React.FC = () => {
           const hitPt = baseHits[0].point;
           const shape = selectedShapeRef.current;
           const rot = brickRotRef.current;
-          const [gx, gz] = clampBrickCentered(shape, hitPt.x, hitPt.z, rot);
+          const [gx, gz] = clampBrickCentered(shape, hitPt.x, hitPt.z, rot, activeBoardSizeRef.current);
           const curBricks = freeBricksRef.current;
           const stackY = findStackY(curBricks, shape, gx, gz, rot);
           if (stackY >= 10) {
@@ -1567,7 +1716,7 @@ export const BrickIsland: React.FC = () => {
             rot,
           };
           playBrickSnap();
-          commitFreeBricksRef.current((prev) => [...prev, newBrick].slice(-140));
+          commitFreeBricksRef.current((prev) => [...prev, newBrick].slice(-MAX_FREE_BRICKS));
           setSelectedBrickId(newId);
           const { cx, cz } = getBrickCenter(shape, gx, gz, rot);
           spawnBurstRef.current?.([cx, stackY * BRICK_HEIGHT + 0.45, cz]);
@@ -1678,7 +1827,7 @@ export const BrickIsland: React.FC = () => {
         const shape = selectedShapeRef.current;
         const color = selectedColorRef.current;
         const rot = brickRotRef.current;
-        const [gx, gz] = clampBrickCentered(shape, hitPt.x, hitPt.z, rot);
+        const [gx, gz] = clampBrickCentered(shape, hitPt.x, hitPt.z, rot, activeBoardSizeRef.current);
         const stackY = findStackY(freeBricksRef.current, shape, gx, gz, rot);
         if (stackY < 10) {
           const key = `${shape}|${color}|${rot}|${gx},${stackY},${gz}`;
@@ -1932,7 +2081,8 @@ export const BrickIsland: React.FC = () => {
         if (exp > 0.04) {
           const offset = camera.position.clone().sub(controls.target);
           const dist = offset.length();
-          const minSafeDist = 12.2 + topLayer * exp * 1.65;
+          const boardScale = activeBoardSizeRef.current / 12;
+          const minSafeDist = 12.2 * boardScale + topLayer * exp * 1.65;
           if (dist < minSafeDist) {
             offset.setLength(THREE.MathUtils.lerp(dist, minSafeDist, Math.min(1, dt * 4.5)));
             camera.position.copy(controls.target).add(offset);
@@ -2018,7 +2168,9 @@ export const BrickIsland: React.FC = () => {
       clearHoverGhostRef.current = null;
       refreshHoverGhostRef.current = null;
       captureSnapshotRef.current = null;
+      updateBoardSceneRef.current = null;
       paletteDragRef.current = null;
+      baseplate.dispose();
       controls.dispose();
       renderer.dispose();
     };
@@ -2259,7 +2411,8 @@ export const BrickIsland: React.FC = () => {
             <span className="inline-flex items-center gap-1 px-3 py-1 rounded-full bg-[#1F2D3A]/85 backdrop-blur-xs text-white text-xs font-extrabold shadow-xs">
               {mode === 'guided' && `📖 ${blueprint.emoji} ${blueprint.name} · 第 ${guidedStepIdx + 1}/${blueprint.steps.length} 步`}
               {mode === 'demo' && `🎬 ${blueprint.emoji} ${blueprint.name} · ${demoCount}/${totalBpBricks} 块`}
-              {mode === 'free' && `🛠️ 自由工坊 · 已放 ${freeBricks.length} 块积木`}
+              {mode === 'free' &&
+                `🛠️ 自由工坊 · ${freeBoardSize}×${freeBoardSize} · ${freeBricks.length} 块`}
             </span>
             {explodeLevel > 0 && (
               <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-[#E06D14] text-white text-[11px] font-black shadow-xs">
@@ -3061,6 +3214,60 @@ export const BrickIsland: React.FC = () => {
               })}
             </div>
 
+            {/* Resizable Baseplate Size (12×12 / 16×16 / 20×20) & Scene Theme Picker */}
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 p-2.5 sm:p-3 rounded-2xl bg-[#F8F5EE] border border-[#E6DFD1]">
+              <div className="flex items-center gap-2 flex-wrap">
+                <span className="text-xs font-black text-[#334656] shrink-0">🗺️ 底板大小</span>
+                <div className="inline-flex items-center gap-1 bg-white p-1 rounded-full border border-[#E6DFD1]">
+                  {BOARD_SIZE_OPTIONS.map((opt) => {
+                    const active = freeBoardSize === opt.size;
+                    return (
+                      <button
+                        key={opt.size}
+                        type="button"
+                        onClick={() => handleChangeBoardSize(opt.size)}
+                        title={opt.desc}
+                        className={`px-2.5 py-1 rounded-full text-xs font-black whitespace-nowrap cursor-pointer transition ${
+                          active
+                            ? 'bg-[#248F5F] text-white shadow-2xs'
+                            : 'text-[#526475] hover:bg-[#F1F5F9]'
+                        }`}
+                      >
+                        {opt.shortLabel}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              <div className="flex items-center gap-1.5 flex-wrap">
+                <span className="text-xs font-black text-[#334656] shrink-0">🎨 场景</span>
+                {BOARD_THEMES.map((th) => {
+                  const active = freeBoardTheme === th.id;
+                  return (
+                    <button
+                      key={th.id}
+                      type="button"
+                      onClick={() => handleChangeBoardTheme(th.id)}
+                      className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-extrabold whitespace-nowrap cursor-pointer border transition ${
+                        active
+                          ? 'bg-[#1F2D3A] text-white border-[#1F2D3A] shadow-2xs'
+                          : 'bg-white text-[#526475] border-[#E6DFD1] hover:border-[#248F5F]/50'
+                      }`}
+                    >
+                      <span
+                        className="w-2.5 h-2.5 rounded-full border border-white/60 shrink-0"
+                        style={{ backgroundColor: th.swatch }}
+                      />
+                      <span>
+                        {th.emoji} {th.name}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
             {/* Optional Mini Exploded Breakdown for Your Own Creation! */}
             <div className="flex items-center gap-3 pt-1 border-t border-[#EDE6D6]">
               <span className="text-xs font-extrabold text-[#B85408] shrink-0">💥 作品拆解透视</span>
@@ -3107,6 +3314,7 @@ export const BrickIsland: React.FC = () => {
                       <span className="text-4xl">{cre.emoji}</span>
                     )}
                     <span className="absolute bottom-1.5 right-1.5 px-2 py-0.5 rounded-full bg-[#1F2D3A]/80 text-white text-[10px] font-black">
+                      {cre.boardSize && cre.boardSize > 12 ? `${cre.boardSize}×${cre.boardSize} · ` : ''}
                       {cre.bricks.length} 块
                     </span>
                   </div>
@@ -3173,6 +3381,9 @@ export const BrickIsland: React.FC = () => {
                         type="button"
                         onClick={() => {
                           playTap();
+                          const neededSize = cre.boardSize || getMinBoardSizeForBricks(cre.bricks);
+                          setFreeBoardSize(neededSize);
+                          if (cre.boardTheme) setFreeBoardTheme(cre.boardTheme);
                           commitFreeBricks(() => cre.bricks);
                           setSelectedBrickId(null);
                           setExplodeLevel(0);
