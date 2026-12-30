@@ -1,6 +1,7 @@
 import React from 'react';
 import {
   ArrowRight,
+  Blocks,
   BookOpen,
   Brain,
   CheckCircle2,
@@ -18,6 +19,7 @@ import { ENGLISH_WORDS } from '../data/englishData';
 import { BALANCE_PROBLEMS, LOGIC_PROBLEMS, PATTERN_PROBLEMS } from '../data/mathData';
 import { getTodayLifeTask } from '../data/lifeTasksData';
 import { ENCYCLOPEDIA_ENTRIES } from '../data/encyclopediaData';
+import { BRICK_BLUEPRINTS } from '../data/brickBlueprintsData';
 import { playTap } from '../utils/sound';
 import { speakZh } from '../utils/speech';
 import { assetUrl } from '../utils/asset';
@@ -89,7 +91,7 @@ export const HomePage: React.FC = () => {
               <span className="inline-block">边玩边学上小学</span>
             </h1>
             <p className="mt-4 text-[17px] sm:text-lg text-[#3D5266] max-w-2xl mx-auto text-balance">
-              认汉字、听互动绘本、玩自然拼读与奥数数独，每天十几分钟，快乐点亮幼小衔接新本领。
+              认汉字、听互动绘本、玩自然拼读、奥数数独与 3D 积木搭建，每天十几分钟，快乐点亮幼小衔接新本领。
             </p>
             <div className="mt-6 flex justify-center">
               <button
@@ -248,10 +250,10 @@ export const HomePage: React.FC = () => {
         </div>
       </section>
 
-      {/* Six Adventure Worlds — symmetrical 6-column bento (3+3 / 2x3) */}
+      {/* Seven Adventure Worlds — symmetrical 6-column bento (3 + 2 + 2) */}
       <section className="max-w-6xl mx-auto px-4 sm:px-6 mt-8 sm:mt-12">
         <div className="mb-6">
-          <h2 className="text-2xl font-extrabold text-[#1F2D3A]">六大启蒙乐园</h2>
+          <h2 className="text-2xl font-extrabold text-[#1F2D3A]">七大启蒙乐园</h2>
           <p className="mt-1 text-[17px] text-[#526475]">
             每个小关卡只需 2 到 4 分钟，学完还能收获小星星喂养小兔子绒绒。
           </p>
@@ -310,11 +312,37 @@ export const HomePage: React.FC = () => {
             </div>
           </button>
 
-          {/* 3. 奇幻百科馆（中国百科 & 世界百科） */}
+          {/* 3. 积木工坊岛（3D 自助搭建 + 步骤拆解 + 动态示例） */}
+          <button
+            type="button"
+            onClick={() => go('blocks')}
+            className="md:col-span-2 btn-tactile group text-left rounded-[1.75rem] p-6 bg-[#FFF7ED] border border-[#FED7AA] cursor-pointer flex flex-col justify-between min-h-[210px]"
+          >
+            <div>
+              <div className="flex items-center justify-between gap-3">
+                <span className="w-12 h-12 rounded-2xl bg-[#EA580C] text-white flex items-center justify-center shadow-xs">
+                  <Blocks className="w-6 h-6" />
+                </span>
+                <span className="text-sm font-bold text-[#C2410C] tabular-nums">
+                  已搭 {(state.completedBlueprints || []).length} / {BRICK_BLUEPRINTS.length} 款模型
+                </span>
+              </div>
+              <h3 className="mt-5 text-2xl font-extrabold text-[#1F2D3A]">积木工坊岛</h3>
+              <p className="mt-2 text-[17px] text-[#4A5B6B]">
+                3D 乐高式立体建构！支持 360° 旋转、步骤拆解学搭、动态示例、爆炸透视与自由创造。
+              </p>
+            </div>
+            <div className="mt-5 flex items-center gap-1.5 text-[#C2410C] font-bold text-base">
+              <span>去搭 3D 积木</span>
+              <ArrowRight className="w-4 h-4 transition-transform duration-200 group-hover:translate-x-1" />
+            </div>
+          </button>
+
+          {/* 4. 奇幻百科馆（中国百科 & 世界百科） */}
           <button
             type="button"
             onClick={() => go('encyclopedia')}
-            className="md:col-span-2 btn-tactile group text-left rounded-[1.75rem] p-6 bg-[#EEF4FF] border border-[#C7D8FA] cursor-pointer flex flex-col justify-between min-h-[210px]"
+            className="md:col-span-3 btn-tactile group text-left rounded-[1.75rem] p-6 bg-[#EEF4FF] border border-[#C7D8FA] cursor-pointer flex flex-col justify-between min-h-[210px]"
           >
             <div>
               <div className="flex items-center justify-between gap-3">
@@ -336,11 +364,11 @@ export const HomePage: React.FC = () => {
             </div>
           </button>
 
-          {/* 4. 互动故事屋 */}
+          {/* 5. 互动故事屋 */}
           <button
             type="button"
             onClick={() => go('story')}
-            className="md:col-span-2 btn-tactile group text-left rounded-[1.75rem] p-6 bg-[#ECF9F2] border border-[#BFE6D0] cursor-pointer flex flex-col justify-between min-h-[210px]"
+            className="md:col-span-3 btn-tactile group text-left rounded-[1.75rem] p-6 bg-[#ECF9F2] border border-[#BFE6D0] cursor-pointer flex flex-col justify-between min-h-[210px]"
           >
             <div>
               <div className="flex items-center justify-between gap-3">
@@ -362,11 +390,11 @@ export const HomePage: React.FC = () => {
             </div>
           </button>
 
-          {/* 4. 快乐英语角 */}
+          {/* 6. 快乐英语角 */}
           <button
             type="button"
             onClick={() => go('english')}
-            className="md:col-span-2 btn-tactile group text-left rounded-[1.75rem] p-6 bg-[#EBF6FF] border border-[#C3E0FA] cursor-pointer flex flex-col justify-between min-h-[210px]"
+            className="md:col-span-3 btn-tactile group text-left rounded-[1.75rem] p-6 bg-[#EBF6FF] border border-[#C3E0FA] cursor-pointer flex flex-col justify-between min-h-[210px]"
           >
             <div>
               <div className="flex items-center justify-between gap-3">
@@ -388,11 +416,11 @@ export const HomePage: React.FC = () => {
             </div>
           </button>
 
-          {/* 5. 萌宠小屋与贴纸册 */}
+          {/* 7. 萌宠小屋与贴纸册 */}
           <button
             type="button"
             onClick={() => go('pet')}
-            className="md:col-span-2 btn-tactile group text-left rounded-[1.75rem] p-6 bg-[#F5F1FF] border border-[#D8CCF8] cursor-pointer flex flex-col justify-between min-h-[210px]"
+            className="md:col-span-3 btn-tactile group text-left rounded-[1.75rem] p-6 bg-[#F5F1FF] border border-[#D8CCF8] cursor-pointer flex flex-col justify-between min-h-[210px]"
           >
             <div>
               <div className="flex items-center justify-between gap-3">

@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import {
+  Blocks,
   BookOpen,
   Brain,
   Compass,
@@ -26,6 +27,7 @@ const NAV_ITEMS: { id: TabId; label: string; icon: React.ReactNode }[] = [
   { id: 'english', label: '英语角', icon: <Globe className="w-4 h-4 shrink-0" /> },
   { id: 'math', label: '数学岛', icon: <Brain className="w-4 h-4 shrink-0" /> },
   { id: 'encyclopedia', label: '百科馆', icon: <Compass className="w-4 h-4 shrink-0" /> },
+  { id: 'blocks', label: '积木岛', icon: <Blocks className="w-4 h-4 shrink-0" /> },
   { id: 'pet', label: '萌宠屋', icon: <Heart className="w-4 h-4 shrink-0" /> },
 ];
 
@@ -91,7 +93,7 @@ export const TopBar: React.FC = () => {
             : 'bg-[#FFFDF7]/95 backdrop-blur-md border-b border-[#E6DFD1] shadow-xs'
         }`}
       >
-        <div className="max-w-7xl mx-auto px-3 sm:px-5 h-16 flex items-center justify-between gap-2">
+        <div className="max-w-7xl mx-auto px-2.5 sm:px-4 h-16 flex items-center justify-between gap-1.5">
           {/* Brand Wordmark */}
           <button
             type="button"
@@ -118,7 +120,7 @@ export const TopBar: React.FC = () => {
                     key={item.id}
                     type="button"
                     onClick={() => handleNav(item.id)}
-                    className={`btn-tactile flex items-center gap-1 xl:gap-1.5 px-2.5 xl:px-3.5 py-2 rounded-full text-[13px] xl:text-sm font-bold whitespace-nowrap shrink-0 cursor-pointer ${
+                    className={`btn-tactile flex items-center gap-1 xl:gap-1.5 px-2 xl:px-3 py-2 rounded-full text-xs xl:text-sm font-bold whitespace-nowrap shrink-0 cursor-pointer ${
                       active
                         ? 'bg-[#248F5F] text-white shadow-xs'
                         : 'text-[#334656] hover:bg-[#ECF9F2] hover:text-[#1C754D]'
@@ -215,9 +217,9 @@ export const TopBar: React.FC = () => {
       {!immersiveMode && (
         <nav
           aria-label="移动端导航"
-          className="lg:hidden fixed bottom-0 left-0 right-0 z-40 bg-[#FFFDF7]/95 backdrop-blur-md border-t border-[#E6DFD1] px-2 pt-1.5 pb-[max(0.5rem,env(safe-area-inset-bottom))]"
+          className="lg:hidden fixed bottom-0 left-0 right-0 z-40 bg-[#FFFDF7]/95 backdrop-blur-md border-t border-[#E6DFD1] px-1 pt-1.5 pb-[max(0.5rem,env(safe-area-inset-bottom))]"
         >
-          <div className="grid grid-cols-7 gap-0.5 max-w-lg mx-auto">
+          <div className="grid grid-cols-8 gap-0.5 max-w-lg mx-auto">
             {NAV_ITEMS.map((item) => {
               const active = activeTab === item.id;
               return (
@@ -225,12 +227,12 @@ export const TopBar: React.FC = () => {
                   key={item.id}
                   type="button"
                   onClick={() => handleNav(item.id)}
-                  className={`flex flex-col items-center justify-center py-1.5 rounded-2xl text-xs font-bold cursor-pointer transition-colors duration-150 ${
+                  className={`flex flex-col items-center justify-center py-1.5 px-0.5 rounded-xl text-[10px] font-bold cursor-pointer transition-colors duration-150 ${
                     active ? 'bg-[#ECF9F2] text-[#248F5F]' : 'text-[#526475]'
                   }`}
                 >
                   {item.icon}
-                  <span className="mt-0.5 text-[11px] whitespace-nowrap">{item.label}</span>
+                  <span className="mt-0.5 text-[10px] leading-tight whitespace-nowrap">{item.label}</span>
                 </button>
               );
             })}

@@ -6,6 +6,7 @@ import { HANZI_LIST } from '../data/hanziData';
 import { BUILTIN_STORIES } from '../data/storyData';
 import { ENGLISH_WORDS } from '../data/englishData';
 import { ENCYCLOPEDIA_ENTRIES } from '../data/encyclopediaData';
+import { BRICK_BLUEPRINTS } from '../data/brickBlueprintsData';
 import { BALANCE_PROBLEMS, LOGIC_PROBLEMS, PATTERN_PROBLEMS } from '../data/mathData';
 import { assetUrl } from '../utils/asset';
 import { playTap } from '../utils/sound';
@@ -124,6 +125,20 @@ export const InteractiveIslandMap: React.FC<InteractiveIslandMapProps> = ({ onEn
         progressText: `${state.learnedEnglishWords.length}/${ENGLISH_WORDS.length} 词`,
         isQuestTarget: false,
       },
+      {
+        id: 'blocks',
+        name: '积木工坊岛',
+        shortName: '积木岛',
+        emoji: '🧱',
+        x: 50,
+        y: 86,
+        accent: '#EA580C',
+        bg: '#FFF7ED',
+        desc: '3D 乐高式创意积木工坊！支持 360° 旋转、步骤拆解、动态示例与爆炸透视！',
+        speech: '欢迎来到积木工坊岛！在这里可以 360 度旋转，跟着步骤搭火箭、小黄鸭和童话城堡！',
+        progressText: `${(state.completedBlueprints || []).length}/${BRICK_BLUEPRINTS.length} 模型`,
+        isQuestTarget: false,
+      },
     ],
     [
       masteredHanzi,
@@ -132,6 +147,7 @@ export const InteractiveIslandMap: React.FC<InteractiveIslandMapProps> = ({ onEn
       quest.storyOrEnglishDone,
       state.completedStories.length,
       state.completedSudoku,
+      state.completedBlueprints,
       state.learnedEncyclopediaIds,
       state.learnedEnglishWords.length,
       state.pet.level,

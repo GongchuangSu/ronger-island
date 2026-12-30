@@ -1,0 +1,1550 @@
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import * as THREE from 'three';
+import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
+import {
+  Blocks,
+  BookOpen,
+  CheckCircle2,
+  ChevronLeft,
+  ChevronRight,
+  Eraser,
+  Hammer,
+  Layers,
+  Pause,
+  Play,
+  RotateCcw,
+  RotateCw,
+  Save,
+  Sparkles,
+  Trash2,
+  Undo2,
+  Volume2,
+  Wand2,
+  ZoomIn,
+  ZoomOut,
+} from 'lucide-react';
+import {
+  BRICK_BLUEPRINTS,
+  BRICK_COLORS,
+  BRICK_HEIGHT,
+  BRICK_SHAPES,
+  clampBrickAnchor,
+  countBlueprintBricks,
+  findStackY,
+  getBrickCenter,
+  getColorName,
+  getShapeName,
+  type BlueprintBrick,
+  type BrickBlueprint,
+  type BrickPiece,
+  type BrickRotation,
+  type BrickShapeId,
+  type SavedBrickCreation,
+} from '../data/brickBlueprintsData';
+import { buildBrickBaseplate, buildBrickObject } from '../utils/brickMeshBuilder';
+import { useApp } from '../store/AppContext';
+import { PinyinText } from '../components/PinyinText';
+import { playCelebration, playSuccess, playTap, playTryAgain } from '../utils/sound';
+import { speakZh, stopSpeaking } from '../utils/speech';
+
+type StudioMode = 'guided' | 'demo' | 'free';
+type CameraPreset = 'front' | 'side' | 'top' | 'iso';
+
+const CREATIONS_KEY = 'ronger_brick_creations_v1';
+const FREE_AUTOSAVE_KEY = 'ronger_brick_free_autosave_v1';
+
+function loadSavedCreations(): SavedBrickCreation[] {
+  try {
+    const raw = localStorage.getItem(CREATIONS_KEY);
+    if (!raw) return [];
+    const arr = JSON.parse(raw);
+    return Array.isArray(arr) ? arr.slice(0, 16) : [];
+  } catch {
+    return [];
+  }
+}
+
+function loadFreeBricks(): BrickPiece[] {
+  try {
+    const raw = localStorage.getItem(FREE_AUTOSAVE_KEY);
+    if (!raw) {
+      // Friendly starter sample on first visit to Free Build (a tiny colorful gate)
+      return [
+        { id: 'init-1', x: -1, y: 0, z: 0, shape: 'arch', color: '#F97316', rot: 0 },
+        { id: 'init-2', x: -1, y: 1, z: 0, shape: '3x1', color: '#FACC15', rot: 0 },
+        { id: 'init-3', x: 0, y: 2, z: 0, shape: 'cone', color: '#EF4444', rot: 0 },
+      ];
+    }
+    const arr = JSON.parse(raw);
+    return Array.isArray(arr) ? arr.slice(0, 140) : [];
+  } catch {
+    return [];
+  }
+}
+
+interface RenderBrickSpec {
+  key: string;
+  x: number;
+  y: number;
+  z: number;
+  shape: BrickShapeId;
+  color: string;
+  rot: BrickRotation;
+  ghost?: boolean;
+  ghostIdx?: number;
+  brickId?: string;
+}
+
+export const BrickIsland: React.FC = () => {
+  const { state, recordBlueprintComplete, awardStars } = useApp();
+  const completedBlueprints = state.completedBlueprints || [];
+
+  const [mode, setMode] = useState<StudioMode>('guided');
+  const [selectedBpId, setSelectedBpId] = useState<string>(BRICK_BLUEPRINTS[0].id);
+
+  // --- Guided Step-by-Step State ---
+  const [guidedStepIdx, setGuidedStepIdx] = useState(0);
+  const [placedInStep, setPlacedInStep] = useState<number[]>([]);
+  const [bpFinished, setBpFinished] = useState(false);
+
+  // --- Dynamic Demo State ---
+  const [demoPlaying, setDemoPlaying] = useState(true);
+  const [demoSpeed, setDemoSpeed] = useState<0.7 | 1 | 2>(1);
+  const [demoCount, setDemoCount] = useState(0);
+  const [explodeLevel, setExplodeLevel] = useState(0); // 0..100%
+
+  // --- Free Self-Build State ---
+  const [freeBricks, setFreeBricks] = useState<BrickPiece[]>(loadFreeBricks);
+  const [selectedShape, setSelectedShape] = useState<BrickShapeId>('2x1');
+  const [selectedColor, setSelectedColor] = useState<string>(BRICK_COLORS[0].hex);
+  const [brickRot, setBrickRot] = useState<BrickRotation>(0);
+  const [freeTool, setFreeTool] = useState<'build' | 'erase'>('build');
+  const [savedCreations, setSavedCreations] = useState<SavedBrickCreation[]>(loadSavedCreations);
+  const [saveToast, setSaveToast] = useState<string | null>(null);
+
+  // --- 3D Viewport Controls ---
+  const [autoRotate, setAutoRotate] = useState(false);
+
+  const blueprint: BrickBlueprint = useMemo(
+    () => BRICK_BLUEPRINTS.find((b) => b.id === selectedBpId) || BRICK_BLUEPRINTS[0],
+    [selectedBpId]
+  );
+
+  // Flatten blueprint bricks in step order for Dynamic Demo playback
+  const flatBlueprintBricks = useMemo(() => {
+    const out: (BlueprintBrick & { stepIdx: number; flatIdx: number })[] = [];
+    let flatIdx = 0;
+    blueprint.steps.forEach((step, stepIdx) => {
+      step.bricks.forEach((b) => {
+        out.push({ ...b, stepIdx, flatIdx: flatIdx++ });
+      });
+    });
+    return out;
+  }, [blueprint]);
+
+  // Persist free build & creations
+  useEffect(() => {
+    try {
+      localStorage.setItem(FREE_AUTOSAVE_KEY, JSON.stringify(freeBricks));
+    } catch {
+      // ignore quota errors
+    }
+  }, [freeBricks]);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(CREATIONS_KEY, JSON.stringify(savedCreations));
+    } catch {
+      // ignore quota errors
+    }
+  }, [savedCreations]);
+
+  // Clean up speech on unmount
+  useEffect(() => {
+    return () => stopSpeaking();
+  }, []);
+
+  const flashBanner = (msg: string) => {
+    setSaveToast(msg);
+    window.setTimeout(() => {
+      setSaveToast((curr) => (curr === msg ? null : curr));
+    }, 2600);
+  };
+
+  // --- Select a Blueprint ---
+  const selectBlueprint = (bp: BrickBlueprint, speak = true) => {
+    playTap();
+    setSelectedBpId(bp.id);
+    setGuidedStepIdx(0);
+    setPlacedInStep([]);
+    setBpFinished(false);
+    setDemoCount(0);
+    setDemoPlaying(true);
+    setExplodeLevel(0);
+    if (speak) speakZh(bp.introSpeech);
+  };
+
+  // --- Switch Studio Mode ---
+  const switchMode = (next: StudioMode) => {
+    playTap();
+    stopSpeaking();
+    setMode(next);
+    if (next === 'demo') {
+      setDemoCount(0);
+      setDemoPlaying(true);
+      setAutoRotate(true);
+      setExplodeLevel(0);
+      speakZh(`来看${blueprint.name}的动态拼搭示例吧！还可以拖动爆炸滑块透视每一层积木哦！`);
+    } else if (next === 'guided') {
+      setAutoRotate(false);
+      setExplodeLevel(0);
+    } else {
+      setAutoRotate(false);
+      setExplodeLevel(0);
+      speakZh('进入自由搭建工坊啦！选好积木形状和颜色，点底板就能搭，拖动画布就能 360 度旋转！');
+    }
+  };
+
+  // --- Guided Mode: Snap a specific ghost brick in current step ---
+  const snapGuidedBrick = (idxInStep?: number) => {
+    if (bpFinished) return;
+    const step = blueprint.steps[guidedStepIdx];
+    if (!step) return;
+
+    let targetIdx = idxInStep;
+    if (targetIdx === undefined || placedInStep.includes(targetIdx)) {
+      targetIdx = step.bricks.findIndex((_, i) => !placedInStep.includes(i));
+    }
+    if (targetIdx === -1 || targetIdx === undefined) return;
+
+    const nextPlaced = [...placedInStep, targetIdx];
+    setPlacedInStep(nextPlaced);
+    playSuccess();
+
+    const brick = step.bricks[targetIdx];
+    const { cx, cz } = getBrickCenter(brick.shape, brick.x, brick.z, brick.rot || 0);
+    spawnBurstRef.current?.([cx, brick.y * BRICK_HEIGHT + 0.5, cz]);
+
+    if (nextPlaced.length >= step.bricks.length) {
+      // Completed this step!
+      if (guidedStepIdx + 1 < blueprint.steps.length) {
+        flashBanner(`🎉 完成「${step.title}」！进入下一步！`);
+        window.setTimeout(() => {
+          setGuidedStepIdx((s) => s + 1);
+          setPlacedInStep([]);
+        }, 550);
+      } else {
+        setBpFinished(true);
+        recordBlueprintComplete(blueprint.id, blueprint.name);
+        speakZh(blueprint.completeSpeech);
+      }
+    }
+  };
+
+  const goGuidedStep = (nextStep: number) => {
+    playTap();
+    const clamped = Math.max(0, Math.min(blueprint.steps.length - 1, nextStep));
+    setGuidedStepIdx(clamped);
+    setPlacedInStep([]);
+    setBpFinished(false);
+    const st = blueprint.steps[clamped];
+    if (st) speakZh(`${st.title}。${st.tip}`);
+  };
+
+  // --- Dynamic Demo Auto-Play Timer ---
+  useEffect(() => {
+    if (mode !== 'demo' || !demoPlaying) return;
+    if (demoCount >= flatBlueprintBricks.length) {
+      setDemoPlaying(false);
+      return;
+    }
+    const intervalMs = Math.round(580 / demoSpeed);
+    const timer = window.setTimeout(() => {
+      const nextIdx = demoCount;
+      const b = flatBlueprintBricks[nextIdx];
+      if (b) {
+        const { cx, cz } = getBrickCenter(b.shape, b.x, b.z, b.rot || 0);
+        spawnBurstRef.current?.([cx, b.y * BRICK_HEIGHT + 0.5, cz]);
+        playTap();
+      }
+      setDemoCount((c) => c + 1);
+    }, intervalMs);
+    return () => window.clearTimeout(timer);
+  }, [mode, demoPlaying, demoCount, demoSpeed, flatBlueprintBricks]);
+
+  // --- Load Blueprint into Free Build for Remixing ---
+  const remixBlueprintInFreeMode = () => {
+    playCelebration();
+    const converted: BrickPiece[] = flatBlueprintBricks.map((b, i) => ({
+      id: `remix-${Date.now()}-${i}`,
+      x: b.x,
+      y: b.y,
+      z: b.z,
+      shape: b.shape,
+      color: b.color,
+      rot: b.rot || 0,
+    }));
+    setFreeBricks(converted);
+    setMode('free');
+    setAutoRotate(false);
+    setExplodeLevel(0);
+    flashBanner(`🛠️ 已把「${blueprint.name}」搬进自由工坊，尽情改装吧！`);
+  };
+
+  // --- Save Custom Creation ---
+  const handleSaveCreation = () => {
+    if (freeBricks.length === 0) {
+      playTryAgain();
+      flashBanner('底板还是空的哦，先搭几块积木再保存吧！');
+      return;
+    }
+    playCelebration();
+    const emojis = ['🏰', '🚀', '🤖', '🏡', '🌈', '🚗', '🦕', '🎪'];
+    const idx = savedCreations.length + 1;
+    const item: SavedBrickCreation = {
+      id: `cre-${Date.now()}`,
+      name: `我的积木作品 #${idx}`,
+      emoji: emojis[(idx - 1) % emojis.length],
+      bricks: [...freeBricks],
+      createdAt: Date.now(),
+    };
+    setSavedCreations((prev) => [item, ...prev].slice(0, 12));
+    awardStars(2, `保存了原创 3D 积木作品「${item.name}」！`);
+    speakZh('太有创意啦！你的原创 3D 积木作品已经保存到展柜里啦！');
+    flashBanner(`💾 已保存到我的作品展柜！（+2 星）`);
+  };
+
+  // --- Compute Exact 3D Render Specs for Current Mode ---
+  const renderSpecs: RenderBrickSpec[] = useMemo(() => {
+    if (mode === 'guided') {
+      const specs: RenderBrickSpec[] = [];
+      blueprint.steps.forEach((step, sIdx) => {
+        if (sIdx < guidedStepIdx || bpFinished) {
+          step.bricks.forEach((b, bIdx) => {
+            specs.push({
+              key: `${blueprint.id}-s${sIdx}-b${bIdx}`,
+              x: b.x,
+              y: b.y,
+              z: b.z,
+              shape: b.shape,
+              color: b.color,
+              rot: b.rot || 0,
+            });
+          });
+        } else if (sIdx === guidedStepIdx) {
+          step.bricks.forEach((b, bIdx) => {
+            const isPlaced = placedInStep.includes(bIdx);
+            specs.push({
+              key: `${blueprint.id}-s${sIdx}-b${bIdx}-${isPlaced ? 'solid' : 'ghost'}`,
+              x: b.x,
+              y: b.y,
+              z: b.z,
+              shape: b.shape,
+              color: b.color,
+              rot: b.rot || 0,
+              ghost: !isPlaced,
+              ghostIdx: bIdx,
+            });
+          });
+        }
+      });
+      return specs;
+    }
+
+    if (mode === 'demo') {
+      return flatBlueprintBricks.slice(0, demoCount).map((b) => ({
+        key: `demo-${blueprint.id}-${b.flatIdx}`,
+        x: b.x,
+        y: b.y,
+        z: b.z,
+        shape: b.shape,
+        color: b.color,
+        rot: b.rot || 0,
+      }));
+    }
+
+    // Free Self-Build mode
+    return freeBricks.map((b) => ({
+      key: b.id,
+      x: b.x,
+      y: b.y,
+      z: b.z,
+      shape: b.shape,
+      color: b.color,
+      rot: b.rot,
+      brickId: b.id,
+    }));
+  }, [mode, blueprint, guidedStepIdx, placedInStep, bpFinished, flatBlueprintBricks, demoCount, freeBricks]);
+
+  // Current active step metadata for Guided & Demo UI
+  const currentStepObj = blueprint.steps[Math.min(guidedStepIdx, blueprint.steps.length - 1)];
+  const demoCurrentStepIdx = useMemo(() => {
+    if (demoCount === 0) return 0;
+    const last = flatBlueprintBricks[Math.min(demoCount - 1, flatBlueprintBricks.length - 1)];
+    return last ? last.stepIdx : 0;
+  }, [demoCount, flatBlueprintBricks]);
+
+  // Group parts required for the current Guided step (for clean LEGO-style parts list!)
+  const currentStepPartsSummary = useMemo(() => {
+    if (!currentStepObj) return [];
+    const map = new Map<string, { shape: BrickShapeId; color: string; count: number; done: number }>();
+    currentStepObj.bricks.forEach((b, idx) => {
+      const k = `${b.shape}|${b.color}`;
+      const existing = map.get(k) || { shape: b.shape, color: b.color, count: 0, done: 0 };
+      existing.count += 1;
+      if (bpFinished || placedInStep.includes(idx)) existing.done += 1;
+      map.set(k, existing);
+    });
+    return Array.from(map.values());
+  }, [currentStepObj, placedInStep, bpFinished]);
+
+  // =========================================================================
+  // THREE.JS 3D BRICK STUDIO SCENE LIFECYCLE
+  // =========================================================================
+  const mountRef = useRef<HTMLDivElement | null>(null);
+  const modeRef = useRef(mode);
+  const freeToolRef = useRef(freeTool);
+  const selectedShapeRef = useRef(selectedShape);
+  const selectedColorRef = useRef(selectedColor);
+  const brickRotRef = useRef(brickRot);
+  const freeBricksRef = useRef(freeBricks);
+  const autoRotateRef = useRef(autoRotate);
+  const explodeRef = useRef(explodeLevel / 100);
+  const snapGuidedRef = useRef(snapGuidedBrick);
+
+  const cameraPresetRef = useRef<((preset: CameraPreset) => void) | null>(null);
+  const zoomCameraRef = useRef<((factor: number) => void) | null>(null);
+  const spawnBurstRef = useRef<((pos: [number, number, number]) => void) | null>(null);
+  const syncSceneBricksRef = useRef<((specs: RenderBrickSpec[]) => void) | null>(null);
+
+  useEffect(() => { modeRef.current = mode; }, [mode]);
+  useEffect(() => { freeToolRef.current = freeTool; }, [freeTool]);
+  useEffect(() => { selectedShapeRef.current = selectedShape; }, [selectedShape]);
+  useEffect(() => { selectedColorRef.current = selectedColor; }, [selectedColor]);
+  useEffect(() => { brickRotRef.current = brickRot; }, [brickRot]);
+  useEffect(() => { freeBricksRef.current = freeBricks; }, [freeBricks]);
+  useEffect(() => { autoRotateRef.current = autoRotate; }, [autoRotate]);
+  useEffect(() => { explodeRef.current = explodeLevel / 100; }, [explodeLevel]);
+  useEffect(() => { snapGuidedRef.current = snapGuidedBrick; });
+
+  useEffect(() => {
+    syncSceneBricksRef.current?.(renderSpecs);
+  }, [renderSpecs]);
+
+  useEffect(() => {
+    const container = mountRef.current;
+    if (!container) return;
+
+    const width = container.clientWidth || 360;
+    const height = container.clientHeight || 340;
+
+    const scene = new THREE.Scene();
+    scene.background = new THREE.Color('#E3F4FF');
+    scene.fog = new THREE.FogExp2('#E3F4FF', 0.014);
+
+    const camera = new THREE.PerspectiveCamera(42, width / height, 0.1, 140);
+    camera.position.set(8.8, 8.2, 10.6);
+
+    const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
+    renderer.setSize(width, height);
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+    renderer.shadowMap.enabled = true;
+    renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    renderer.toneMappingExposure = 1.08;
+    container.innerHTML = '';
+    container.appendChild(renderer.domElement);
+
+    const controls = new OrbitControls(camera, renderer.domElement);
+    controls.enableDamping = true;
+    controls.dampingFactor = 0.07;
+    controls.enablePan = false;
+    controls.minDistance = 5.5;
+    controls.maxDistance = 26;
+    controls.minPolarAngle = 0.15;
+    controls.maxPolarAngle = Math.PI / 2.08;
+    controls.target.set(0.5, 1.5, 0.5);
+
+    // Bright studio sunlight + sky bounce + crisp rim light
+    const hemi = new THREE.HemisphereLight('#FFFDF7', '#9AD6A0', 1.15);
+    scene.add(hemi);
+
+    const sun = new THREE.DirectionalLight('#FFF6DC', 1.45);
+    sun.position.set(11, 18, 12);
+    sun.castShadow = true;
+    sun.shadow.mapSize.set(1024, 1024);
+    sun.shadow.camera.near = 2;
+    sun.shadow.camera.far = 45;
+    sun.shadow.camera.left = -10;
+    sun.shadow.camera.right = 10;
+    sun.shadow.camera.top = 10;
+    sun.shadow.camera.bottom = -10;
+    sun.shadow.bias = -0.0008;
+    scene.add(sun);
+
+    const fill = new THREE.DirectionalLight('#93C5FD', 0.45);
+    fill.position.set(-10, 8, -10);
+    scene.add(fill);
+
+    // Decorative soft clouds floating in studio sky
+    const cloudMat = new THREE.MeshStandardMaterial({ color: '#FFFFFF', roughness: 0.95 });
+    [[-12, 8.5, -14, 1.3], [14, 9.5, -12, 1.4], [0, 11, -18, 1.5]].forEach(([cx, cy, cz, sc]) => {
+      const cg = new THREE.Group();
+      cg.position.set(cx, cy, cz);
+      cg.scale.setScalar(sc);
+      [[0, 0, 0, 0.8], [-0.7, -0.1, 0, 0.58], [0.72, -0.08, 0, 0.6]].forEach(([px, py, pz, r]) => {
+        const s = new THREE.Mesh(new THREE.SphereGeometry(r, 12, 12), cloudMat);
+        s.position.set(px, py, pz);
+        cg.add(s);
+      });
+      scene.add(cg);
+    });
+
+    // Build 12×12 Stud Baseplate
+    const baseplate = buildBrickBaseplate();
+    scene.add(baseplate.group);
+
+    // Dynamic Bricks Container + Animated Drop-In Registry
+    const bricksContainer = new THREE.Group();
+    scene.add(bricksContainer);
+
+    interface ActiveBrickEntry {
+      spec: RenderBrickSpec;
+      group: THREE.Group;
+      basePos: THREE.Vector3;
+      dropProgress: number; // 0..1 spring drop from sky!
+    }
+
+    const activeMap = new Map<string, ActiveBrickEntry>();
+    let clickableMeshes: THREE.Object3D[] = [];
+
+    const rebuildClickables = () => {
+      clickableMeshes = [];
+      activeMap.forEach((entry) => {
+        entry.group.traverse((ch) => {
+          if ((ch as THREE.Mesh).isMesh) {
+            clickableMeshes.push(ch);
+          }
+        });
+      });
+    };
+
+    const syncBricks = (specs: RenderBrickSpec[]) => {
+      const nextKeys = new Set(specs.map((s) => s.key));
+
+      // Remove stale bricks
+      for (const [key, entry] of activeMap.entries()) {
+        if (!nextKeys.has(key)) {
+          bricksContainer.remove(entry.group);
+          activeMap.delete(key);
+        }
+      }
+
+      // Add newly appearing bricks with spring drop-in animation!
+      for (const spec of specs) {
+        if (!activeMap.has(spec.key)) {
+          const obj = buildBrickObject({
+            shape: spec.shape,
+            x: spec.x,
+            y: spec.y,
+            z: spec.z,
+            color: spec.color,
+            rot: spec.rot,
+            ghost: spec.ghost,
+            userData: {
+              brickKey: spec.key,
+              isGhost: Boolean(spec.ghost),
+              ghostIdx: spec.ghostIdx,
+              brickId: spec.brickId,
+              gridX: spec.x,
+              gridY: spec.y,
+              gridZ: spec.z,
+            },
+          });
+          const basePos = obj.position.clone();
+          const dropProgress = spec.ghost ? 1 : 0;
+          if (!spec.ghost) {
+            obj.position.y = basePos.y + 2.8;
+          }
+          bricksContainer.add(obj);
+          activeMap.set(spec.key, { spec, group: obj, basePos, dropProgress });
+        }
+      }
+      rebuildClickables();
+    };
+
+    syncSceneBricksRef.current = syncBricks;
+    syncBricks(renderSpecs);
+
+    // Golden Star-Sparkle Snap Burst Particles
+    interface Sparkle {
+      mesh: THREE.Mesh;
+      vel: THREE.Vector3;
+      life: number;
+    }
+    const sparkles: Sparkle[] = [];
+    const sparkGeo = new THREE.OctahedronGeometry(0.13, 0);
+    const sparkMat = new THREE.MeshBasicMaterial({ color: '#FACC15' });
+    spawnBurstRef.current = (pos: [number, number, number]) => {
+      for (let i = 0; i < 10; i++) {
+        const m = new THREE.Mesh(sparkGeo, sparkMat);
+        m.position.set(pos[0], pos[1], pos[2]);
+        scene.add(m);
+        const a = (i / 10) * Math.PI * 2;
+        sparkles.push({
+          mesh: m,
+          vel: new THREE.Vector3(Math.cos(a) * 0.065, 0.07 + Math.random() * 0.04, Math.sin(a) * 0.065),
+          life: 1.0,
+        });
+      }
+    };
+
+    // Camera goal smooth lerp (for preset angles & zoom buttons)
+    let cameraGoal: { pos: THREE.Vector3; target: THREE.Vector3 } | null = null;
+    controls.addEventListener('start', () => {
+      cameraGoal = null;
+    });
+
+    cameraPresetRef.current = (preset: CameraPreset) => {
+      const target = new THREE.Vector3(0.5, 1.5, 0.5);
+      if (preset === 'front') {
+        cameraGoal = { pos: new THREE.Vector3(0.5, 4.4, 12.2), target };
+      } else if (preset === 'side') {
+        cameraGoal = { pos: new THREE.Vector3(12.2, 4.4, 0.5), target };
+      } else if (preset === 'top') {
+        cameraGoal = { pos: new THREE.Vector3(0.5, 14.5, 2.2), target };
+      } else {
+        cameraGoal = { pos: new THREE.Vector3(8.8, 8.2, 10.6), target };
+      }
+    };
+
+    zoomCameraRef.current = (factor: number) => {
+      cameraGoal = null;
+      const offset = camera.position.clone().sub(controls.target);
+      const len = offset.length();
+      const nextLen = Math.max(5.5, Math.min(24, len * factor));
+      offset.setLength(nextLen);
+      camera.position.copy(controls.target).add(offset);
+    };
+
+    // --- Unified Tap-to-Build / Tap-Ghost-to-Snap vs Drag-to-Rotate ---
+    const raycaster = new THREE.Raycaster();
+    const pointer = new THREE.Vector2();
+    let downPt: { x: number; y: number } | null = null;
+
+    const handleTap = (clientX: number, clientY: number) => {
+      const rect = renderer.domElement.getBoundingClientRect();
+      pointer.x = ((clientX - rect.left) / rect.width) * 2 - 1;
+      pointer.y = -((clientY - rect.top) / rect.height) * 2 + 1;
+      raycaster.setFromCamera(pointer, camera);
+
+      const curMode = modeRef.current;
+
+      // 1. Guided Step Mode -> tapping any glowing ghost brick snaps it into place!
+      if (curMode === 'guided') {
+        const hits = raycaster.intersectObjects(clickableMeshes, false);
+        const ghostHit = hits.find((h) => h.object.userData.isGhost);
+        if (ghostHit && typeof ghostHit.object.userData.ghostIdx === 'number') {
+          snapGuidedRef.current(ghostHit.object.userData.ghostIdx);
+        }
+        return;
+      }
+
+      // 2. Free Self-Build Mode -> tap brick to stack/erase, or tap baseplate to place!
+      if (curMode === 'free') {
+        const brickHits = raycaster.intersectObjects(clickableMeshes, false);
+        if (freeToolRef.current === 'erase') {
+          if (brickHits.length > 0) {
+            const bid = brickHits[0].object.userData.brickId as string | undefined;
+            if (bid) {
+              playTap();
+              const pt = brickHits[0].point;
+              spawnBurstRef.current?.([pt.x, pt.y, pt.z]);
+              setFreeBricks((prev) => prev.filter((b) => b.id !== bid));
+            }
+          }
+          return;
+        }
+
+        // Build tool: determine target (gx, gz) from either tapped brick or baseplate
+        let hitPt: THREE.Vector3 | null = null;
+        if (brickHits.length > 0) {
+          hitPt = brickHits[0].point.clone();
+          // Nudge slightly along face normal so side-taps place adjacent & top-taps stack cleanly!
+          if (brickHits[0].face) {
+            const worldNorm = brickHits[0].face.normal
+              .clone()
+              .transformDirection(brickHits[0].object.matrixWorld);
+            hitPt.addScaledVector(worldNorm, 0.25);
+          }
+        } else {
+          const baseHits = raycaster.intersectObject(baseplate.hitPlane, false);
+          if (baseHits.length > 0) {
+            hitPt = baseHits[0].point;
+          }
+        }
+
+        if (hitPt) {
+          const shape = selectedShapeRef.current;
+          const rot = brickRotRef.current;
+          const [gx, gz] = clampBrickAnchor(shape, hitPt.x, hitPt.z, rot);
+          const curBricks = freeBricksRef.current;
+          const stackY = findStackY(curBricks, shape, gx, gz, rot);
+          if (stackY >= 10) {
+            playTryAgain();
+            flashBanner('这里已经叠了 10 层高啦，换旁边一块继续搭吧！');
+            return;
+          }
+          const newBrick: BrickPiece = {
+            id: `fb-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+            x: gx,
+            y: stackY,
+            z: gz,
+            shape,
+            color: selectedColorRef.current,
+            rot,
+          };
+          playSuccess();
+          setFreeBricks((prev) => [...prev, newBrick].slice(-140));
+          const { cx, cz } = getBrickCenter(shape, gx, gz, rot);
+          spawnBurstRef.current?.([cx, stackY * BRICK_HEIGHT + 0.45, cz]);
+        }
+      }
+    };
+
+    const onPointerDown = (e: PointerEvent) => {
+      downPt = { x: e.clientX, y: e.clientY };
+    };
+    const onPointerUp = (e: PointerEvent) => {
+      if (!downPt) return;
+      const d = Math.hypot(e.clientX - downPt.x, e.clientY - downPt.y);
+      downPt = null;
+      if (d <= 9) {
+        handleTap(e.clientX, e.clientY);
+      }
+    };
+
+    renderer.domElement.addEventListener('pointerdown', onPointerDown);
+    renderer.domElement.addEventListener('pointerup', onPointerUp);
+
+    const onResize = () => {
+      if (!container) return;
+      const w = container.clientWidth || 360;
+      const h = container.clientHeight || 340;
+      camera.aspect = w / h;
+      camera.updateProjectionMatrix();
+      renderer.setSize(w, h);
+    };
+    const ro = new ResizeObserver(onResize);
+    ro.observe(container);
+
+    // 60fps Animation Loop (spring drops, exploded 3D breakdown, ghost pulse, auto turntable!)
+    const clock = new THREE.Clock();
+    let rafId = 0;
+
+    const animate = () => {
+      rafId = requestAnimationFrame(animate);
+      const dt = Math.min(clock.getDelta(), 0.05);
+      const t = clock.getElapsedTime();
+
+      controls.autoRotate = autoRotateRef.current;
+      controls.autoRotateSpeed = 2.0;
+
+      if (cameraGoal) {
+        camera.position.lerp(cameraGoal.pos, dt * 5.2);
+        controls.target.lerp(cameraGoal.target, dt * 5.2);
+        if (camera.position.distanceTo(cameraGoal.pos) < 0.08) {
+          cameraGoal = null;
+        }
+      }
+
+      const exp = explodeRef.current;
+
+      // Animate every brick: spring drop-in, exploded layer spread, ghost breathing glow!
+      activeMap.forEach((entry) => {
+        if (entry.dropProgress < 1) {
+          entry.dropProgress = Math.min(1, entry.dropProgress + dt * 3.6);
+        }
+        // Elastic ease-out drop height
+        const p = entry.dropProgress;
+        const dropOffset = p < 1 ? Math.pow(1 - p, 2.2) * 2.8 : 0;
+
+        const targetX = entry.basePos.x + entry.basePos.x * exp * 0.48;
+        const targetY = entry.basePos.y + entry.spec.y * exp * 0.92 + dropOffset;
+        const targetZ = entry.basePos.z + entry.basePos.z * exp * 0.48;
+
+        entry.group.position.x = THREE.MathUtils.lerp(entry.group.position.x, targetX, Math.min(1, dt * 12));
+        entry.group.position.y =
+          p < 1 ? targetY : THREE.MathUtils.lerp(entry.group.position.y, targetY, Math.min(1, dt * 12));
+        entry.group.position.z = THREE.MathUtils.lerp(entry.group.position.z, targetZ, Math.min(1, dt * 12));
+
+        if (entry.spec.ghost) {
+          const pulse = 0.36 + Math.sin(t * 4.5 + entry.spec.x + entry.spec.z) * 0.16;
+          entry.group.traverse((ch) => {
+            const mesh = ch as THREE.Mesh;
+            if (mesh.isMesh && (mesh.material as THREE.MeshStandardMaterial).transparent) {
+              (mesh.material as THREE.MeshStandardMaterial).opacity = pulse;
+            }
+          });
+        }
+      });
+
+      // Update star-burst particles
+      for (let i = sparkles.length - 1; i >= 0; i--) {
+        const sp = sparkles[i];
+        sp.mesh.position.add(sp.vel);
+        sp.vel.y -= 0.0028;
+        sp.life -= dt * 1.9;
+        sp.mesh.rotation.y += 0.2;
+        sp.mesh.scale.setScalar(Math.max(0.01, sp.life));
+        if (sp.life <= 0) {
+          scene.remove(sp.mesh);
+          sparkles.splice(i, 1);
+        }
+      }
+
+      controls.update();
+      renderer.render(scene, camera);
+    };
+
+    animate();
+
+    return () => {
+      cancelAnimationFrame(rafId);
+      ro.disconnect();
+      renderer.domElement.removeEventListener('pointerdown', onPointerDown);
+      renderer.domElement.removeEventListener('pointerup', onPointerUp);
+      controls.dispose();
+      renderer.dispose();
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  const totalBpBricks = countBlueprintBricks(blueprint);
+  const completedInCurrentStep = bpFinished ? currentStepObj.bricks.length : placedInStep.length;
+  const activeDemoStep = blueprint.steps[demoCurrentStepIdx] || blueprint.steps[0];
+
+  return (
+    <div className="max-w-5xl mx-auto px-3 sm:px-6 pt-4 sm:pt-6 pb-28 sm:pb-16 space-y-4">
+      {/* Page Header & 3-Mode Switcher */}
+      <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3">
+        <div>
+          <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-[#FFF4E6] border border-[#F5D3A0] text-[#B85408] text-xs font-extrabold">
+            <Blocks className="w-3.5 h-3.5" />
+            <span>3D 立体空间建构 · 已拼成 {completedBlueprints.length}/{BRICK_BLUEPRINTS.length} 款模型</span>
+          </div>
+          <h1 className="mt-1.5 text-2xl sm:text-3xl font-black text-[#1F2D3A]">
+            🧱 积木工坊岛
+          </h1>
+          <p className="text-sm text-[#526475] mt-0.5">
+            360° 自由旋转观察、步骤拆解学搭、动态动画演示与无限自由创造！
+          </p>
+        </div>
+
+        {/* 3 Big Mode Switcher Pills */}
+        <div className="grid grid-cols-3 gap-1.5 bg-[#FAF6EC] p-1.5 rounded-2xl border border-[#E6DFD1] shrink-0">
+          {[
+            { id: 'guided' as const, label: '步骤学搭', icon: <BookOpen className="w-4 h-4" /> },
+            { id: 'demo' as const, label: '动态示例', icon: <Play className="w-4 h-4" /> },
+            { id: 'free' as const, label: '自由搭建', icon: <Hammer className="w-4 h-4" /> },
+          ].map((tab) => {
+            const active = mode === tab.id;
+            return (
+              <button
+                key={tab.id}
+                type="button"
+                onClick={() => switchMode(tab.id)}
+                className={`btn-tactile flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl text-xs sm:text-sm font-black whitespace-nowrap cursor-pointer transition ${
+                  active
+                    ? 'bg-[#248F5F] text-white shadow-sm'
+                    : 'text-[#526475] hover:bg-white/80'
+                }`}
+              >
+                {tab.icon}
+                <span>{tab.label}</span>
+              </button>
+            );
+          })}
+        </div>
+      </div>
+
+      {/* Blueprint Picker Strip (Guided & Dynamic Demo Modes) */}
+      {mode !== 'free' && (
+        <div className="flex items-center gap-2 overflow-x-auto no-scrollbar pb-1">
+          {BRICK_BLUEPRINTS.map((bp) => {
+            const active = bp.id === blueprint.id;
+            const done = completedBlueprints.includes(bp.id);
+            return (
+              <button
+                key={bp.id}
+                type="button"
+                onClick={() => selectBlueprint(bp, true)}
+                className={`btn-tactile shrink-0 flex items-center gap-2 px-3.5 py-2 rounded-2xl border-2 text-left cursor-pointer transition ${
+                  active
+                    ? 'bg-white border-[#248F5F] shadow-sm scale-[1.02]'
+                    : 'bg-[#FFFDF7] border-[#E6DFD1] hover:border-[#248F5F]/50'
+                }`}
+              >
+                <span
+                  className="w-9 h-9 rounded-xl flex items-center justify-center text-xl shrink-0"
+                  style={{ backgroundColor: bp.bg }}
+                >
+                  {bp.emoji}
+                </span>
+                <div>
+                  <div className="flex items-center gap-1 text-xs sm:text-sm font-black text-[#1F2D3A] whitespace-nowrap">
+                    <span>{bp.name}</span>
+                    {done && <CheckCircle2 className="w-3.5 h-3.5 text-[#248F5F]" />}
+                  </div>
+                  <div className="text-[11px] font-bold text-[#64748B] whitespace-nowrap">
+                    {'★'.repeat(bp.stars)} {bp.difficulty} · {bp.steps.length} 步
+                  </div>
+                </div>
+              </button>
+            );
+          })}
+        </div>
+      )}
+
+      {/* Main 3D Interactive Studio Stage */}
+      <div className="rounded-[2rem] overflow-hidden border-2 border-white shadow-xl bg-[#E3F4FF]">
+        <div className="relative w-full h-[335px] sm:h-[430px] select-none touch-none overflow-hidden">
+          <div ref={mountRef} className="w-full h-full cursor-grab active:cursor-grabbing" />
+
+          {/* Top-Left Live Status Badge */}
+          <div className="pointer-events-none absolute top-3 left-3 z-20 flex flex-wrap items-center gap-1.5 max-w-[65%]">
+            <span className="inline-flex items-center gap-1 px-3 py-1 rounded-full bg-[#1F2D3A]/85 backdrop-blur-xs text-white text-xs font-extrabold shadow-xs">
+              {mode === 'guided' && `📖 ${blueprint.emoji} ${blueprint.name} · 第 ${guidedStepIdx + 1}/${blueprint.steps.length} 步`}
+              {mode === 'demo' && `🎬 ${blueprint.emoji} ${blueprint.name} · ${demoCount}/${totalBpBricks} 块`}
+              {mode === 'free' && `🛠️ 自由工坊 · 已放 ${freeBricks.length} 块积木`}
+            </span>
+            {explodeLevel > 0 && (
+              <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-[#E06D14] text-white text-[11px] font-black shadow-xs">
+                💥 拆解 {explodeLevel}%
+              </span>
+            )}
+          </div>
+
+          {/* Top-Right 3D Camera Rotation & Zoom Controls */}
+          <div className="absolute top-3 right-3 z-20 flex items-center gap-1.5">
+            <button
+              type="button"
+              onClick={() => {
+                playTap();
+                setAutoRotate((r) => !r);
+              }}
+              title="360° 自动展示台旋转"
+              className={`btn-tactile inline-flex items-center gap-1 px-2.5 py-1.5 rounded-full text-xs font-extrabold border shadow-xs cursor-pointer ${
+                autoRotate
+                  ? 'bg-[#248F5F] text-white border-[#248F5F]'
+                  : 'bg-[#FFFDF7]/92 text-[#1F2D3A] border-[#E6DFD1]'
+              }`}
+            >
+              <RotateCw className={`w-3.5 h-3.5 ${autoRotate ? 'animate-spin' : ''}`} />
+              <span className="hidden sm:inline">{autoRotate ? '旋转中' : '3D自转'}</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => {
+                playTap();
+                zoomCameraRef.current?.(0.84);
+              }}
+              title="放大观察"
+              aria-label="放大观察"
+              className="btn-tactile p-1.5 rounded-full bg-[#FFFDF7]/92 text-[#1F2D3A] border border-[#E6DFD1] shadow-xs cursor-pointer"
+            >
+              <ZoomIn className="w-4 h-4" />
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                playTap();
+                zoomCameraRef.current?.(1.18);
+              }}
+              title="拉远全景"
+              aria-label="拉远全景"
+              className="btn-tactile p-1.5 rounded-full bg-[#FFFDF7]/92 text-[#1F2D3A] border border-[#E6DFD1] shadow-xs cursor-pointer"
+            >
+              <ZoomOut className="w-4 h-4" />
+            </button>
+          </div>
+
+          {/* Bottom-Left 3D Camera Angle Quick Presets */}
+          <div className="absolute bottom-2.5 left-2.5 z-20 flex items-center gap-1 bg-[#FFFDF7]/90 backdrop-blur-xs border border-[#E6DFD1] rounded-full p-1 shadow-xs">
+            {(
+              [
+                ['iso', '立体'],
+                ['front', '正面'],
+                ['side', '侧面'],
+                ['top', '俯视'],
+              ] as [CameraPreset, string][]
+            ).map(([preset, label]) => (
+              <button
+                key={preset}
+                type="button"
+                onClick={() => {
+                  playTap();
+                  setAutoRotate(false);
+                  cameraPresetRef.current?.(preset);
+                }}
+                className="px-2 py-0.5 rounded-full text-[11px] font-extrabold text-[#334656] hover:bg-[#ECF9F2] hover:text-[#1C754D] cursor-pointer"
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+
+          {/* Bottom-Right Touch Gesture Hint */}
+          <div className="pointer-events-none hidden sm:inline-flex absolute bottom-2.5 right-2.5 z-20 items-center gap-1 px-2.5 py-1 rounded-full bg-[#FFFDF7]/88 border border-[#E6DFD1] text-[11px] font-bold text-[#526475]">
+            {mode === 'guided' && '🖐️ 拖动 3D 旋转 · 直接点发光虚影拼积木'}
+            {mode === 'demo' && '🖐️ 拖动 360° 观察 · 下方拖动爆炸滑块拆解层次'}
+            {mode === 'free' && '🖐️ 拖动旋转 · 轻点底板或积木顶面自动堆叠'}
+          </div>
+
+          {/* Floating Feedback Toast */}
+          {saveToast && (
+            <div className="pointer-events-none absolute top-14 left-1/2 -translate-x-1/2 z-30 px-4 py-1.5 rounded-full bg-[#1F2D3A]/92 text-[#FDE68A] text-xs sm:text-sm font-extrabold shadow-lg whitespace-nowrap animate-pop-in">
+              {saveToast}
+            </div>
+          )}
+        </div>
+
+        {/* ================================================================= */}
+        {/* CONTROL DOCK 1: GUIDED STEP-BY-STEP ASSEMBLY                      */}
+        {/* ================================================================= */}
+        {mode === 'guided' && (
+          <div className="bg-[#FFFDF7] p-4 sm:p-5 border-t border-[#E6DFD1] space-y-3.5">
+            {/* Step Progress Dots */}
+            <div className="flex items-center gap-1.5">
+              {blueprint.steps.map((st, idx) => {
+                const done = bpFinished || idx < guidedStepIdx;
+                const active = !bpFinished && idx === guidedStepIdx;
+                return (
+                  <button
+                    key={st.title}
+                    type="button"
+                    onClick={() => goGuidedStep(idx)}
+                    title={st.title}
+                    className={`h-2.5 flex-1 rounded-full transition-all cursor-pointer ${
+                      done
+                        ? 'bg-[#248F5F]'
+                        : active
+                          ? 'bg-[#F59E0B] ring-2 ring-[#FDE68A]'
+                          : 'bg-[#E6DFD1]'
+                    }`}
+                  />
+                );
+              })}
+            </div>
+
+            {/* Step Title + Voice Narration + Parts Checklist */}
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div className="min-w-0 space-y-1">
+                <div className="flex items-center gap-2">
+                  <h2 className="text-base sm:text-lg font-black text-[#1F2D3A]">
+                    {bpFinished ? `🎉 太棒啦！「${blueprint.name}」全部完工！` : currentStepObj.title}
+                  </h2>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      playTap();
+                      speakZh(
+                        bpFinished
+                          ? blueprint.completeSpeech
+                          : `${currentStepObj.title}。${currentStepObj.tip}`
+                      );
+                    }}
+                    className="p-1.5 rounded-full bg-[#FFF4E6] text-[#E06D14] cursor-pointer shrink-0"
+                    aria-label="听步骤语音提示"
+                  >
+                    <Volume2 className="w-4 h-4" />
+                  </button>
+                </div>
+                <p className="text-xs sm:text-sm text-[#526475] font-semibold">
+                  <PinyinText
+                    text={
+                      bpFinished
+                        ? '快拖动画面 360° 欣赏你的作品，或点「动态拆解」看看内部结构吧！'
+                        : `${currentStepObj.tip}（本步已拼 ${completedInCurrentStep}/${currentStepObj.bricks.length} 块）`
+                    }
+                  />
+                </p>
+
+                {/* LEGO-Style Current Step Parts Checklist */}
+                {!bpFinished && (
+                  <div className="flex flex-wrap items-center gap-1.5 pt-1">
+                    <span className="text-[11px] font-extrabold text-[#64748B]">本步零件：</span>
+                    {currentStepPartsSummary.map((part) => (
+                      <span
+                        key={`${part.shape}-${part.color}`}
+                        className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-extrabold border ${
+                          part.done >= part.count
+                            ? 'bg-[#ECF9F2] border-[#248F5F] text-[#1C754D] line-through'
+                            : 'bg-white border-[#E6DFD1] text-[#1F2D3A]'
+                        }`}
+                      >
+                        <span
+                          className="w-3 h-3 rounded-full border border-black/15 shrink-0"
+                          style={{ backgroundColor: part.color }}
+                        />
+                        <span>
+                          {getColorName(part.color)}
+                          {getShapeName(part.shape)} ×{part.count}
+                        </span>
+                      </span>
+                    ))}
+                  </div>
+                )}
+              </div>
+
+              {/* Action Buttons */}
+              <div className="flex items-center gap-2 shrink-0">
+                <button
+                  type="button"
+                  onClick={() => goGuidedStep(guidedStepIdx - 1)}
+                  disabled={guidedStepIdx === 0 && !bpFinished}
+                  className="btn-tactile px-3 py-2.5 rounded-full bg-white border border-[#E6DFD1] text-[#334656] text-xs font-extrabold disabled:opacity-40 cursor-pointer inline-flex items-center gap-1"
+                >
+                  <ChevronLeft className="w-4 h-4" />
+                  <span>上一步</span>
+                </button>
+
+                {!bpFinished ? (
+                  <button
+                    type="button"
+                    onClick={() => snapGuidedBrick()}
+                    className="btn-tactile flex-1 sm:flex-none px-5 py-2.5 rounded-full bg-[#E06D14] hover:bg-[#C45B0B] text-white text-sm font-black shadow-md cursor-pointer inline-flex items-center justify-center gap-1.5"
+                  >
+                    <Sparkles className="w-4 h-4" />
+                    <span>拼这一块</span>
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => switchMode('demo')}
+                    className="btn-tactile flex-1 sm:flex-none px-5 py-2.5 rounded-full bg-[#248F5F] hover:bg-[#1C754D] text-white text-sm font-black shadow-md cursor-pointer inline-flex items-center justify-center gap-1.5"
+                  >
+                    <Layers className="w-4 h-4" />
+                    <span>看爆炸拆解</span>
+                  </button>
+                )}
+
+                <button
+                  type="button"
+                  onClick={() => goGuidedStep(guidedStepIdx + 1)}
+                  disabled={guidedStepIdx >= blueprint.steps.length - 1}
+                  className="btn-tactile px-3 py-2.5 rounded-full bg-white border border-[#E6DFD1] text-[#334656] text-xs font-extrabold disabled:opacity-40 cursor-pointer inline-flex items-center gap-1"
+                >
+                  <span>下一步</span>
+                  <ChevronRight className="w-4 h-4" />
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* ================================================================= */}
+        {/* CONTROL DOCK 2: DYNAMIC ANIMATED DEMO + 3D EXPLODED BREAKDOWN     */}
+        {/* ================================================================= */}
+        {mode === 'demo' && (
+          <div className="bg-[#FFFDF7] p-4 sm:p-5 border-t border-[#E6DFD1] space-y-4">
+            {/* Playback Bar + Speed */}
+            <div className="flex flex-wrap items-center justify-between gap-2.5">
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    playTap();
+                    if (demoCount >= totalBpBricks) {
+                      setDemoCount(0);
+                      setDemoPlaying(true);
+                    } else {
+                      setDemoPlaying((p) => !p);
+                    }
+                  }}
+                  className="btn-tactile inline-flex items-center gap-1.5 px-4 py-2 rounded-full bg-[#248F5F] text-white text-xs sm:text-sm font-black shadow-sm cursor-pointer"
+                >
+                  {demoPlaying ? <Pause className="w-4 h-4" /> : <Play className="w-4 h-4" />}
+                  <span>
+                    {demoPlaying ? '暂停演示' : demoCount >= totalBpBricks ? '重头演示' : '继续演示'}
+                  </span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    playTap();
+                    setDemoCount(0);
+                    setDemoPlaying(true);
+                  }}
+                  className="btn-tactile inline-flex items-center gap-1 px-3 py-2 rounded-full bg-white border border-[#E6DFD1] text-[#334656] text-xs font-extrabold cursor-pointer"
+                >
+                  <RotateCcw className="w-3.5 h-3.5" />
+                  <span>重播</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    playTap();
+                    setDemoPlaying(false);
+                    setDemoCount(totalBpBricks);
+                  }}
+                  className="btn-tactile px-3 py-2 rounded-full bg-white border border-[#E6DFD1] text-[#334656] text-xs font-extrabold cursor-pointer"
+                >
+                  一键全拼
+                </button>
+              </div>
+
+              {/* Speed Selector */}
+              <div className="flex items-center gap-1 bg-[#FAF6EC] p-1 rounded-full border border-[#E6DFD1]">
+                {(
+                  [
+                    [0.7, '慢速'],
+                    [1, '标准'],
+                    [2, '快速'],
+                  ] as [0.7 | 1 | 2, string][]
+                ).map(([sp, label]) => (
+                  <button
+                    key={label}
+                    type="button"
+                    onClick={() => {
+                      playTap();
+                      setDemoSpeed(sp);
+                    }}
+                    className={`px-2.5 py-1 rounded-full text-[11px] font-extrabold cursor-pointer ${
+                      demoSpeed === sp ? 'bg-[#E06D14] text-white' : 'text-[#526475]'
+                    }`}
+                  >
+                    {label}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            {/* Live Progress Scrubber */}
+            <div className="space-y-1">
+              <div className="flex items-center justify-between text-xs font-bold text-[#526475]">
+                <span>{demoCount === 0 ? '准备开始动态拼搭...' : activeDemoStep.title}</span>
+                <span className="tabular-nums font-black text-[#1F2D3A]">
+                  {demoCount} / {totalBpBricks} 块
+                </span>
+              </div>
+              <input
+                type="range"
+                min={0}
+                max={totalBpBricks}
+                value={demoCount}
+                onChange={(e) => {
+                  setDemoPlaying(false);
+                  setDemoCount(Number(e.target.value));
+                }}
+                aria-label="动态示例进度条"
+                className="w-full accent-[#248F5F] cursor-pointer"
+              />
+            </div>
+
+            {/* Exploded 3D Breakdown Slider */}
+            <div className="rounded-2xl bg-[#FFF4E6] border border-[#F5D3A0] p-3.5 space-y-2">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="text-xs sm:text-sm font-black text-[#B85408] flex items-center gap-1.5 whitespace-nowrap">
+                  <Layers className="w-4 h-4 shrink-0" />
+                  💥 3D 爆炸拆解（透视每层）
+                </span>
+                <div className="flex items-center gap-1 shrink-0">
+                  {[
+                    [0, '合拢'],
+                    [50, '半拆'],
+                    [100, '全拆'],
+                  ].map(([val, lbl]) => (
+                    <button
+                      key={lbl}
+                      type="button"
+                      onClick={() => {
+                        playTap();
+                        if (demoCount === 0) {
+                          setDemoPlaying(false);
+                          setDemoCount(totalBpBricks);
+                        }
+                        setExplodeLevel(val as number);
+                      }}
+                      className={`px-2.5 py-1 rounded-full text-[11px] font-extrabold whitespace-nowrap shrink-0 cursor-pointer ${
+                        explodeLevel === val
+                          ? 'bg-[#E06D14] text-white'
+                          : 'bg-white text-[#B85408] border border-[#F5D3A0]'
+                      }`}
+                    >
+                      {lbl}
+                    </button>
+                  ))}
+                </div>
+              </div>
+              <input
+                type="range"
+                min={0}
+                max={100}
+                value={explodeLevel}
+                onChange={(e) => {
+                  if (demoCount === 0) {
+                    setDemoPlaying(false);
+                    setDemoCount(totalBpBricks);
+                  }
+                  setExplodeLevel(Number(e.target.value));
+                }}
+                aria-label="3D 爆炸拆解程度"
+                className="w-full accent-[#E06D14] cursor-pointer"
+              />
+            </div>
+
+            {/* Quick Transitions */}
+            <div className="flex flex-wrap items-center justify-end gap-2">
+              <button
+                type="button"
+                onClick={remixBlueprintInFreeMode}
+                className="btn-tactile inline-flex items-center gap-1.5 px-4 py-2 rounded-full bg-white border border-[#E6DFD1] text-[#1F2D3A] text-xs sm:text-sm font-extrabold cursor-pointer"
+              >
+                <Wand2 className="w-4 h-4 text-[#7C4DFF]" />
+                <span>搬进自由工坊改装</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  selectBlueprint(blueprint, false);
+                  switchMode('guided');
+                }}
+                className="btn-tactile inline-flex items-center gap-1.5 px-5 py-2 rounded-full bg-[#E06D14] hover:bg-[#C45B0B] text-white text-xs sm:text-sm font-black shadow-sm cursor-pointer"
+              >
+                <Sparkles className="w-4 h-4" />
+                <span>我来照着步骤搭！</span>
+              </button>
+            </div>
+          </div>
+        )}
+
+        {/* ================================================================= */}
+        {/* CONTROL DOCK 3: FREE SELF-BUILD TOOLKIT                           */}
+        {/* ================================================================= */}
+        {mode === 'free' && (
+          <div className="bg-[#FFFDF7] p-4 sm:p-5 border-t border-[#E6DFD1] space-y-3.5">
+            {/* Primary Tool Row */}
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => {
+                    playTap();
+                    setFreeTool('build');
+                  }}
+                  className={`btn-tactile inline-flex items-center gap-1 px-3.5 py-2 rounded-full text-xs sm:text-sm font-black cursor-pointer ${
+                    freeTool === 'build'
+                      ? 'bg-[#248F5F] text-white shadow-xs'
+                      : 'bg-white border border-[#E6DFD1] text-[#526475]'
+                  }`}
+                >
+                  <Hammer className="w-4 h-4" />
+                  <span>搭建</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    playTap();
+                    setFreeTool('erase');
+                  }}
+                  className={`btn-tactile inline-flex items-center gap-1 px-3.5 py-2 rounded-full text-xs sm:text-sm font-black cursor-pointer ${
+                    freeTool === 'erase'
+                      ? 'bg-[#EF4444] text-white shadow-xs'
+                      : 'bg-white border border-[#E6DFD1] text-[#526475]'
+                  }`}
+                >
+                  <Eraser className="w-4 h-4" />
+                  <span>拆除</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    playTap();
+                    setBrickRot((r) => (((r + 90) % 360) as BrickRotation));
+                  }}
+                  className="btn-tactile inline-flex items-center gap-1 px-3 py-2 rounded-full bg-[#EEF4FF] border border-[#C7D8FA] text-[#2B59C3] text-xs font-black cursor-pointer"
+                >
+                  <RotateCw className="w-3.5 h-3.5" />
+                  <span>转 {brickRot}°</span>
+                </button>
+              </div>
+
+              <div className="flex items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (freeBricks.length === 0) return;
+                    playTap();
+                    setFreeBricks((prev) => prev.slice(0, -1));
+                  }}
+                  disabled={freeBricks.length === 0}
+                  className="btn-tactile inline-flex items-center gap-1 px-3 py-2 rounded-full bg-white border border-[#E6DFD1] text-[#334656] text-xs font-extrabold disabled:opacity-40 cursor-pointer"
+                >
+                  <Undo2 className="w-3.5 h-3.5" />
+                  <span>撤销</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={handleSaveCreation}
+                  className="btn-tactile inline-flex items-center gap-1 px-3.5 py-2 rounded-full bg-[#E06D14] text-white text-xs font-black shadow-xs cursor-pointer"
+                >
+                  <Save className="w-3.5 h-3.5" />
+                  <span>保存作品</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (freeBricks.length === 0) return;
+                    playTap();
+                    setFreeBricks([]);
+                    setExplodeLevel(0);
+                    flashBanner('🧹 底板已清空，开始全新创作吧！');
+                  }}
+                  disabled={freeBricks.length === 0}
+                  className="btn-tactile p-2 rounded-full bg-white border border-[#E6DFD1] text-[#EF4444] disabled:opacity-40 cursor-pointer"
+                  title="清空底板"
+                  aria-label="清空底板"
+                >
+                  <Trash2 className="w-4 h-4" />
+                </button>
+              </div>
+            </div>
+
+            {/* 8 Brick Shapes Picker */}
+            <div className="space-y-1.5">
+              <div className="text-[11px] font-extrabold text-[#64748B]">选形状（点底板或已有积木顶面自动堆叠）</div>
+              <div className="grid grid-cols-4 sm:grid-cols-8 gap-1.5">
+                {BRICK_SHAPES.map((sh) => {
+                  const active = selectedShape === sh.id && freeTool === 'build';
+                  return (
+                    <button
+                      key={sh.id}
+                      type="button"
+                      onClick={() => {
+                        playTap();
+                        setFreeTool('build');
+                        setSelectedShape(sh.id);
+                      }}
+                      className={`btn-tactile flex flex-col items-center justify-center py-2 px-1 rounded-2xl border-2 cursor-pointer transition ${
+                        active
+                          ? 'bg-[#ECF9F2] border-[#248F5F] scale-[1.03] shadow-xs'
+                          : 'bg-white border-[#EDE6D6]'
+                      }`}
+                    >
+                      <span className="text-lg leading-none">{sh.emoji}</span>
+                      <span className="mt-1 text-[11px] font-extrabold text-[#1F2D3A] whitespace-nowrap">
+                        {sh.shortName}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            {/* 10 Vivid Colors Swatches */}
+            <div className="flex items-center gap-2 overflow-x-auto no-scrollbar py-2 px-1">
+              <span className="text-[11px] font-extrabold text-[#64748B] shrink-0">配色：</span>
+              {BRICK_COLORS.map((col) => {
+                const active = selectedColor === col.hex;
+                return (
+                  <button
+                    key={col.hex}
+                    type="button"
+                    onClick={() => {
+                      playTap();
+                      setFreeTool('build');
+                      setSelectedColor(col.hex);
+                    }}
+                    title={col.name}
+                    aria-label={`选择${col.name}`}
+                    className={`w-8 h-8 rounded-full shrink-0 border-2 transition cursor-pointer ${
+                      active
+                        ? 'scale-115 ring-2 ring-[#248F5F] ring-offset-2 border-white shadow-md'
+                        : 'border-black/15 hover:scale-105'
+                    }`}
+                    style={{ backgroundColor: col.hex }}
+                  />
+                );
+              })}
+            </div>
+
+            {/* Optional Mini Exploded Breakdown for Your Own Creation! */}
+            <div className="flex items-center gap-3 pt-1 border-t border-[#EDE6D6]">
+              <span className="text-xs font-extrabold text-[#B85408] shrink-0">💥 作品拆解透视</span>
+              <input
+                type="range"
+                min={0}
+                max={100}
+                value={explodeLevel}
+                onChange={(e) => setExplodeLevel(Number(e.target.value))}
+                aria-label="自定义作品爆炸拆解"
+                className="flex-1 accent-[#E06D14] cursor-pointer"
+              />
+              <span className="text-xs font-black text-[#526475] w-9 text-right tabular-nums">
+                {explodeLevel}%
+              </span>
+            </div>
+          </div>
+        )}
+      </div>
+
+      {/* Saved Custom Creations Gallery (visible in Free Mode when user has creations) */}
+      {mode === 'free' && savedCreations.length > 0 && (
+        <section className="bg-white rounded-[1.75rem] p-4 sm:p-5 border border-[#E6DFD1] space-y-3">
+          <h2 className="text-base sm:text-lg font-black text-[#1F2D3A]">
+            🏆 我的 3D 积木展柜（{savedCreations.length} 件）
+          </h2>
+          <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5">
+            {savedCreations.map((cre) => (
+              <div
+                key={cre.id}
+                className="rounded-2xl bg-[#FFFDF7] border border-[#EDE6D6] p-3 flex flex-col justify-between gap-2"
+              >
+                <div className="flex items-center gap-2">
+                  <span className="text-2xl">{cre.emoji}</span>
+                  <div className="min-w-0">
+                    <div className="text-xs sm:text-sm font-black text-[#1F2D3A] truncate">
+                      {cre.name}
+                    </div>
+                    <div className="text-[11px] font-bold text-[#64748B]">
+                      共 {cre.bricks.length} 块积木
+                    </div>
+                  </div>
+                </div>
+                <div className="flex items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      playTap();
+                      setFreeBricks(cre.bricks);
+                      setExplodeLevel(0);
+                      flashBanner(`✨ 已载入「${cre.name}」！`);
+                    }}
+                    className="flex-1 py-1.5 rounded-xl bg-[#ECF9F2] text-[#1C754D] text-xs font-extrabold cursor-pointer"
+                  >
+                    载入编辑
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      playTap();
+                      setSavedCreations((prev) => prev.filter((c) => c.id !== cre.id));
+                    }}
+                    className="p-1.5 rounded-xl bg-[#FEE2E2] text-[#DC2626] cursor-pointer"
+                    aria-label="删除作品"
+                  >
+                    <Trash2 className="w-3.5 h-3.5" />
+                  </button>
+                </div>
+              </div>
+            ))}
+          </div>
+        </section>
+      )}
+    </div>
+  );
+};

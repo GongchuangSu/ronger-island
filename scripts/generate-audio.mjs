@@ -36,6 +36,7 @@ const encyDataSrc = read('src/data/encyclopediaData.ts');
 const encyLabsSrc = read('src/components/EncyclopediaLabs.tsx');
 const islandQuestsSrc = read('src/data/islandQuestsData.ts');
 const interactiveMapSrc = read('src/components/InteractiveIslandMap.tsx');
+const brickBpSrc = read('src/data/brickBlueprintsData.ts');
 const hanziPageSrc = read('src/pages/HanziIsland.tsx');
 
 const entries = new Map(); // key: `${lang}|${text}` -> { lang, text, profile }
@@ -204,12 +205,27 @@ add('zh-CN', '太棒啦！你和小兔子绒绒完成了知识寻宝、捡星星
 add('zh-CN', '差一点点！再仔细想想，点上面的喇叭可以再听一遍哦！');
 add('zh-CN', '积木用完啦！快去找岛上发光的宝箱，答对一道小题目就能赢取新积木哦！');
 add('zh-CN', '群岛漫游开始啦！和小兔子绒绒一起走跨海大桥去汉字岛、百科岛和数学岛，或者开小帆船扬帆出海去故事岛和英语岛吧！');
+add('zh-CN', '群岛漫游开始啦！和小兔子绒绒一起走跨海大桥去汉字岛、百科岛、数学岛和积木岛，或者开小帆船去故事岛和英语岛吧！');
 add('zh-CN', '哇！你和小兔子绒绒集齐了奇幻群岛全部三十颗闪亮星星，超级探险家大满贯！');
 add('zh-CN', '哇！星星、月亮和萤火虫出来啦，奇幻岛变成童话夜景啦！');
 add('zh-CN', '早安！彩虹和太阳公公升起来啦！');
 add('zh-CN', '起飞啦！和小兔子绒绒一起环岛飞行看风景！');
 add('zh-CN', '进入积木工坊啦！点草地或者点放前方，就能亲手搭建你的奇幻小屋！');
 add('zh-CN', '百科小博士太厉害啦！送你五块神奇建造积木！');
+
+// =========================================================================
+// 6B. BRICK STUDIO ISLAND (6 Blueprints + Steps + Dynamic Demo + Free Build!)
+// =========================================================================
+for (const m of brickBpSrc.matchAll(/introSpeech:\s*'([^']+)'/g)) add('zh-CN', m[1]);
+for (const m of brickBpSrc.matchAll(/completeSpeech:\s*'([^']+)'/g)) add('zh-CN', m[1]);
+for (const m of brickBpSrc.matchAll(/name:\s*'([^']+)',\s*\n\s*emoji:/g)) {
+  add('zh-CN', `来看${m[1]}的动态拼搭示例吧！还可以拖动爆炸滑块透视每一层积木哦！`);
+}
+for (const m of brickBpSrc.matchAll(/title:\s*'(第 \d+ 步[^']+)',\s*\n\s*tip:\s*'([^']+)'/g)) {
+  add('zh-CN', `${m[1]}。${m[2]}`);
+}
+add('zh-CN', '进入自由搭建工坊啦！选好积木形状和颜色，点底板就能搭，拖动画布就能 360 度旋转！');
+add('zh-CN', '太有创意啦！你的原创 3D 积木作品已经保存到展柜里啦！');
 
 // =========================================================================
 // 7. PET HOUSE, HOME PAGE & PARENT CENTER

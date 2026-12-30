@@ -139,6 +139,23 @@ export const ARCHIPELAGO_ISLANDS: IslandZoneDef[] = [
     desc: '阳光海豚湾热带海岛！红白灯塔、热气球、棕榈沙滩、跳跃海豚与自然拼读工坊！',
     speech: '开小船抵达热带海豚英语岛啦！看看灯塔、热气球和海面上跳跃的小海豚吧！',
   },
+  {
+    id: 'blocks',
+    name: '积木工坊岛',
+    shortName: '积木岛',
+    emoji: '🧱',
+    cx: 0.0,
+    cz: 20.8,
+    radius: 7.6,
+    topColor: '#9EE070',
+    cliffColor: '#C98C5E',
+    accent: '#EA580C',
+    bg: '#FFF7ED',
+    labelHeight: 3.6,
+    cameraOffset: [0.5, 11.8, 32.5],
+    desc: '3D 乐高式创意积木工坊！支持 360° 自由旋转、步骤拆解学搭、动态示例与爆炸透视！',
+    speech: '走过彩虹积木跨海桥，来到积木工坊岛啦！快进去亲手搭建会旋转的 3D 积木模型吧！',
+  },
 ];
 
 /** 3 Scenic Cross-Sea Bridges connecting Central Pet Island to Hanzi, Encyclopedia & Math Islands
@@ -173,6 +190,16 @@ export const SEA_BRIDGES: SeaBridgeDef[] = [
     archHeight: 1.05,
     deckColor: '#F4C983',
     railColor: '#EC4899',
+  },
+  {
+    id: 'bridge-blocks',
+    name: '彩虹积木跨海桥',
+    from: [0, 7.8],
+    to: [0, 13.5],
+    width: 2.3,
+    archHeight: 1.05,
+    deckColor: '#FDE68A',
+    railColor: '#EA580C',
   },
 ];
 
@@ -265,10 +292,11 @@ export const STAR_COORDS: [number, number][] = [
   [3.4, 2.2],
   [0.0, -5.2],
   [4.8, -1.8],
-  // On the 3 Cross-Sea Bridges (3)
+  // On the 4 Cross-Sea Bridges (4)
   [-8.7, -5.6],
   [0.0, -11.0],
   [-8.6, 5.7],
+  [0.0, 10.6],
   // Hanzi Bamboo Island (4)
   [-14.2, -9.8],
   [-19.6, -13.2],
@@ -294,6 +322,11 @@ export const STAR_COORDS: [number, number][] = [
   [20.8, 12.4],
   [16.2, 16.6],
   [13.2, 14.2],
+  // Brick Studio South Island (4)
+  [-3.8, 19.8],
+  [3.8, 19.8],
+  [0.0, 25.4],
+  [-2.8, 24.0],
   // Open Ocean Sailing Stars (3 — fun sea treasure!)
   [10.2, -4.5],
   [9.8, 5.2],
@@ -320,6 +353,9 @@ export const CHEST_COORDS: [number, number][] = [
   // English Tropical Island
   [13.8, 13.2],
   [20.5, 9.5],
+  // Brick Studio Island
+  [-3.6, 18.4],
+  [3.6, 18.4],
 ];
 
 export interface ScenicSpotDef {
@@ -335,6 +371,8 @@ export const SCENIC_SPOTS: ScenicSpotDef[] = [
   { id: 'bridge-hanzi', x: -8.7, z: -5.6, radius: 2.2, msg: '🌉 正在走过红栏木拱跨海桥 → 前往汉字岛！' },
   { id: 'bridge-ency', x: 0, z: -11.0, radius: 2.2, msg: '🌉 正在走过星光石拱跨海桥 → 前往百科岛！' },
   { id: 'bridge-math', x: -8.6, z: 5.7, radius: 2.2, msg: '🌉 正在走过彩虹跨海桥 → 前往数学岛！' },
+  { id: 'bridge-blocks', x: 0, z: 10.6, radius: 2.2, msg: '🌉 正在走过彩虹积木跨海桥 → 前往积木工坊岛！' },
+  { id: 'brick-studio', x: 0, z: 20.8, radius: 3.0, msg: '🧱 来到乐高积木工坊岛！彩色积木塔和旋转小火箭在欢迎你！' },
   { id: 'pond', x: -19.8, z: -8.8, radius: 2.6, msg: '🦆 汉字岛的小鸭荷花池！小黄鸭在绕圈游水呢！' },
   { id: 'ferris', x: -20.8, z: 12.6, radius: 3.0, msg: '🎡 数学岛的童话大摩天轮转呀转！' },
   { id: 'carousel', x: -15.4, z: 15.6, radius: 2.6, msg: '🎠 叮当叮当！彩色旋转木马转起来啦！' },

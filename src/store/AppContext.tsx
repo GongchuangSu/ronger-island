@@ -34,6 +34,7 @@ const DEFAULT_STATE: PersistedState = {
   artworks: [],
   completedLifeTaskDates: [],
   learnedEncyclopediaIds: [],
+  completedBlueprints: [],
   unlockedStickers: [],
   pet: {
     xp: 10,
@@ -104,6 +105,7 @@ function computeUnlockedStickers(state: PersistedState): string[] {
   if ((state.artworks || []).length >= 1) set.add('little-creator');
   if ((state.completedLifeTaskDates || []).length >= 1) set.add('life-detective');
   if ((state.learnedEncyclopediaIds || []).length >= 3) set.add('encyclopedia-explorer');
+  if ((state.completedBlueprints || []).length >= 1) set.add('brick-architect');
   if (state.pet.fedCount >= 3) set.add('pet-friend');
   return Array.from(set);
 }
@@ -134,6 +136,7 @@ interface AppContextValue {
   deleteArtwork: (id: string) => void;
   completeTodayLifeTask: () => boolean;
   recordEncyclopediaLearned: (entryId: string, title?: string) => void;
+  recordBlueprintComplete: (blueprintId: string, title?: string) => void;
   feedPet: (cost: number, xpGain: number) => boolean;
   buyOrToggleAccessory: (id: string, slot: 'hat' | 'glasses', cost: number) => 'equipped' | 'unequipped' | 'insufficient';
   updateSettings: (partial: Partial<AppSettings>) => void;
@@ -499,6 +502,27 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     [showToast, triggerConfetti]
   );
 
+  const recordBlueprintComplete = useCallback(
+    (blueprintId: string, title?: string) => {
+      playCelebration();
+      triggerConfetti();
+      setState((prev) => {
+        const list = prev.completedBlueprints || [];
+        const isNew = !list.includes(blueprintId);
+        const nextList = isNew ? [...list, blueprintId] : list;
+        const nextState: PersistedState = {
+          ...prev,
+          stars: prev.stars + (isNew ? 6 : 2),
+          completedBlueprints: nextList,
+        };
+        nextState.unlockedStickers = computeUnlockedStickers(nextState);
+        return nextState;
+      });
+      showToast(title ? `太棒啦！亲手搭出了 3D「${title}」！` : '完成一座 3D 积木模型！', 6);
+    },
+    [showToast, triggerConfetti]
+  );
+
   const feedPet = useCallback((cost: number, xpGain: number): boolean => {
     let success = false;
     setState((prev) => {
@@ -608,6 +632,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         artworks: safeArtworks,
         completedLifeTaskDates: safeStringArr(parsed.completedLifeTaskDates),
         learnedEncyclopediaIds: safeStringArr(parsed.learnedEncyclopediaIds),
+        completedBlueprints: safeStringArr(parsed.completedBlueprints),
         unlockedStickers: safeStringArr(parsed.unlockedStickers),
         dailyMinutes:
           parsed.dailyMinutes && typeof parsed.dailyMinutes === 'object' ? parsed.dailyMinutes : {},
@@ -668,6 +693,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       deleteArtwork,
       completeTodayLifeTask,
       recordEncyclopediaLearned,
+      recordBlueprintComplete,
       feedPet,
       buyOrToggleAccessory,
       updateSettings,
@@ -698,6 +724,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       deleteArtwork,
       completeTodayLifeTask,
       recordEncyclopediaLearned,
+      recordBlueprintComplete,
       feedPet,
       buyOrToggleAccessory,
       updateSettings,

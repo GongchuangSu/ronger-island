@@ -49,5 +49,6 @@ export const STICKERS: StickerDef[] = [
   { id: 'little-creator', name: '小小绘本家', emoji: '🎨', description: '在创作画板保存第 1 幅原创作品' },
   { id: 'life-detective', name: '生活小侦探', emoji: '🔍', description: '完成 1 次离屏生活探索任务' },
   { id: 'encyclopedia-explorer', name: '百科小博士', emoji: '🔭', description: '在奇幻百科馆点亮 3 个科普词条' },
+  { id: 'brick-architect', name: '积木建筑师', emoji: '🧱', description: '在积木工坊岛完成第 1 座 3D 积木模型' },
   { id: 'pet-friend', name: '绒绒好伙伴', emoji: '🐰', description: '给小兔子绒绒喂食 3 次' },
 ];

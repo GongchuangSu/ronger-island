@@ -30,6 +30,7 @@ import { HANZI_LIST } from '../data/hanziData';
 import { BUILTIN_STORIES } from '../data/storyData';
 import { ENGLISH_WORDS } from '../data/englishData';
 import { ENCYCLOPEDIA_ENTRIES } from '../data/encyclopediaData';
+import { BRICK_BLUEPRINTS } from '../data/brickBlueprintsData';
 import { BALANCE_PROBLEMS, LOGIC_PROBLEMS, PATTERN_PROBLEMS } from '../data/mathData';
 import {
   ARCHIPELAGO_ISLANDS,
@@ -180,6 +181,10 @@ export const IslandMap3D: React.FC<IslandMap3DProps> = ({ onEnterIsland }) => {
         progressText: `${state.learnedEnglishWords.length}/${ENGLISH_WORDS.length} 词`,
         isQuestTarget: false,
       },
+      blocks: {
+        progressText: `${(state.completedBlueprints || []).length}/${BRICK_BLUEPRINTS.length} 模型`,
+        isQuestTarget: false,
+      },
       home: { progressText: '', isQuestTarget: false },
       parent: { progressText: '', isQuestTarget: false },
     };
@@ -206,6 +211,7 @@ export const IslandMap3D: React.FC<IslandMap3DProps> = ({ onEnterIsland }) => {
     quest.storyOrEnglishDone,
     state.completedStories.length,
     state.completedSudoku,
+    state.completedBlueprints,
     state.learnedEncyclopediaIds,
     state.learnedEnglishWords.length,
     state.pet.level,
@@ -497,13 +503,14 @@ export const IslandMap3D: React.FC<IslandMap3DProps> = ({ onEnterIsland }) => {
     const curSurf = getSurfaceState(playerPosRef.current.x, playerPosRef.current.z);
     const curIsland = curSurf.islandId;
     const tx = lm.pos[0];
-    const tz = lm.pos[2] + (lm.id === 'pet' ? 3.2 : 2.2);
+    const tz = lm.pos[2] + (lm.id === 'blocks' ? 3.8 : lm.id === 'pet' ? 3.2 : 2.2);
     const finalPt = new THREE.Vector3(tx, 0.36, tz);
 
     const bridgeByTarget: Partial<Record<TabId, typeof SEA_BRIDGES[number]>> = {
       hanzi: SEA_BRIDGES[0],
       encyclopedia: SEA_BRIDGES[1],
       math: SEA_BRIDGES[2],
+      blocks: SEA_BRIDGES[3],
     };
 
     const waypoints: THREE.Vector3[] = [];
@@ -549,8 +556,8 @@ export const IslandMap3D: React.FC<IslandMap3DProps> = ({ onEnterIsland }) => {
     setIsFlying(false);
     const isNarrow = (mountRef.current?.clientWidth || 600) < 520;
     cameraGoalRef.current = {
-      pos: isNarrow ? new THREE.Vector3(0, 46, 58) : new THREE.Vector3(0, 38, 48),
-      target: new THREE.Vector3(0, 0.2, -2.2),
+      pos: isNarrow ? new THREE.Vector3(0, 50, 64) : new THREE.Vector3(0, 41, 52),
+      target: new THREE.Vector3(0, 0.2, 0.5),
     };
   };
 
@@ -559,7 +566,7 @@ export const IslandMap3D: React.FC<IslandMap3DProps> = ({ onEnterIsland }) => {
     setIsFlying(false);
     cameraGoalRef.current = null;
     setWalkMode(true);
-    speakZh('群岛漫游开始啦！和小兔子绒绒一起走跨海大桥去汉字岛、百科岛和数学岛，或者开小帆船扬帆出海去故事岛和英语岛吧！');
+    speakZh('群岛漫游开始啦！和小兔子绒绒一起走跨海大桥去汉字岛、百科岛、数学岛和积木岛，或者开小帆船去故事岛和英语岛吧！');
   };
 
   const exitWalkMode = () => {
@@ -567,8 +574,8 @@ export const IslandMap3D: React.FC<IslandMap3DProps> = ({ onEnterIsland }) => {
     setWalkMode(false);
     const isNarrow = (mountRef.current?.clientWidth || 600) < 520;
     cameraGoalRef.current = {
-      pos: isNarrow ? new THREE.Vector3(0, 46, 58) : new THREE.Vector3(0, 38, 48),
-      target: new THREE.Vector3(0, 0.2, -2.2),
+      pos: isNarrow ? new THREE.Vector3(0, 50, 64) : new THREE.Vector3(0, 41, 52),
+      target: new THREE.Vector3(0, 0.2, 0.5),
     };
   };
 
@@ -680,9 +687,9 @@ export const IslandMap3D: React.FC<IslandMap3DProps> = ({ onEnterIsland }) => {
     const initAspect = width / height;
     const camera = new THREE.PerspectiveCamera(initAspect < 0.85 ? 58 : 44, initAspect, 0.1, 320);
     if (isNarrow) {
-      camera.position.set(0, 46, 58);
+      camera.position.set(0, 50, 64);
     } else {
-      camera.position.set(0, 38, 48);
+      camera.position.set(0, 41, 52);
     }
 
     const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
@@ -703,7 +710,7 @@ export const IslandMap3D: React.FC<IslandMap3DProps> = ({ onEnterIsland }) => {
     controls.maxDistance = 88;
     controls.minPolarAngle = 0.25;
     controls.maxPolarAngle = Math.PI / 2.25;
-    controls.target.set(0, 0.2, -2.2);
+    controls.target.set(0, 0.2, 0.5);
 
     const onControlStart = () => {
       cameraGoalRef.current = null;
@@ -803,6 +810,11 @@ export const IslandMap3D: React.FC<IslandMap3DProps> = ({ onEnterIsland }) => {
         if (tag === 'egg:ferry') {
           world.spawnBurst([10.0, 0.6, 0.5]);
           triggerEasterEgg('⛵ 呜呜~ 跨海渡船鸣笛致敬！点「登岛漫游」自己也能开小帆船哦！（彩蛋 +1 星）');
+          return;
+        }
+        if (tag === 'egg:blocks') {
+          world.spawnBurst([0, 1.8, 22.7]);
+          triggerEasterEgg('🧱 咔嗒！积木岛的 3D 展示台转起来啦！进入积木岛可以亲手搭火箭和城堡哦！（彩蛋 +1 星）');
           return;
         }
         if (tag.startsWith('chest:')) {
@@ -1380,7 +1392,7 @@ export const IslandMap3D: React.FC<IslandMap3DProps> = ({ onEnterIsland }) => {
             </button>
 
             <div className="pointer-events-none absolute bottom-2.5 left-2.5 z-20 inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-[#FFFDF7]/90 backdrop-blur-sm border border-[#E6DFD1] text-[#1F2D3A] text-[10px] sm:text-xs font-extrabold shadow-xs">
-              <span>🏝️ 6 座主题独立群岛 · 走跨海大桥 / 开小帆船畅游全岛</span>
+              <span>🏝️ 7 座主题独立群岛 · 4 座跨海拱桥 + 小帆船畅游</span>
             </div>
 
             <div className="absolute top-3 right-3 z-20 flex items-center gap-1.5">

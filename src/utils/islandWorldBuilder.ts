@@ -942,6 +942,82 @@ export function buildArchipelagoWorld(
   registerClickable(dolphinPivot1, 'egg:dolphin');
   registerClickable(dolphinPivot2, 'egg:dolphin');
 
+  // =========================================================================
+  // 9B. ISLAND #7: 积木工坊岛 (0, 20.8) — Giant Studded Brick Arch, Towers & Spinning Mini Rocket!
+  // =========================================================================
+  const blocksIslandGroup = new THREE.Group();
+  blocksIslandGroup.position.set(0.0, 0.35, 20.8);
+  archipelagoGroup.add(blocksIslandGroup);
+
+  // Helper to build a cute studded oversized LEGO brick on the island
+  const addGiantStudBrick = (
+    parent: THREE.Object3D,
+    x: number,
+    y: number,
+    z: number,
+    w: number,
+    h: number,
+    d: number,
+    color: string
+  ) => {
+    const bm = mat(color, 0.42);
+    const box = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), bm);
+    box.position.set(x, y + h / 2, z);
+    box.castShadow = true;
+    box.receiveShadow = true;
+    parent.add(box);
+    const nx = Math.max(1, Math.round(w));
+    const nz = Math.max(1, Math.round(d));
+    for (let ix = 0; ix < nx; ix++) {
+      for (let iz = 0; iz < nz; iz++) {
+        const sx = x - w / 2 + (ix + 0.5) * (w / nx);
+        const sz = z - d / 2 + (iz + 0.5) * (d / nz);
+        const stud = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.18, 0.14, 10), bm);
+        stud.position.set(sx, y + h + 0.06, sz);
+        parent.add(stud);
+      }
+    }
+  };
+
+  // Colorful Brick Gate & Stepped Rainbow Towers
+  addGiantStudBrick(blocksIslandGroup, -1.5, 0, -0.4, 1.0, 1.4, 1.0, '#EF4444');
+  addGiantStudBrick(blocksIslandGroup, 1.5, 0, -0.4, 1.0, 1.4, 1.0, '#3B82F6');
+  addGiantStudBrick(blocksIslandGroup, 0, 1.4, -0.4, 4.0, 0.72, 1.0, '#FACC15');
+  addGiantStudBrick(blocksIslandGroup, -1.5, 2.12, -0.4, 1.0, 0.8, 1.0, '#22C55E');
+  addGiantStudBrick(blocksIslandGroup, 1.5, 2.12, -0.4, 1.0, 0.8, 1.0, '#A855F7');
+
+  // Giant scattered play bricks on the grass
+  addGiantStudBrick(blocksIslandGroup, -3.5, 0, 1.8, 1.6, 0.75, 0.85, '#F97316');
+  addGiantStudBrick(blocksIslandGroup, -3.4, 0.75, 1.8, 0.8, 0.7, 0.8, '#FACC15');
+  addGiantStudBrick(blocksIslandGroup, 3.4, 0, 1.6, 1.6, 0.75, 0.85, '#F472B6');
+  addGiantStudBrick(blocksIslandGroup, 3.4, 0.75, 1.6, 0.8, 0.7, 0.8, '#38BDF8');
+
+  // Rotating 3D Brick Turntable Showcase Pedestal right in the plaza!
+  const brickTurntableBase = new THREE.Mesh(
+    new THREE.CylinderGeometry(1.35, 1.5, 0.28, 22),
+    mat('#FFFDF7', 0.5)
+  );
+  brickTurntableBase.position.set(0, 0.14, 1.9);
+  brickTurntableBase.receiveShadow = true;
+  blocksIslandGroup.add(brickTurntableBase);
+
+  const brickShowcasePivot = new THREE.Group();
+  brickShowcasePivot.position.set(0, 0.28, 1.9);
+  const miniRocketBody = new THREE.Mesh(new THREE.CylinderGeometry(0.32, 0.36, 1.15, 14), mat('#FFFDF7', 0.4));
+  miniRocketBody.position.y = 0.65;
+  miniRocketBody.castShadow = true;
+  const miniRocketRing = new THREE.Mesh(new THREE.CylinderGeometry(0.35, 0.35, 0.26, 14), mat('#3B82F6', 0.4));
+  miniRocketRing.position.y = 0.9;
+  const miniRocketNose = new THREE.Mesh(new THREE.ConeGeometry(0.38, 0.62, 14), mat('#EF4444', 0.4));
+  miniRocketNose.position.y = 1.52;
+  const miniRocketFlame = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.3, 0.28, 12), mat('#F97316', 0.4));
+  miniRocketFlame.position.y = 0.14;
+  brickShowcasePivot.add(miniRocketBody, miniRocketRing, miniRocketNose, miniRocketFlame);
+  blocksIslandGroup.add(brickShowcasePivot);
+
+  registerClickable(blocksIslandGroup, 'landmark:blocks');
+  registerClickable(brickShowcasePivot, 'egg:blocks');
+
   // --- Clouds, Butterflies, Soaring Birds, Starfield & Fireflies ---
   const clouds: THREE.Group[] = [];
   const cloudMat = new THREE.MeshStandardMaterial({ color: '#FFFFFF', roughness: 0.95 });
@@ -1376,6 +1452,7 @@ export function buildArchipelagoWorld(
     });
 
     saturnOrbit.rotation.y = t * 0.9;
+    brickShowcasePivot.rotation.y = t * 1.15;
     brushGroup.position.y = 1.3 + Math.sin(t * 2.2) * 0.14;
     windmillHub.rotation.z -= dt * (1.2 + boostWindmill * 7.5);
     trainPivot.rotation.y = t * 0.78;
