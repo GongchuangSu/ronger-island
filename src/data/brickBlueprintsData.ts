@@ -202,6 +202,71 @@ export function findStackY(
   return highestY + 1;
 }
 
+/** Compute centered anchor (x, z) so a brick's geometric center lands right at world (wx, wz) */
+export function clampBrickCentered(
+  shape: BrickShapeId,
+  wx: number,
+  wz: number,
+  rot: BrickRotation = 0
+): [number, number] {
+  const { cx: dx, cz: dz } = getBrickCenter(shape, 0, 0, rot);
+  return clampBrickAnchor(shape, wx - dx, wz - dz, rot);
+}
+
+/**
+ * Compute rotated placement for an already-placed brick:
+ * - Pivots around center (3x1 / arch) or anchor stud (2x1) with zero drift over 4 turns
+ * - Preserves current layer Y when collision-free & supported, otherwise snaps cleanly above obstacles
+ */
+export function computeRotatedBrickPlacement(
+  allBricks: BrickPiece[],
+  brick: BrickPiece,
+  deltaDeg: 90 | -90 = 90
+): { x: number; y: number; z: number; rot: BrickRotation; ok: boolean } {
+  const nextRot = ((((brick.rot + deltaDeg) % 360) + 360) % 360) as BrickRotation;
+  let nx = brick.x;
+  let nz = brick.z;
+
+  if (brick.shape === '3x1' || brick.shape === 'arch') {
+    const curCenter = getBrickCenter(brick.shape, brick.x, brick.z, brick.rot);
+    const nextOffset = getBrickCenter(brick.shape, 0, 0, nextRot);
+    [nx, nz] = clampBrickAnchor(
+      brick.shape,
+      curCenter.cx - nextOffset.cx,
+      curCenter.cz - nextOffset.cz,
+      nextRot
+    );
+  } else {
+    [nx, nz] = clampBrickAnchor(brick.shape, brick.x, brick.z, nextRot);
+  }
+
+  const others = allBricks.filter((b) => b.id !== brick.id);
+  const nextCells = new Set(getBrickCells(brick.shape, nx, nz, nextRot).map(([cx, cz]) => `${cx},${cz}`));
+
+  let collidesAtSameY = false;
+  let hasSupportBelow = brick.y === 0;
+  for (const o of others) {
+    if (o.y !== brick.y && o.y !== brick.y - 1) continue;
+    const oCells = getBrickCells(o.shape, o.x, o.z, o.rot);
+    for (const [cx, cz] of oCells) {
+      if (nextCells.has(`${cx},${cz}`)) {
+        if (o.y === brick.y) collidesAtSameY = true;
+        if (o.y === brick.y - 1) hasSupportBelow = true;
+      }
+    }
+  }
+
+  if (!collidesAtSameY && hasSupportBelow) {
+    return { x: nx, y: brick.y, z: nz, rot: nextRot, ok: true };
+  }
+
+  const stackY = findStackY(others, brick.shape, nx, nz, nextRot);
+  if (stackY >= 10) {
+    return { x: brick.x, y: brick.y, z: brick.z, rot: brick.rot, ok: false };
+  }
+  return { x: nx, y: stackY, z: nz, rot: nextRot, ok: true };
+}
+
 export function getShapeName(id: BrickShapeId): string {
   return BRICK_SHAPES.find((s) => s.id === id)?.name || id;
 }

@@ -10,8 +10,10 @@ import {
   Eraser,
   Hammer,
   Layers,
+  MousePointerClick,
   Pause,
   Play,
+  Plus,
   RotateCcw,
   RotateCw,
   Save,
@@ -20,6 +22,7 @@ import {
   Undo2,
   Volume2,
   Wand2,
+  X,
   ZoomIn,
   ZoomOut,
 } from 'lucide-react';
@@ -29,6 +32,8 @@ import {
   BRICK_HEIGHT,
   BRICK_SHAPES,
   clampBrickAnchor,
+  clampBrickCentered,
+  computeRotatedBrickPlacement,
   countBlueprintBricks,
   findStackY,
   getBrickCenter,
@@ -45,6 +50,7 @@ import {
   buildBrickBaseplate,
   buildBrickObject,
   buildDropFootprintGroup,
+  buildSelectionHaloGroup,
   renderBrickShapeThumbnails,
 } from '../utils/brickMeshBuilder';
 import { useApp } from '../store/AppContext';
@@ -98,6 +104,7 @@ interface RenderBrickSpec {
   ghost?: boolean;
   ghostIdx?: number;
   brickId?: string;
+  selected?: boolean;
 }
 
 export const BrickIsland: React.FC = () => {
@@ -123,9 +130,15 @@ export const BrickIsland: React.FC = () => {
   const [selectedShape, setSelectedShape] = useState<BrickShapeId>('2x1');
   const [selectedColor, setSelectedColor] = useState<string>(BRICK_COLORS[0].hex);
   const [brickRot, setBrickRot] = useState<BrickRotation>(0);
-  const [freeTool, setFreeTool] = useState<'build' | 'erase'>('build');
+  const [freeTool, setFreeTool] = useState<'build' | 'select' | 'erase'>('build');
+  const [selectedBrickId, setSelectedBrickId] = useState<string | null>(null);
   const [savedCreations, setSavedCreations] = useState<SavedBrickCreation[]>(loadSavedCreations);
   const [saveToast, setSaveToast] = useState<string | null>(null);
+
+  const selectedBrick = useMemo(
+    () => (mode === 'free' && selectedBrickId ? freeBricks.find((b) => b.id === selectedBrickId) || null : null),
+    [mode, freeBricks, selectedBrickId]
+  );
 
   // --- 3D Viewport Controls & Long-Press Drag Feedback ---
   const [autoRotate, setAutoRotate] = useState(false);
@@ -213,6 +226,7 @@ export const BrickIsland: React.FC = () => {
     playTap();
     stopSpeaking();
     setMode(next);
+    setSelectedBrickId(null);
     if (next === 'demo') {
       setDemoCount(0);
       setDemoPlaying(true);
@@ -309,6 +323,7 @@ export const BrickIsland: React.FC = () => {
       rot: b.rot || 0,
     }));
     setFreeBricks(converted);
+    setSelectedBrickId(null);
     setMode('free');
     setAutoRotate(false);
     setExplodeLevel(0);
@@ -387,18 +402,22 @@ export const BrickIsland: React.FC = () => {
       }));
     }
 
-    // Free Self-Build mode (position/rot/color encoded in key so dragged bricks update cleanly in 3D!)
-    return freeBricks.map((b) => ({
-      key: `${b.id}@${b.x},${b.y},${b.z},${b.rot},${b.color}`,
-      x: b.x,
-      y: b.y,
-      z: b.z,
-      shape: b.shape,
-      color: b.color,
-      rot: b.rot,
-      brickId: b.id,
-    }));
-  }, [mode, blueprint, guidedStepIdx, placedInStep, bpFinished, flatBlueprintBricks, demoCount, freeBricks]);
+    // Free Self-Build mode (position/rot/color/selected encoded in key so in-place edits sync cleanly!)
+    return freeBricks.map((b) => {
+      const isSelected = b.id === selectedBrickId;
+      return {
+        key: `${b.id}@${b.x},${b.y},${b.z},${b.rot},${b.color},${isSelected ? 'sel' : ''}`,
+        x: b.x,
+        y: b.y,
+        z: b.z,
+        shape: b.shape,
+        color: b.color,
+        rot: b.rot,
+        brickId: b.id,
+        selected: isSelected,
+      };
+    });
+  }, [mode, blueprint, guidedStepIdx, placedInStep, bpFinished, flatBlueprintBricks, demoCount, freeBricks, selectedBrickId]);
 
   // Current active step metadata for Guided & Demo UI
   const currentStepObj = blueprint.steps[Math.min(guidedStepIdx, blueprint.steps.length - 1)];
@@ -432,6 +451,7 @@ export const BrickIsland: React.FC = () => {
   const selectedColorRef = useRef(selectedColor);
   const brickRotRef = useRef(brickRot);
   const freeBricksRef = useRef(freeBricks);
+  const selectedBrickIdRef = useRef(selectedBrickId);
   const autoRotateRef = useRef(autoRotate);
   const explodeRef = useRef(explodeLevel / 100);
   const snapGuidedRef = useRef(snapGuidedBrick);
@@ -440,6 +460,8 @@ export const BrickIsland: React.FC = () => {
   const zoomCameraRef = useRef<((factor: number) => void) | null>(null);
   const spawnBurstRef = useRef<((pos: [number, number, number]) => void) | null>(null);
   const syncSceneBricksRef = useRef<((specs: RenderBrickSpec[]) => void) | null>(null);
+  const clearHoverGhostRef = useRef<(() => void) | null>(null);
+  const refreshHoverGhostRef = useRef<(() => void) | null>(null);
   const paletteDragRef = useRef<{
     start: (shape: BrickShapeId) => void;
     move: (clientX: number, clientY: number) => boolean;
@@ -447,15 +469,160 @@ export const BrickIsland: React.FC = () => {
     cancel: () => void;
   } | null>(null);
 
-  useEffect(() => { modeRef.current = mode; }, [mode]);
-  useEffect(() => { freeToolRef.current = freeTool; }, [freeTool]);
-  useEffect(() => { selectedShapeRef.current = selectedShape; }, [selectedShape]);
-  useEffect(() => { selectedColorRef.current = selectedColor; }, [selectedColor]);
-  useEffect(() => { brickRotRef.current = brickRot; }, [brickRot]);
+  useEffect(() => { modeRef.current = mode; clearHoverGhostRef.current?.(); }, [mode]);
+  useEffect(() => { freeToolRef.current = freeTool; clearHoverGhostRef.current?.(); }, [freeTool]);
+  useEffect(() => { selectedShapeRef.current = selectedShape; refreshHoverGhostRef.current?.(); }, [selectedShape]);
+  useEffect(() => { selectedColorRef.current = selectedColor; refreshHoverGhostRef.current?.(); }, [selectedColor]);
+  useEffect(() => { brickRotRef.current = brickRot; refreshHoverGhostRef.current?.(); }, [brickRot]);
   useEffect(() => { freeBricksRef.current = freeBricks; }, [freeBricks]);
+  useEffect(() => { selectedBrickIdRef.current = selectedBrickId; }, [selectedBrickId]);
   useEffect(() => { autoRotateRef.current = autoRotate; }, [autoRotate]);
   useEffect(() => { explodeRef.current = explodeLevel / 100; }, [explodeLevel]);
   useEffect(() => { snapGuidedRef.current = snapGuidedBrick; });
+
+  // --- Direct Selected-Brick Manipulation Actions (Rotate, Stack, Recolor, Nudge, Delete) ---
+  const rotateSelectedOrNext = (delta: 90 | -90 = 90) => {
+    const selId = selectedBrickIdRef.current;
+    if (modeRef.current === 'free' && selId) {
+      const target = freeBricksRef.current.find((b) => b.id === selId);
+      if (target) {
+        const meta = BRICK_SHAPES.find((s) => s.id === target.shape);
+        if (meta && !meta.rotatable) {
+          playTap();
+          const { cx, cz } = getBrickCenter(target.shape, target.x, target.z, target.rot);
+          spawnBurstRef.current?.([cx, target.y * BRICK_HEIGHT + 0.55, cz]);
+          flashBanner(`✨ 「${meta.name}」四面一样，换长砖/斜坡/拱门旋转更明显哦！`);
+          return;
+        }
+        const res = computeRotatedBrickPlacement(freeBricksRef.current, target, delta);
+        if (!res.ok) {
+          playTryAgain();
+          flashBanner('这里上方空间满啦，先把积木拖到空地再旋转吧！');
+          return;
+        }
+        playTap();
+        setBrickRot(res.rot);
+        setFreeBricks((prev) =>
+          prev.map((b) =>
+            b.id === target.id ? { ...b, x: res.x, y: res.y, z: res.z, rot: res.rot } : b
+          )
+        );
+        const { cx, cz } = getBrickCenter(target.shape, res.x, res.z, res.rot);
+        spawnBurstRef.current?.([cx, res.y * BRICK_HEIGHT + 0.5, cz]);
+        return;
+      }
+    }
+    playTap();
+    setBrickRot((r) => ((((r + delta) % 360) + 360) % 360) as BrickRotation);
+  };
+
+  const stackOnSelectedBrick = () => {
+    const selId = selectedBrickIdRef.current;
+    if (!selId) return;
+    const base = freeBricksRef.current.find((b) => b.id === selId);
+    if (!base) return;
+    const shape = selectedShapeRef.current;
+    const rot = brickRotRef.current;
+    const { cx, cz } = getBrickCenter(base.shape, base.x, base.z, base.rot);
+    const [gx, gz] = clampBrickCentered(shape, cx, cz, rot);
+    const stackY = findStackY(freeBricksRef.current, shape, gx, gz, rot);
+    if (stackY >= 10) {
+      playTryAgain();
+      flashBanner('这里已经叠了 10 层高啦，换旁边一块继续搭吧！');
+      return;
+    }
+    const newBrick: BrickPiece = {
+      id: `fb-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+      x: gx,
+      y: stackY,
+      z: gz,
+      shape,
+      color: selectedColorRef.current,
+      rot,
+    };
+    playSuccess();
+    setFreeBricks((prev) => [...prev, newBrick].slice(-140));
+    setSelectedBrickId(newBrick.id);
+    const newCenter = getBrickCenter(shape, gx, gz, rot);
+    spawnBurstRef.current?.([newCenter.cx, stackY * BRICK_HEIGHT + 0.45, newCenter.cz]);
+  };
+
+  const deleteSelectedBrick = () => {
+    const selId = selectedBrickIdRef.current;
+    if (!selId) return;
+    const target = freeBricksRef.current.find((b) => b.id === selId);
+    if (!target) return;
+    playTap();
+    const { cx, cz } = getBrickCenter(target.shape, target.x, target.z, target.rot);
+    spawnBurstRef.current?.([cx, target.y * BRICK_HEIGHT + 0.45, cz]);
+    setFreeBricks((prev) => prev.filter((b) => b.id !== selId));
+    setSelectedBrickId(null);
+  };
+
+  const nudgeSelectedBrick = (dx: number, dz: number) => {
+    const selId = selectedBrickIdRef.current;
+    if (!selId) return;
+    const target = freeBricksRef.current.find((b) => b.id === selId);
+    if (!target) return;
+    const [nx, nz] = clampBrickAnchor(target.shape, target.x + dx, target.z + dz, target.rot);
+    if (nx === target.x && nz === target.z) return;
+    const others = freeBricksRef.current.filter((b) => b.id !== target.id);
+    const ny = findStackY(others, target.shape, nx, nz, target.rot);
+    if (ny >= 10) return;
+    playTap();
+    setFreeBricks((prev) =>
+      prev.map((b) => (b.id === target.id ? { ...b, x: nx, y: ny, z: nz } : b))
+    );
+  };
+
+  const handleSelectColor = (hex: string) => {
+    playTap();
+    setSelectedColor(hex);
+    if (mode === 'free' && selectedBrickId) {
+      const target = freeBricks.find((b) => b.id === selectedBrickId);
+      if (target && target.color !== hex) {
+        setFreeBricks((prev) =>
+          prev.map((b) => (b.id === selectedBrickId ? { ...b, color: hex } : b))
+        );
+        const { cx, cz } = getBrickCenter(target.shape, target.x, target.z, target.rot);
+        spawnBurstRef.current?.([cx, target.y * BRICK_HEIGHT + 0.5, cz]);
+        return;
+      }
+    }
+    if (freeTool === 'erase') setFreeTool('build');
+  };
+
+  // Desktop keyboard shortcuts in Free Build: R rotate, Del remove, Esc deselect, Arrows nudge!
+  const keyActionsRef = useRef({ rotateSelectedOrNext, deleteSelectedBrick, nudgeSelectedBrick });
+  useEffect(() => {
+    keyActionsRef.current = { rotateSelectedOrNext, deleteSelectedBrick, nudgeSelectedBrick };
+  });
+
+  useEffect(() => {
+    if (mode !== 'free') return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      const tag = (e.target as HTMLElement | null)?.tagName;
+      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
+      if (e.key === 'r' || e.key === 'R') {
+        e.preventDefault();
+        keyActionsRef.current.rotateSelectedOrNext(e.shiftKey ? -90 : 90);
+      } else if (e.key === 'Escape' && selectedBrickIdRef.current) {
+        e.preventDefault();
+        setSelectedBrickId(null);
+      } else if ((e.key === 'Delete' || e.key === 'Backspace') && selectedBrickIdRef.current) {
+        e.preventDefault();
+        keyActionsRef.current.deleteSelectedBrick();
+      } else if (selectedBrickIdRef.current && e.key.startsWith('Arrow')) {
+        e.preventDefault();
+        if (e.key === 'ArrowLeft') keyActionsRef.current.nudgeSelectedBrick(-1, 0);
+        if (e.key === 'ArrowRight') keyActionsRef.current.nudgeSelectedBrick(1, 0);
+        if (e.key === 'ArrowUp') keyActionsRef.current.nudgeSelectedBrick(0, -1);
+        if (e.key === 'ArrowDown') keyActionsRef.current.nudgeSelectedBrick(0, 1);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [mode]);
 
   useEffect(() => {
     syncSceneBricksRef.current?.(renderSpecs);
@@ -534,15 +701,45 @@ export const BrickIsland: React.FC = () => {
     const baseplate = buildBrickBaseplate();
     scene.add(baseplate.group);
 
-    // Dynamic Bricks Container + Active Drag Preview Layer
+    // Dynamic Bricks Container + Selection Halo + Hover Placement Ghost + Active Drag Preview Layer
     const bricksContainer = new THREE.Group();
     scene.add(bricksContainer);
+
+    const selectionHaloContainer = new THREE.Group();
+    scene.add(selectionHaloContainer);
+
+    const hoverGhostContainer = new THREE.Group();
+    scene.add(hoverGhostContainer);
+    let hoverGhostKey = '';
+    let lastMouseClient: { x: number; y: number } | null = null;
 
     const dragPreviewContainer = new THREE.Group();
     scene.add(dragPreviewContainer);
     let dragHoverGroup: THREE.Group | null = null;
     let hiddenBrickId: string | null = null;
     let recentDragDropId: string | null = null;
+
+    const clearSelectionHalo = () => {
+      while (selectionHaloContainer.children.length > 0) {
+        const ch = selectionHaloContainer.children[0];
+        ch.traverse((node) => {
+          const mesh = node as THREE.Mesh;
+          if (mesh.isMesh && mesh.userData.disposeGeo) {
+            mesh.geometry.dispose();
+          }
+        });
+        selectionHaloContainer.remove(ch);
+      }
+    };
+
+    const clearHoverGhost = () => {
+      if (hoverGhostContainer.children.length === 0) return;
+      while (hoverGhostContainer.children.length > 0) {
+        hoverGhostContainer.remove(hoverGhostContainer.children[0]);
+      }
+      hoverGhostKey = '';
+    };
+    clearHoverGhostRef.current = clearHoverGhost;
 
     const clearDragPreview = () => {
       while (dragPreviewContainer.children.length > 0) {
@@ -613,6 +810,10 @@ export const BrickIsland: React.FC = () => {
 
     const syncBricks = (specs: RenderBrickSpec[]) => {
       const nextKeys = new Set(specs.map((s) => s.key));
+      const prevBrickIds = new Set<string>();
+      activeMap.forEach((entry) => {
+        if (entry.spec.brickId) prevBrickIds.add(entry.spec.brickId);
+      });
 
       // Remove stale bricks
       for (const [key, entry] of activeMap.entries()) {
@@ -622,8 +823,11 @@ export const BrickIsland: React.FC = () => {
         }
       }
 
-      // Add newly appearing bricks with spring drop-in animation!
+      let selectedSpec: RenderBrickSpec | null = null;
+
+      // Add newly appearing bricks (brand-new bricks drop in; in-place rotate/select/recolor swap seamlessly!)
       for (const spec of specs) {
+        if (spec.selected) selectedSpec = spec;
         if (!activeMap.has(spec.key)) {
           const obj = buildBrickObject({
             shape: spec.shape,
@@ -633,6 +837,7 @@ export const BrickIsland: React.FC = () => {
             color: spec.color,
             rot: spec.rot,
             ghost: spec.ghost,
+            selected: spec.selected,
             userData: {
               brickKey: spec.key,
               isGhost: Boolean(spec.ghost),
@@ -648,8 +853,15 @@ export const BrickIsland: React.FC = () => {
           if (isJustDragged) {
             recentDragDropId = null;
           }
-          const dropProgress = spec.ghost ? 1 : isJustDragged ? 0.56 : 0;
-          if (!spec.ghost) {
+          const existedBefore = Boolean(spec.brickId && prevBrickIds.has(spec.brickId));
+          const dropProgress = spec.ghost
+            ? 1
+            : isJustDragged
+              ? 0.56
+              : existedBefore
+                ? 1
+                : 0;
+          if (!spec.ghost && dropProgress < 1) {
             obj.position.y = basePos.y + (isJustDragged ? 0.55 : 2.8);
           }
           if (spec.brickId && spec.brickId === hiddenBrickId) {
@@ -659,6 +871,20 @@ export const BrickIsland: React.FC = () => {
           activeMap.set(spec.key, { spec, group: obj, basePos, dropProgress });
         }
       }
+
+      // Update rotating 3D compass selection halo around the selected brick
+      clearSelectionHalo();
+      if (selectedSpec && selectedSpec.brickId !== hiddenBrickId) {
+        const halo = buildSelectionHaloGroup(
+          selectedSpec.shape,
+          selectedSpec.x,
+          selectedSpec.y,
+          selectedSpec.z,
+          selectedSpec.rot
+        );
+        selectionHaloContainer.add(halo);
+      }
+
       rebuildClickables();
     };
 
@@ -758,7 +984,7 @@ export const BrickIsland: React.FC = () => {
       }
 
       if (!hitPt) return null;
-      const [gx, gz] = clampBrickAnchor(shape, hitPt.x, hitPt.z, rot);
+      const [gx, gz] = clampBrickCentered(shape, hitPt.x, hitPt.z, rot);
       const otherBricks = excludeBrickId
         ? freeBricksRef.current.filter((b) => b.id !== excludeBrickId)
         : freeBricksRef.current;
@@ -768,6 +994,12 @@ export const BrickIsland: React.FC = () => {
 
     const activePointers = new Set<number>();
     let downPt: { x: number; y: number; pointerId: number } | null = null;
+    let pendingDirectDrag: {
+      pointerId: number;
+      startX: number;
+      startY: number;
+      piece: BrickPiece;
+    } | null = null;
     let pendingHold: {
       timer: number;
       pointerId: number;
@@ -811,15 +1043,46 @@ export const BrickIsland: React.FC = () => {
       hiddenBrickId = null;
       clearDragPreview();
       setPlacedBrickVisible(pieceId, true);
+      selectionHaloContainer.visible = true;
       controls.enabled = true;
       setActiveDragLabel(null);
+    };
+
+    const beginCanvasDrag = (pointerId: number, piece: BrickPiece) => {
+      cancelPendingHold();
+      pendingDirectDrag = null;
+      clearHoverGhost();
+      downPt = null;
+      controls.enabled = false;
+      hiddenBrickId = piece.id;
+      setPlacedBrickVisible(piece.id, false);
+      selectionHaloContainer.visible = false;
+      canvasDrag = {
+        pointerId,
+        piece,
+        targetX: piece.x,
+        targetY: piece.y,
+        targetZ: piece.z,
+        valid: true,
+      };
+      renderDragPreview(piece.shape, piece.color, piece.rot, piece.x, piece.y, piece.z, true);
+      setActiveDragLabel(`✋ 拖动中：移动「${getShapeName(piece.shape)}」，松手落位`);
+      playTap();
+      try {
+        navigator.vibrate?.(18);
+      } catch {
+        // ignore unsupported vibrate
+      }
     };
 
     paletteDragRef.current = {
       start(shape: BrickShapeId) {
         cancelPendingHold();
+        pendingDirectDrag = null;
         abortCanvasDrag();
+        clearHoverGhost();
         controls.enabled = false;
+        selectionHaloContainer.visible = false;
         paletteDrag = {
           shape,
           color: selectedColorRef.current,
@@ -885,6 +1148,7 @@ export const BrickIsland: React.FC = () => {
         const pd = paletteDrag;
         paletteDrag = null;
         clearDragPreview();
+        selectionHaloContainer.visible = true;
         controls.enabled = true;
         setActiveDragLabel(null);
 
@@ -902,6 +1166,7 @@ export const BrickIsland: React.FC = () => {
           };
           playSuccess();
           setFreeBricks((prev) => [...prev, newBrick].slice(-140));
+          setSelectedBrickId(newId);
           const { cx, cz } = getBrickCenter(pd.shape, pd.targetX, pd.targetZ, pd.rot);
           spawnBurstRef.current?.([cx, pd.targetY * BRICK_HEIGHT + 0.45, cz]);
           return true;
@@ -911,6 +1176,7 @@ export const BrickIsland: React.FC = () => {
       cancel() {
         paletteDrag = null;
         clearDragPreview();
+        selectionHaloContainer.visible = true;
         controls.enabled = true;
         setActiveDragLabel(null);
       },
@@ -934,9 +1200,11 @@ export const BrickIsland: React.FC = () => {
         return;
       }
 
-      // 2. Free Self-Build Mode -> tap brick to stack/erase, or tap baseplate to place!
+      // 2. Free Self-Build Mode -> Select placed brick to rotate/recolor/stack, or tap baseplate to build!
       if (curMode === 'free') {
         const brickHits = raycaster.intersectObjects(clickableMeshes, false);
+
+        // Erase tool: delete tapped brick immediately
         if (freeToolRef.current === 'erase') {
           if (brickHits.length > 0) {
             const bid = brickHits[0].object.userData.brickId as string | undefined;
@@ -945,33 +1213,45 @@ export const BrickIsland: React.FC = () => {
               const pt = brickHits[0].point;
               spawnBurstRef.current?.([pt.x, pt.y, pt.z]);
               setFreeBricks((prev) => prev.filter((b) => b.id !== bid));
+              if (selectedBrickIdRef.current === bid) setSelectedBrickId(null);
             }
           }
           return;
         }
 
-        // Build tool: determine target (gx, gz) from either tapped brick or baseplate
-        let hitPt: THREE.Vector3 | null = null;
+        // Tapping an ALREADY-PLACED brick selects it (never blindly spawns another brick on top!)
         if (brickHits.length > 0) {
-          hitPt = brickHits[0].point.clone();
-          // Nudge slightly along face normal so side-taps place adjacent & top-taps stack cleanly!
-          if (brickHits[0].face) {
-            const worldNorm = brickHits[0].face.normal
-              .clone()
-              .transformDirection(brickHits[0].object.matrixWorld);
-            hitPt.addScaledVector(worldNorm, 0.25);
-          }
-        } else {
-          const baseHits = raycaster.intersectObject(baseplate.hitPlane, false);
-          if (baseHits.length > 0) {
-            hitPt = baseHits[0].point;
+          const bid = brickHits[0].object.userData.brickId as string | undefined;
+          if (bid) {
+            playTap();
+            const isSame = selectedBrickIdRef.current === bid;
+            if (isSame) {
+              setSelectedBrickId(null);
+            } else {
+              setSelectedBrickId(bid);
+              const piece = freeBricksRef.current.find((b) => b.id === bid);
+              if (piece) setBrickRot(piece.rot);
+            }
+            return;
           }
         }
 
-        if (hitPt) {
+        // Select/Edit tool: tapping empty baseplate or sky simply deselects (zero accidental bricks!)
+        if (freeToolRef.current === 'select') {
+          if (selectedBrickIdRef.current) {
+            playTap();
+            setSelectedBrickId(null);
+          }
+          return;
+        }
+
+        // Build tool: tapping empty green baseplate places the chosen brick centered at tap & auto-selects it!
+        const baseHits = raycaster.intersectObject(baseplate.hitPlane, false);
+        if (baseHits.length > 0) {
+          const hitPt = baseHits[0].point;
           const shape = selectedShapeRef.current;
           const rot = brickRotRef.current;
-          const [gx, gz] = clampBrickAnchor(shape, hitPt.x, hitPt.z, rot);
+          const [gx, gz] = clampBrickCentered(shape, hitPt.x, hitPt.z, rot);
           const curBricks = freeBricksRef.current;
           const stackY = findStackY(curBricks, shape, gx, gz, rot);
           if (stackY >= 10) {
@@ -979,8 +1259,9 @@ export const BrickIsland: React.FC = () => {
             flashBanner('这里已经叠了 10 层高啦，换旁边一块继续搭吧！');
             return;
           }
+          const newId = `fb-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
           const newBrick: BrickPiece = {
-            id: `fb-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+            id: newId,
             x: gx,
             y: stackY,
             z: gz,
@@ -990,8 +1271,12 @@ export const BrickIsland: React.FC = () => {
           };
           playSuccess();
           setFreeBricks((prev) => [...prev, newBrick].slice(-140));
+          setSelectedBrickId(newId);
           const { cx, cz } = getBrickCenter(shape, gx, gz, rot);
           spawnBurstRef.current?.([cx, stackY * BRICK_HEIGHT + 0.45, cz]);
+        } else if (selectedBrickIdRef.current) {
+          // Tapped empty sky outside baseplate -> deselect cleanly
+          setSelectedBrickId(null);
         }
       }
     };
@@ -1002,6 +1287,10 @@ export const BrickIsland: React.FC = () => {
       // Multi-touch (pinch zoom) cancels hold/drag cleanly
       if (activePointers.size > 1) {
         cancelPendingHold();
+        if (pendingDirectDrag) {
+          pendingDirectDrag = null;
+          controls.enabled = true;
+        }
         abortCanvasDrag();
         downPt = null;
         return;
@@ -1009,8 +1298,8 @@ export const BrickIsland: React.FC = () => {
 
       downPt = { x: e.clientX, y: e.clientY, pointerId: e.pointerId };
 
-      // Long-press any placed 3D brick in Free Build mode to pick up & drag!
-      if (modeRef.current === 'free' && freeToolRef.current === 'build') {
+      // Direct drag on selected brick (or any brick in 'select' mode) & long-press drag on unselected bricks!
+      if (modeRef.current === 'free' && freeToolRef.current !== 'erase') {
         const rect = renderer.domElement.getBoundingClientRect();
         pointer.x = ((e.clientX - rect.left) / rect.width) * 2 - 1;
         pointer.y = -((e.clientY - rect.top) / rect.height) * 2 + 1;
@@ -1020,40 +1309,134 @@ export const BrickIsland: React.FC = () => {
         if (brickId) {
           const piece = freeBricksRef.current.find((b) => b.id === brickId);
           if (piece) {
-            setHoldRing({ x: e.clientX - rect.left, y: e.clientY - rect.top });
-            const pointerId = e.pointerId;
-            const timer = window.setTimeout(() => {
-              if (!pendingHold || pendingHold.pointerId !== pointerId) return;
-              pendingHold = null;
-              setHoldRing(null);
-              downPt = null;
+            const isDirectDraggable =
+              freeToolRef.current === 'select' || piece.id === selectedBrickIdRef.current;
+            if (isDirectDraggable) {
+              // Lock camera briefly so sliding this brick moves it immediately (while short tap still selects/toggles!)
               controls.enabled = false;
-              hiddenBrickId = piece.id;
-              setPlacedBrickVisible(piece.id, false);
-              canvasDrag = {
-                pointerId,
+              pendingDirectDrag = {
+                pointerId: e.pointerId,
+                startX: e.clientX,
+                startY: e.clientY,
                 piece,
-                targetX: piece.x,
-                targetY: piece.y,
-                targetZ: piece.z,
-                valid: true,
               };
-              renderDragPreview(piece.shape, piece.color, piece.rot, piece.x, piece.y, piece.z, true);
-              setActiveDragLabel(`✋ 拖动中：移动「${getShapeName(piece.shape)}」，松手落位`);
-              playTap();
-              try {
-                navigator.vibrate?.(18);
-              } catch {
-                // ignore unsupported vibrate
-              }
-            }, 280);
-            pendingHold = { timer, pointerId, startX: e.clientX, startY: e.clientY, piece };
+            } else {
+              // Long-press any unselected brick in build mode (260ms) to lift & drag!
+              setHoldRing({ x: e.clientX - rect.left, y: e.clientY - rect.top });
+              const pointerId = e.pointerId;
+              const timer = window.setTimeout(() => {
+                if (!pendingHold || pendingHold.pointerId !== pointerId) return;
+                beginCanvasDrag(pointerId, piece);
+              }, 260);
+              pendingHold = { timer, pointerId, startX: e.clientX, startY: e.clientY, piece };
+            }
           }
         }
       }
     };
 
+    const updateHoverGhostAt = (clientX: number, clientY: number) => {
+      if (
+        modeRef.current !== 'free' ||
+        activePointers.size > 0 ||
+        canvasDrag ||
+        paletteDrag
+      ) {
+        clearHoverGhost();
+        return;
+      }
+
+      const rect = renderer.domElement.getBoundingClientRect();
+      if (
+        rect.width <= 0 ||
+        rect.height <= 0 ||
+        clientX < rect.left ||
+        clientX > rect.right ||
+        clientY < rect.top ||
+        clientY > rect.bottom
+      ) {
+        clearHoverGhost();
+        return;
+      }
+      pointer.x = ((clientX - rect.left) / rect.width) * 2 - 1;
+      pointer.y = -((clientY - rect.top) / rect.height) * 2 + 1;
+      raycaster.setFromCamera(pointer, camera);
+
+      const brickHits = raycaster.intersectObjects(clickableMeshes, false);
+      if (brickHits.length > 0) {
+        clearHoverGhost();
+        renderer.domElement.style.cursor = freeToolRef.current === 'erase' ? 'not-allowed' : 'pointer';
+        return;
+      }
+
+      if (freeToolRef.current !== 'build') {
+        clearHoverGhost();
+        renderer.domElement.style.cursor = 'grab';
+        return;
+      }
+
+      const baseHits = raycaster.intersectObject(baseplate.hitPlane, false);
+      if (baseHits.length > 0) {
+        const hitPt = baseHits[0].point;
+        const shape = selectedShapeRef.current;
+        const color = selectedColorRef.current;
+        const rot = brickRotRef.current;
+        const [gx, gz] = clampBrickCentered(shape, hitPt.x, hitPt.z, rot);
+        const stackY = findStackY(freeBricksRef.current, shape, gx, gz, rot);
+        if (stackY < 10) {
+          const key = `${shape}|${color}|${rot}|${gx},${stackY},${gz}`;
+          if (key !== hoverGhostKey) {
+            clearHoverGhost();
+            hoverGhostKey = key;
+            const ghostObj = buildBrickObject({
+              shape,
+              x: gx,
+              y: stackY,
+              z: gz,
+              color,
+              rot,
+              ghost: true,
+            });
+            hoverGhostContainer.add(ghostObj);
+          }
+          renderer.domElement.style.cursor = 'crosshair';
+          return;
+        }
+      }
+      clearHoverGhost();
+      renderer.domElement.style.cursor = 'grab';
+    };
+
+    refreshHoverGhostRef.current = () => {
+      if (lastMouseClient) {
+        updateHoverGhostAt(lastMouseClient.x, lastMouseClient.y);
+      } else {
+        clearHoverGhost();
+      }
+    };
+
+    const onCanvasHoverMove = (e: PointerEvent) => {
+      if (e.pointerType !== 'mouse') {
+        clearHoverGhost();
+        return;
+      }
+      lastMouseClient = { x: e.clientX, y: e.clientY };
+      updateHoverGhostAt(e.clientX, e.clientY);
+    };
+
+    const onCanvasPointerLeave = () => {
+      lastMouseClient = null;
+      clearHoverGhost();
+    };
+
     const onWindowPointerMove = (e: PointerEvent) => {
+      if (pendingDirectDrag && e.pointerId === pendingDirectDrag.pointerId) {
+        if (Math.hypot(e.clientX - pendingDirectDrag.startX, e.clientY - pendingDirectDrag.startY) > 7) {
+          beginCanvasDrag(pendingDirectDrag.pointerId, pendingDirectDrag.piece);
+        }
+        return;
+      }
+
       if (pendingHold && e.pointerId === pendingHold.pointerId) {
         if (Math.hypot(e.clientX - pendingHold.startX, e.clientY - pendingHold.startY) > 10) {
           // User started orbiting 3D camera — cancel long-press immediately!
@@ -1104,11 +1487,16 @@ export const BrickIsland: React.FC = () => {
       if (pendingHold && e.pointerId === pendingHold.pointerId) {
         cancelPendingHold();
       }
+      if (pendingDirectDrag && e.pointerId === pendingDirectDrag.pointerId) {
+        pendingDirectDrag = null;
+        controls.enabled = true;
+      }
 
       if (canvasDrag && e.pointerId === canvasDrag.pointerId) {
         const drag = canvasDrag;
         canvasDrag = null;
         clearDragPreview();
+        selectionHaloContainer.visible = true;
         controls.enabled = true;
         setActiveDragLabel(null);
         hiddenBrickId = null;
@@ -1127,6 +1515,7 @@ export const BrickIsland: React.FC = () => {
                 : b
             )
           );
+          setSelectedBrickId(drag.piece.id);
           playSuccess();
           const { cx, cz } = getBrickCenter(
             drag.piece.shape,
@@ -1137,7 +1526,10 @@ export const BrickIsland: React.FC = () => {
           spawnBurstRef.current?.([cx, drag.targetY * BRICK_HEIGHT + 0.45, cz]);
         } else {
           setPlacedBrickVisible(drag.piece.id, true);
-          if (e.type === 'pointerup') playTap();
+          if (e.type === 'pointerup') {
+            setSelectedBrickId(drag.piece.id);
+            playTap();
+          }
         }
         downPt = null;
         return;
@@ -1153,12 +1545,14 @@ export const BrickIsland: React.FC = () => {
     };
 
     const onTouchMovePrevent = (e: TouchEvent) => {
-      if (canvasDrag || pendingHold || paletteDrag) {
+      if (canvasDrag || pendingHold || pendingDirectDrag || paletteDrag) {
         e.preventDefault();
       }
     };
 
     renderer.domElement.addEventListener('pointerdown', onPointerDown);
+    renderer.domElement.addEventListener('pointermove', onCanvasHoverMove);
+    renderer.domElement.addEventListener('pointerleave', onCanvasPointerLeave);
     renderer.domElement.addEventListener('touchmove', onTouchMovePrevent, { passive: false });
     window.addEventListener('pointermove', onWindowPointerMove);
     window.addEventListener('pointerup', onWindowPointerEnd);
@@ -1226,6 +1620,14 @@ export const BrickIsland: React.FC = () => {
         }
       });
 
+      // Slowly rotate 3D compass selection halo around selected brick!
+      if (selectionHaloContainer.visible && selectionHaloContainer.children.length > 0) {
+        const halo = selectionHaloContainer.children[0];
+        halo.rotation.y = t * 0.9;
+        const sc = 1 + Math.sin(t * 4.2) * 0.03;
+        halo.scale.set(sc, 1, sc);
+      }
+
       // Gentle floating bob for lifted dragged 3D brick!
       if (dragHoverGroup && typeof dragHoverGroup.userData.baseHoverY === 'number') {
         dragHoverGroup.position.y = dragHoverGroup.userData.baseHoverY + Math.sin(t * 7.2) * 0.055;
@@ -1254,12 +1656,18 @@ export const BrickIsland: React.FC = () => {
     return () => {
       cancelAnimationFrame(rafId);
       cancelPendingHold();
+      clearSelectionHalo();
+      clearHoverGhost();
       ro.disconnect();
       renderer.domElement.removeEventListener('pointerdown', onPointerDown);
+      renderer.domElement.removeEventListener('pointermove', onCanvasHoverMove);
+      renderer.domElement.removeEventListener('pointerleave', onCanvasPointerLeave);
       renderer.domElement.removeEventListener('touchmove', onTouchMovePrevent);
       window.removeEventListener('pointermove', onWindowPointerMove);
       window.removeEventListener('pointerup', onWindowPointerEnd);
       window.removeEventListener('pointercancel', onWindowPointerEnd);
+      clearHoverGhostRef.current = null;
+      refreshHoverGhostRef.current = null;
       paletteDragRef.current = null;
       controls.dispose();
       renderer.dispose();
@@ -1552,37 +1960,97 @@ export const BrickIsland: React.FC = () => {
             </button>
           </div>
 
-          {/* Bottom-Left 3D Camera Angle Quick Presets */}
-          <div className="absolute bottom-2.5 left-2.5 z-20 flex items-center gap-1 bg-[#FFFDF7]/90 backdrop-blur-xs border border-[#E6DFD1] rounded-full p-1 shadow-xs">
-            {(
-              [
-                ['iso', '立体'],
-                ['front', '正面'],
-                ['side', '侧面'],
-                ['top', '俯视'],
-              ] as [CameraPreset, string][]
-            ).map(([preset, label]) => (
-              <button
-                key={preset}
-                type="button"
-                onClick={() => {
-                  playTap();
-                  setAutoRotate(false);
-                  cameraPresetRef.current?.(preset);
-                }}
-                className="px-2 py-0.5 rounded-full text-[11px] font-extrabold text-[#334656] hover:bg-[#ECF9F2] hover:text-[#1C754D] cursor-pointer"
-              >
-                {label}
-              </button>
-            ))}
-          </div>
+          {/* Floating Selected-Brick Direct Action Bar (Rotate 90°, Stack on Top, Delete, Done) */}
+          {mode === 'free' && selectedBrick && !activeDragLabel && (
+            <div className="absolute bottom-2.5 left-2.5 right-2.5 sm:left-1/2 sm:right-auto sm:-translate-x-1/2 z-30 flex items-center justify-between sm:justify-center gap-1.5 px-2.5 py-1.5 rounded-2xl bg-[#FFFDF7]/96 backdrop-blur-sm border-2 border-[#0EA5E9] shadow-xl animate-pop-in">
+              <div className="flex items-center gap-1.5 min-w-0 pr-0.5">
+                <span
+                  className="w-3.5 h-3.5 rounded-full border border-black/20 shrink-0"
+                  style={{ backgroundColor: selectedBrick.color }}
+                />
+                <span className="text-xs font-black text-[#1F2D3A] whitespace-nowrap truncate">
+                  {BRICK_SHAPES.find((s) => s.id === selectedBrick.shape)?.shortName || selectedBrick.shape}
+                  <span className="text-[#0284C7] ml-1 tabular-nums">{selectedBrick.rot}°</span>
+                </span>
+              </div>
+
+              <div className="flex items-center gap-1.5 shrink-0">
+                <button
+                  type="button"
+                  onClick={() => rotateSelectedOrNext(90)}
+                  className="btn-tactile inline-flex items-center gap-1 px-3 py-1.5 rounded-full bg-[#2B59C3] hover:bg-[#1E449E] text-white text-xs font-black shadow-xs whitespace-nowrap cursor-pointer"
+                >
+                  <RotateCw className="w-3.5 h-3.5" />
+                  <span>旋转</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={stackOnSelectedBrick}
+                  className="btn-tactile inline-flex items-center gap-1 px-2.5 py-1.5 rounded-full bg-[#248F5F] hover:bg-[#1C754D] text-white text-xs font-black shadow-xs whitespace-nowrap cursor-pointer"
+                >
+                  <Plus className="w-3.5 h-3.5" />
+                  <span>叠放</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={deleteSelectedBrick}
+                  title="删除选中积木"
+                  aria-label="删除选中积木"
+                  className="btn-tactile p-1.5 rounded-full bg-[#FEE2E2] text-[#DC2626] cursor-pointer"
+                >
+                  <Trash2 className="w-3.5 h-3.5" />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    playTap();
+                    setSelectedBrickId(null);
+                  }}
+                  title="取消选中"
+                  aria-label="取消选中"
+                  className="btn-tactile p-1.5 rounded-full bg-[#F1F5F9] text-[#475569] cursor-pointer"
+                >
+                  <X className="w-3.5 h-3.5" />
+                </button>
+              </div>
+            </div>
+          )}
+
+          {/* Bottom-Left 3D Camera Angle Quick Presets (hidden cleanly while selected-brick action bar is open) */}
+          {!(mode === 'free' && selectedBrick && !activeDragLabel) && (
+            <div className="absolute bottom-2.5 left-2.5 z-20 flex items-center gap-1 bg-[#FFFDF7]/90 backdrop-blur-xs border border-[#E6DFD1] rounded-full p-1 shadow-xs">
+              {(
+                [
+                  ['iso', '立体'],
+                  ['front', '正面'],
+                  ['side', '侧面'],
+                  ['top', '俯视'],
+                ] as [CameraPreset, string][]
+              ).map(([preset, label]) => (
+                <button
+                  key={preset}
+                  type="button"
+                  onClick={() => {
+                    playTap();
+                    setAutoRotate(false);
+                    cameraPresetRef.current?.(preset);
+                  }}
+                  className="px-2 py-0.5 rounded-full text-[11px] font-extrabold text-[#334656] hover:bg-[#ECF9F2] hover:text-[#1C754D] cursor-pointer"
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+          )}
 
           {/* Bottom-Right Touch Gesture Hint */}
-          <div className="pointer-events-none hidden sm:inline-flex absolute bottom-2.5 right-2.5 z-20 items-center gap-1 px-2.5 py-1 rounded-full bg-[#FFFDF7]/88 border border-[#E6DFD1] text-[11px] font-bold text-[#526475]">
-            {mode === 'guided' && '🖐️ 拖动 3D 旋转 · 直接点发光虚影拼积木'}
-            {mode === 'demo' && '🖐️ 拖动 360° 观察 · 下方拖动爆炸滑块拆解层次'}
-            {mode === 'free' && '🖐️ 长按积木或形状卡可拖动摆放 · 轻点放置 · 滑屏 360° 旋转'}
-          </div>
+          {!(mode === 'free' && selectedBrick && !activeDragLabel) && (
+            <div className="pointer-events-none hidden sm:inline-flex absolute bottom-2.5 right-2.5 z-20 items-center gap-1 px-2.5 py-1 rounded-full bg-[#FFFDF7]/88 border border-[#E6DFD1] text-[11px] font-bold text-[#526475]">
+              {mode === 'guided' && '🖐️ 拖动 3D 旋转 · 直接点发光虚影拼积木'}
+              {mode === 'demo' && '🖐️ 拖动 360° 观察 · 下方拖动爆炸滑块拆解层次'}
+              {mode === 'free' && '🖐️ 点场上积木选中旋转/换色/拖移 · 点空底板摆放 · 快捷键 R 旋转'}
+            </div>
+          )}
 
           {/* Floating Feedback Toast */}
           {saveToast && (
@@ -1911,47 +2379,66 @@ export const BrickIsland: React.FC = () => {
           <div className="bg-[#FFFDF7] p-4 sm:p-5 border-t border-[#E6DFD1] space-y-3.5">
             {/* Primary Tool Row */}
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <div className="flex items-center gap-1.5">
+              <div className="flex flex-wrap items-center gap-1.5">
                 <button
                   type="button"
                   onClick={() => {
                     playTap();
                     setFreeTool('build');
                   }}
-                  className={`btn-tactile inline-flex items-center gap-1 px-3.5 py-2 rounded-full text-xs sm:text-sm font-black cursor-pointer ${
+                  className={`btn-tactile inline-flex items-center gap-1 px-3 py-2 rounded-full text-xs sm:text-sm font-black whitespace-nowrap cursor-pointer ${
                     freeTool === 'build'
                       ? 'bg-[#248F5F] text-white shadow-xs'
                       : 'bg-white border border-[#E6DFD1] text-[#526475]'
                   }`}
                 >
-                  <Hammer className="w-4 h-4" />
+                  <Hammer className="w-3.5 h-3.5" />
                   <span>搭建</span>
                 </button>
                 <button
                   type="button"
                   onClick={() => {
                     playTap();
-                    setFreeTool('erase');
+                    setFreeTool('select');
                   }}
-                  className={`btn-tactile inline-flex items-center gap-1 px-3.5 py-2 rounded-full text-xs sm:text-sm font-black cursor-pointer ${
-                    freeTool === 'erase'
-                      ? 'bg-[#EF4444] text-white shadow-xs'
+                  className={`btn-tactile inline-flex items-center gap-1 px-3 py-2 rounded-full text-xs sm:text-sm font-black whitespace-nowrap cursor-pointer ${
+                    freeTool === 'select'
+                      ? 'bg-[#0284C7] text-white shadow-xs'
                       : 'bg-white border border-[#E6DFD1] text-[#526475]'
                   }`}
                 >
-                  <Eraser className="w-4 h-4" />
-                  <span>拆除</span>
+                  <MousePointerClick className="w-3.5 h-3.5" />
+                  <span>选/改</span>
                 </button>
                 <button
                   type="button"
                   onClick={() => {
                     playTap();
-                    setBrickRot((r) => (((r + 90) % 360) as BrickRotation));
+                    setFreeTool('erase');
+                    setSelectedBrickId(null);
                   }}
-                  className="btn-tactile inline-flex items-center gap-1 px-3 py-2 rounded-full bg-[#EEF4FF] border border-[#C7D8FA] text-[#2B59C3] text-xs font-black cursor-pointer"
+                  className={`btn-tactile inline-flex items-center gap-1 px-3 py-2 rounded-full text-xs sm:text-sm font-black whitespace-nowrap cursor-pointer ${
+                    freeTool === 'erase'
+                      ? 'bg-[#EF4444] text-white shadow-xs'
+                      : 'bg-white border border-[#E6DFD1] text-[#526475]'
+                  }`}
+                >
+                  <Eraser className="w-3.5 h-3.5" />
+                  <span>拆除</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => rotateSelectedOrNext(90)}
+                  className={`btn-tactile inline-flex items-center gap-1 px-3 py-2 rounded-full text-xs font-black whitespace-nowrap cursor-pointer ${
+                    selectedBrick
+                      ? 'bg-[#2B59C3] text-white shadow-xs ring-2 ring-[#93C5FD]/60'
+                      : 'bg-[#EEF4FF] border border-[#C7D8FA] text-[#2B59C3]'
+                  }`}
                 >
                   <RotateCw className="w-3.5 h-3.5" />
-                  <span>转 {brickRot}°</span>
+                  <span>
+                    {selectedBrick ? `转选中 ${selectedBrick.rot}°` : `转 ${brickRot}°`}
+                  </span>
                 </button>
               </div>
 
@@ -1961,7 +2448,11 @@ export const BrickIsland: React.FC = () => {
                   onClick={() => {
                     if (freeBricks.length === 0) return;
                     playTap();
-                    setFreeBricks((prev) => prev.slice(0, -1));
+                    setFreeBricks((prev) => {
+                      const last = prev[prev.length - 1];
+                      if (last && last.id === selectedBrickId) setSelectedBrickId(null);
+                      return prev.slice(0, -1);
+                    });
                   }}
                   disabled={freeBricks.length === 0}
                   className="btn-tactile inline-flex items-center gap-1 px-3 py-2 rounded-full bg-white border border-[#E6DFD1] text-[#334656] text-xs font-extrabold disabled:opacity-40 cursor-pointer"
@@ -1983,6 +2474,7 @@ export const BrickIsland: React.FC = () => {
                     if (freeBricks.length === 0) return;
                     playTap();
                     setFreeBricks([]);
+                    setSelectedBrickId(null);
                     setExplodeLevel(0);
                     flashBanner('🧹 底板已清空，开始全新创作吧！');
                   }}
@@ -1999,7 +2491,13 @@ export const BrickIsland: React.FC = () => {
             {/* 8 Real 3D Isometric Brick Shapes Picker (Tap or Long-Press & Drag onto Board!) */}
             <div className="space-y-1.5">
               <div className="flex items-center justify-between gap-2 text-[11px] font-extrabold text-[#64748B]">
-                <span>选立体形状（轻点选中，长按形状卡或场上积木可直接拖动摆放）</span>
+                <span>
+                  {selectedBrick
+                    ? '✨ 已选中场上积木：点画布下方「旋转/叠放」，直接拖动它换位，或点色盘立即换色！'
+                    : freeTool === 'select'
+                      ? '👆 选/改模式：轻点积木选中旋转，直接按住拖动移位（点空白处不会误放积木）'
+                      : '选立体形状（轻点空底板放置 · 点已有积木选中旋转/编辑 · 长按拖放）'}
+                </span>
               </div>
               <div className="grid grid-cols-4 sm:grid-cols-8 gap-1.5">
                 {BRICK_SHAPES.map((sh) => {
@@ -2017,6 +2515,7 @@ export const BrickIsland: React.FC = () => {
                         playTap();
                         setFreeTool('build');
                         setSelectedShape(sh.id);
+                        setSelectedBrickId(null);
                       }}
                       className={`btn-tactile touch-none select-none flex flex-col items-center justify-center py-1.5 px-1 rounded-2xl border-2 cursor-grab active:cursor-grabbing transition ${
                         active
@@ -2047,19 +2546,17 @@ export const BrickIsland: React.FC = () => {
 
             {/* 10 Vivid Colors Swatches */}
             <div className="flex items-center gap-2.5 overflow-x-auto no-scrollbar py-2.5 px-2 -mx-1">
-              <span className="text-[11px] font-extrabold text-[#64748B] shrink-0">配色：</span>
+              <span className="text-[11px] font-extrabold text-[#64748B] shrink-0">
+                {selectedBrick ? '换色：' : '配色：'}
+              </span>
               {BRICK_COLORS.map((col) => {
-                const active = selectedColor === col.hex;
+                const active = (selectedBrick ? selectedBrick.color : selectedColor) === col.hex;
                 return (
                   <button
                     key={col.hex}
                     type="button"
-                    onClick={() => {
-                      playTap();
-                      setFreeTool('build');
-                      setSelectedColor(col.hex);
-                    }}
-                    title={col.name}
+                    onClick={() => handleSelectColor(col.hex)}
+                    title={selectedBrick ? `给选中积木换${col.name}` : col.name}
                     aria-label={`选择${col.name}`}
                     className={`w-8 h-8 rounded-full shrink-0 border-2 transition cursor-pointer ${
                       active

@@ -113,6 +113,11 @@ const HIGHLIGHT_EDGE_MAT = new THREE.LineBasicMaterial({
   transparent: true,
   opacity: 0.95,
 });
+const SELECTED_EDGE_MAT = new THREE.LineBasicMaterial({
+  color: '#0EA5E9',
+  transparent: true,
+  opacity: 0.96,
+});
 
 /** Build a single 3D studded LEGO-like brick Group positioned cleanly at grid (x, y, z) */
 export function buildBrickObject(params: {
@@ -124,9 +129,21 @@ export function buildBrickObject(params: {
   rot?: BrickRotation;
   ghost?: boolean;
   highlight?: boolean;
+  selected?: boolean;
   userData?: Record<string, unknown>;
 }): THREE.Group {
-  const { shape, x, y, z, color, rot = 0, ghost = false, highlight = false, userData } = params;
+  const {
+    shape,
+    x,
+    y,
+    z,
+    color,
+    rot = 0,
+    ghost = false,
+    highlight = false,
+    selected = false,
+    userData,
+  } = params;
   const g = new THREE.Group();
   const mat = ghost ? createGhostMaterial(color) : getSolidMaterial(color);
 
@@ -181,15 +198,15 @@ export function buildBrickObject(params: {
     }
   }
 
-  // Wireframe glow edges on ghost bricks & lifted/dragged bricks!
-  if (ghost || highlight) {
+  // Wireframe glow edges on ghost bricks, dragged bricks, & selected bricks!
+  if (ghost || highlight || selected) {
     const edges = new THREE.LineSegments(
       getEdgesGeometry(bodyMesh.geometry),
-      ghost ? GHOST_EDGE_MAT : HIGHLIGHT_EDGE_MAT
+      ghost ? GHOST_EDGE_MAT : selected ? SELECTED_EDGE_MAT : HIGHLIGHT_EDGE_MAT
     );
     edges.position.copy(bodyMesh.position);
     edges.rotation.copy(bodyMesh.rotation);
-    if (highlight) edges.scale.setScalar(1.025);
+    if (highlight || selected) edges.scale.setScalar(1.03);
     g.add(edges);
   }
 
@@ -382,5 +399,59 @@ export function buildDropFootprintGroup(
     edges.position.y += 0.01;
     g.add(edges);
   }
+  return g;
+}
+
+const HALO_RING_MAT = new THREE.MeshBasicMaterial({
+  color: '#0EA5E9',
+  transparent: true,
+  opacity: 0.78,
+  side: THREE.DoubleSide,
+  depthWrite: false,
+});
+const HALO_TICK_GEO = new THREE.ConeGeometry(0.14, 0.28, 3);
+const HALO_TICK_MAT = new THREE.MeshBasicMaterial({
+  color: '#F59E0B',
+  transparent: true,
+  opacity: 0.92,
+});
+
+/** Build a rotating 3D compass selection halo around a selected brick to visually invite rotation & editing */
+export function buildSelectionHaloGroup(
+  shape: BrickShapeId,
+  x: number,
+  y: number,
+  z: number,
+  rot: BrickRotation
+): THREE.Group {
+  const g = new THREE.Group();
+  const { cx, cz } = getBrickCenter(shape, x, z, rot);
+  const radius =
+    shape === '3x1' || shape === 'arch'
+      ? 1.72
+      : shape === '2x2'
+        ? 1.48
+        : shape === '2x1'
+          ? 1.28
+          : 0.86;
+
+  const ringGeo = new THREE.RingGeometry(radius - 0.09, radius, 40);
+  ringGeo.rotateX(-Math.PI / 2);
+  const ring = new THREE.Mesh(ringGeo, HALO_RING_MAT);
+  ring.userData.disposeGeo = true;
+  g.add(ring);
+
+  // 4 little golden tangential rotation arrowheads around the compass ring!
+  for (let i = 0; i < 4; i++) {
+    const angle = (i * Math.PI) / 2;
+    const arrow = new THREE.Mesh(HALO_TICK_GEO, HALO_TICK_MAT);
+    arrow.position.set(Math.cos(angle) * radius, 0.05, Math.sin(angle) * radius);
+    arrow.rotation.order = 'YXZ';
+    arrow.rotation.x = Math.PI / 2;
+    arrow.rotation.y = -angle;
+    g.add(arrow);
+  }
+
+  g.position.set(cx * BRICK_UNIT, y * BRICK_HEIGHT + 0.05, cz * BRICK_UNIT);
   return g;
 }
