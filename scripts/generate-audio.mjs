@@ -141,12 +141,16 @@ for (let c = 97; c <= 122; c++) {
 // =========================================================================
 // 4. MATH ISLAND & FOCUS CAMP
 // =========================================================================
+const [mathBeforeLogic, mathLogicPart = ''] = mathSrc.split('export const LOGIC_PROBLEMS');
 for (const m of mathSrc.matchAll(/questionSpeech:\s*'([^']+)'/g)) add('zh-CN', m[1]);
 for (const m of mathSrc.matchAll(/story:\s*'([^']+)'/g)) add('zh-CN', m[1]);
 for (const m of mathSrc.matchAll(/hint:\s*'([^']+)'/g)) add('zh-CN', m[1]);
-for (const m of mathSrc.matchAll(/explanation:\s*'([^']+)'/g)) {
+for (const m of mathSrc.matchAll(/secretTip:\s*'([^']+)'/g)) add('zh-CN', `记住绒绒奥数大招口诀：${m[1]}`);
+for (const m of mathBeforeLogic.matchAll(/explanation:\s*'([^']+)'/g)) {
   add('zh-CN', `答对啦！${m[1]}`);
   add('zh-CN', `呜呜呜！小火车出发啦！${m[1]}`);
+}
+for (const m of mathLogicPart.matchAll(/explanation:\s*'([^']+)'/g)) {
   add('zh-CN', `太聪明啦！${m[1]}`);
 }
 add('zh-CN', '哇！你把每一步指令都记在脑子里并按顺序完成了，上课一定超级专心！');

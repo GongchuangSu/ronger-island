@@ -15,6 +15,7 @@ import {
 import {
   BALANCE_PROBLEMS,
   LOGIC_PROBLEMS,
+  LOGIC_TOPICS,
   PATTERN_PROBLEMS,
   SUDOKU_ICONS,
   generateCalcProblem,
@@ -23,6 +24,8 @@ import {
   type BalanceProblem,
   type CalcProblem,
   type CalcTier,
+  type LogicDifficulty,
+  type LogicTopicTag,
   type PatternProblem,
 } from '../data/mathData';
 import {
@@ -395,12 +398,29 @@ export const MathIsland: React.FC = () => {
     setPatFeedback('');
   };
 
-  // --- LOGIC THEATER (排队 / 移多补少 / 间隔 / 鸡兔同笼 / 年龄 / 巧算) ---
+  // --- LOGIC THEATER (学而思式 9 大专题 · 42 道奥数场景思维题) ---
+  const [logTopic, setLogTopic] = useState<'all' | LogicTopicTag>('all');
+  const [logDiff, setLogDiff] = useState<'all' | LogicDifficulty>('all');
   const [logIdx, setLogIdx] = useState(0);
   const [logSolved, setLogSolved] = useState(false);
   const [logHintOpen, setLogHintOpen] = useState(false);
   const [logFeedback, setLogFeedback] = useState('');
-  const logProblem = LOGIC_PROBLEMS[logIdx];
+
+  const topicFilteredLogic = useMemo(
+    () => (logTopic === 'all' ? LOGIC_PROBLEMS : LOGIC_PROBLEMS.filter((p) => p.tag === logTopic)),
+    [logTopic]
+  );
+
+  const filteredLogicProblems = useMemo(() => {
+    const list =
+      logDiff === 'all'
+        ? topicFilteredLogic
+        : topicFilteredLogic.filter((p) => p.difficulty === logDiff);
+    return list.length > 0 ? list : topicFilteredLogic;
+  }, [topicFilteredLogic, logDiff]);
+
+  const safeLogIdx = Math.min(logIdx, Math.max(0, filteredLogicProblems.length - 1));
+  const logProblem = filteredLogicProblems[safeLogIdx] || LOGIC_PROBLEMS[0];
 
   const handleLogicPick = (val: number) => {
     if (logSolved) return;
@@ -409,22 +429,44 @@ export const MathIsland: React.FC = () => {
       setLogSolved(true);
       setLogFeedback(logProblem.explanation);
       speakZh(`太聪明啦！${logProblem.explanation}`);
-      recordMathSolved(logProblem.id, 3);
+      recordMathSolved(logProblem.id, logProblem.difficulty === '挑战' ? 4 : 3);
     } else {
       playTryAgain();
       setLogHintOpen(true);
-      setLogFeedback(`差一点点哦！看看图画提示：${logProblem.hint}`);
+      setLogFeedback(`差一点点哦！看看画图提示：${logProblem.hint}`);
       speakZh(logProblem.hint);
     }
   };
 
-  const goLogic = (nextIdx: number) => {
+  const goLogic = (nextIdx: number, speak = true) => {
     playTap();
-    setLogIdx(nextIdx);
+    const clamped = Math.max(0, Math.min(filteredLogicProblems.length - 1, nextIdx));
+    setLogIdx(clamped);
     setLogSolved(false);
     setLogHintOpen(false);
     setLogFeedback('');
-    speakZh(LOGIC_PROBLEMS[nextIdx].story);
+    if (speak && filteredLogicProblems[clamped]) {
+      speakZh(filteredLogicProblems[clamped].story);
+    }
+  };
+
+  const selectLogTopic = (nextTopic: 'all' | LogicTopicTag) => {
+    playTap();
+    setLogTopic(nextTopic);
+    setLogDiff('all');
+    setLogIdx(0);
+    setLogSolved(false);
+    setLogHintOpen(false);
+    setLogFeedback('');
+  };
+
+  const selectLogDiff = (nextDiff: 'all' | LogicDifficulty) => {
+    playTap();
+    setLogDiff(nextDiff);
+    setLogIdx(0);
+    setLogSolved(false);
+    setLogHintOpen(false);
+    setLogFeedback('');
   };
 
   // --- CLEVER CALCULATION (⚡ 巧算大闯关 · 无限动态出题) ---
@@ -1154,122 +1196,289 @@ export const MathIsland: React.FC = () => {
         </div>
       )}
 
-      {/* ================= TAB 4: LOGIC THEATER (12 关经典奥数名题) ================= */}
+      {/* ================= TAB 4: LOGIC THEATER (学而思式 9 大专题 · 42 道场景奥数题) ================= */}
       {subTab === 'logic' && (
-        <div className="max-w-3xl mx-auto bg-white rounded-[2rem] p-5 sm:p-9 border border-[#E6DFD1] shadow-sm animate-pop-in">
-          <div className="flex items-center justify-between gap-3 mb-4">
-            <div>
-              <p className="text-sm font-extrabold text-[#248F5F] tabular-nums">
-                {logProblem.tag} · {logIdx + 1} / {LOGIC_PROBLEMS.length}
-              </p>
-              <h2 className="text-2xl font-extrabold text-[#1F2D3A] mt-0.5">{logProblem.title}</h2>
-            </div>
+        <div className="max-w-4xl mx-auto space-y-4 animate-pop-in">
+          {/* 9-Topic Xueersi Module Filter Strip */}
+          <div className="flex items-center gap-2 overflow-x-auto no-scrollbar py-1.5 px-1.5 -mx-1.5">
             <button
               type="button"
-              onClick={() => speakZh(logProblem.story)}
-              className="btn-tactile inline-flex items-center gap-1.5 px-4 py-2.5 rounded-full bg-[#ECF9F2] text-[#1C754D] font-bold text-sm border border-[#BFE6D0] cursor-pointer shrink-0"
+              onClick={() => selectLogTopic('all')}
+              className={`btn-tactile shrink-0 inline-flex items-center gap-1.5 px-3.5 py-2 rounded-2xl border-2 text-xs sm:text-sm font-extrabold whitespace-nowrap cursor-pointer transition ${
+                logTopic === 'all'
+                  ? 'bg-[#248F5F] border-[#248F5F] text-white shadow-xs ring-2 ring-[#248F5F]/20'
+                  : 'bg-white border-[#E6DFD1] text-[#334656] hover:border-[#248F5F]/50'
+              }`}
             >
-              <Volume2 className="w-4 h-4" />
-              <span>读题目</span>
+              <span>✨ 全部专题</span>
+              <span
+                className={`text-[11px] tabular-nums px-1.5 py-0.5 rounded-full ${
+                  logTopic === 'all' ? 'bg-white/20 text-white' : 'bg-[#F3EFE6] text-[#64748B]'
+                }`}
+              >
+                {LOGIC_PROBLEMS.filter((p) => state.solvedMathIds.includes(p.id)).length}/
+                {LOGIC_PROBLEMS.length}
+              </span>
             </button>
-          </div>
 
-          <p className="text-xl font-bold text-[#1F2D3A]">
-            <PinyinText text={logProblem.story} />
-          </p>
-
-          <div className="mt-5 bg-[#FFF9EB] rounded-3xl p-4 sm:p-6 border border-[#F3D7B6] text-center space-y-2.5">
-            {logProblem.visualLines.map((line, i) => (
-              <div key={i} className="text-xl sm:text-3xl font-bold text-[#1F2D3A] tracking-wide">
-                {line}
-              </div>
-            ))}
-          </div>
-
-          <div
-            className={`mt-6 grid gap-3.5 max-w-lg mx-auto ${
-              logProblem.options.length === 2 ? 'grid-cols-2' : 'grid-cols-3'
-            }`}
-          >
-            {logProblem.options.map((opt) => {
-              const isCorrectSolved = logSolved && opt.value === logProblem.answer;
+            {LOGIC_TOPICS.map((topic) => {
+              const list = LOGIC_PROBLEMS.filter((p) => p.tag === topic.tag);
+              const done = list.filter((p) => state.solvedMathIds.includes(p.id)).length;
+              const active = logTopic === topic.tag;
               return (
                 <button
-                  key={opt.value}
+                  key={topic.tag}
                   type="button"
-                  onClick={() => handleLogicPick(opt.value)}
-                  className={`btn-tactile py-5 rounded-3xl border-2 text-lg sm:text-xl font-extrabold cursor-pointer ${
-                    isCorrectSolved
-                      ? 'bg-[#ECF9F2] border-[#248F5F] text-[#1C754D]'
-                      : 'bg-[#FFFDF7] border-[#E6DFD1] text-[#1F2D3A] hover:border-[#248F5F]'
+                  onClick={() => selectLogTopic(topic.tag)}
+                  className={`btn-tactile shrink-0 inline-flex items-center gap-1.5 px-3.5 py-2 rounded-2xl border-2 text-xs sm:text-sm font-extrabold whitespace-nowrap cursor-pointer transition ${
+                    active
+                      ? 'bg-white border-[#248F5F] text-[#1C754D] shadow-xs ring-2 ring-[#248F5F]/20'
+                      : 'bg-[#FFFDF7] border-[#E6DFD1] text-[#334656] hover:border-[#248F5F]/45'
                   }`}
                 >
-                  <PinyinText text={opt.label} />
+                  <span>{topic.emoji}</span>
+                  <span>{topic.shortName}</span>
+                  <span
+                    className={`text-[11px] tabular-nums px-1.5 py-0.5 rounded-full ${
+                      done === list.length && list.length > 0
+                        ? 'bg-[#ECF9F2] text-[#1C754D]'
+                        : 'bg-[#F3EFE6] text-[#64748B]'
+                    }`}
+                  >
+                    {done}/{list.length}
+                  </span>
                 </button>
               );
             })}
           </div>
 
-          <div className="mt-6 flex flex-col items-center gap-3">
-            {!logSolved && !logHintOpen && (
+          {/* Main Scenario Theater Card */}
+          <div className="bg-white rounded-[2rem] p-5 sm:p-8 border border-[#E6DFD1] shadow-sm">
+            {/* Difficulty Filter Row + Progress */}
+            <div className="flex flex-wrap items-center justify-between gap-2 pb-4 mb-5 border-b border-[#EFEAE0]">
+              <div className="flex flex-wrap items-center gap-1.5">
+                {(
+                  [
+                    ['all', '全部难度'],
+                    ['启蒙', '★ 启蒙'],
+                    ['进阶', '★★ 进阶'],
+                    ['挑战', '★★★ 挑战'],
+                  ] as ['all' | LogicDifficulty, string][]
+                ).map(([d, label]) => {
+                  const count =
+                    d === 'all'
+                      ? topicFilteredLogic.length
+                      : topicFilteredLogic.filter((p) => p.difficulty === d).length;
+                  if (d !== 'all' && count === 0) return null;
+                  const active = logDiff === d;
+                  return (
+                    <button
+                      key={d}
+                      type="button"
+                      onClick={() => selectLogDiff(d)}
+                      className={`px-3 py-1.5 rounded-full text-xs font-extrabold whitespace-nowrap cursor-pointer transition ${
+                        active
+                          ? d === '挑战'
+                            ? 'bg-[#E11D48] text-white'
+                            : d === '进阶'
+                              ? 'bg-[#E06D14] text-white'
+                              : 'bg-[#248F5F] text-white'
+                          : 'bg-[#F5F1E8] text-[#526475] hover:bg-[#EAE3D5]'
+                      }`}
+                    >
+                      {label} ({count})
+                    </button>
+                  );
+                })}
+              </div>
+
+              <span className="text-xs font-extrabold text-[#64748B] tabular-nums">
+                当前专题第 {safeLogIdx + 1} / {filteredLogicProblems.length} 题
+              </span>
+            </div>
+
+            {/* Problem Header: Scene Badge + Title + Read Aloud */}
+            <div className="flex items-start justify-between gap-3 mb-4">
+              <div className="flex items-center gap-3 min-w-0">
+                <span className="w-12 h-12 sm:w-14 sm:h-14 rounded-2xl bg-[#FFF4E4] border border-[#F5D3A0] flex items-center justify-center text-2xl sm:text-3xl shrink-0">
+                  {logProblem.sceneEmoji}
+                </span>
+                <div className="min-w-0">
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <span className="inline-flex items-center px-2.5 py-0.5 rounded-full bg-[#ECF9F2] text-[#1C754D] text-xs font-extrabold">
+                      {logProblem.tag}
+                    </span>
+                    <span
+                      className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-extrabold ${
+                        logProblem.difficulty === '挑战'
+                          ? 'bg-[#FFE4E6] text-[#BE123C]'
+                          : logProblem.difficulty === '进阶'
+                            ? 'bg-[#FFF4E4] text-[#B85408]'
+                            : 'bg-[#EBF6FF] text-[#1D5FA7]'
+                      }`}
+                    >
+                      {logProblem.difficulty === '挑战'
+                        ? '★★★ 挑战'
+                        : logProblem.difficulty === '进阶'
+                          ? '★★ 进阶'
+                          : '★ 启蒙'}
+                    </span>
+                  </div>
+                  <h2 className="text-xl sm:text-2xl font-extrabold text-[#1F2D3A] mt-1 leading-snug">
+                    {logProblem.title}
+                  </h2>
+                </div>
+              </div>
               <button
                 type="button"
-                onClick={() => {
-                  playTap();
-                  setLogHintOpen(true);
-                  speakZh(logProblem.hint);
-                }}
-                className="inline-flex items-center gap-1.5 text-sm font-bold text-[#B85408] hover:underline cursor-pointer"
+                onClick={() => speakZh(logProblem.story)}
+                className="btn-tactile inline-flex items-center gap-1.5 px-3.5 py-2.5 rounded-full bg-[#ECF9F2] text-[#1C754D] font-bold text-xs sm:text-sm border border-[#BFE6D0] cursor-pointer shrink-0"
               >
-                <Brain className="w-4 h-4" />
-                <span>点我看绒绒的画图小提示</span>
+                <Volume2 className="w-4 h-4" />
+                <span>读题目</span>
               </button>
-            )}
+            </div>
 
-            {logHintOpen && !logSolved && (
-              <p className="text-center text-[17px] font-bold text-[#B85408] bg-[#FFF4E4] px-5 py-3 rounded-2xl">
-                💡 <PinyinText text={logProblem.hint} />
-              </p>
-            )}
+            <p className="text-lg sm:text-xl font-bold text-[#1F2D3A] leading-relaxed">
+              <PinyinText text={logProblem.story} />
+            </p>
 
-            {logFeedback && logSolved && (
-              <div className="w-full text-center space-y-4 animate-pop-in">
-                <p className="text-[17px] font-extrabold text-[#1C754D] bg-[#ECF9F2] px-5 py-3.5 rounded-2xl">
-                  <Sparkles className="w-5 h-5 inline mr-1.5 -mt-0.5" />
-                  <PinyinText text={logFeedback} />
-                </p>
-                <button
-                  type="button"
-                  onClick={() => goLogic((logIdx + 1) % LOGIC_PROBLEMS.length)}
-                  className="btn-tactile inline-flex items-center gap-2 px-8 py-3.5 rounded-full bg-[#248F5F] text-white font-extrabold text-[17px] cursor-pointer"
-                >
-                  <span>{logIdx + 1 < LOGIC_PROBLEMS.length ? '挑战下一道奥数题' : '回到第 1 题'}</span>
-                  <ArrowRight className="w-5 h-5" />
-                </button>
+            {/* Xueersi Visual Modeling Board ("画图法") */}
+            <div className="mt-5 bg-[#FFF9EB] rounded-3xl p-4 sm:p-6 border border-[#F3D7B6] space-y-2.5">
+              <div className="flex items-center justify-center gap-1.5 text-xs font-extrabold text-[#B85408]">
+                <span>📐 画图看数量关系</span>
               </div>
-            )}
-          </div>
+              <div className="text-center space-y-2">
+                {logProblem.visualLines.map((line, i) => (
+                  <div
+                    key={i}
+                    className="text-base sm:text-2xl font-bold text-[#1F2D3A] tracking-wide break-words leading-relaxed"
+                  >
+                    {line}
+                  </div>
+                ))}
+              </div>
+            </div>
 
-          <div className="mt-7 pt-5 border-t border-[#EFEAE0] flex flex-wrap justify-center gap-2">
-            {LOGIC_PROBLEMS.map((p, i) => {
-              const done = state.solvedMathIds.includes(p.id);
-              return (
+            {/* Answer Choices */}
+            <div
+              className={`mt-6 grid gap-3 max-w-lg mx-auto ${
+                logProblem.options.length === 2 ? 'grid-cols-2' : 'grid-cols-3'
+              }`}
+            >
+              {logProblem.options.map((opt) => {
+                const isCorrectSolved = logSolved && opt.value === logProblem.answer;
+                return (
+                  <button
+                    key={opt.value}
+                    type="button"
+                    onClick={() => handleLogicPick(opt.value)}
+                    className={`btn-tactile py-4 sm:py-5 px-2 rounded-3xl border-2 text-base sm:text-xl font-extrabold cursor-pointer ${
+                      isCorrectSolved
+                        ? 'bg-[#ECF9F2] border-[#248F5F] text-[#1C754D] ring-2 ring-[#248F5F]/20'
+                        : 'bg-[#FFFDF7] border-[#E6DFD1] text-[#1F2D3A] hover:border-[#248F5F]'
+                    }`}
+                  >
+                    <PinyinText text={opt.label} />
+                  </button>
+                );
+              })}
+            </div>
+
+            {/* Hint / Explanation + Xueersi Gold "大招口诀" Card */}
+            <div className="mt-6 flex flex-col items-center gap-3">
+              {!logSolved && !logHintOpen && (
                 <button
-                  key={p.id}
                   type="button"
-                  onClick={() => goLogic(i)}
-                  className={`inline-flex items-center justify-center w-9 h-9 rounded-full text-sm font-extrabold cursor-pointer transition-colors ${
-                    i === logIdx
-                      ? 'bg-[#248F5F] text-white'
-                      : done
-                        ? 'bg-[#ECF9F2] text-[#1C754D] border border-[#BFE6D0]'
-                        : 'bg-[#F3EFE6] text-[#526475]'
-                  }`}
+                  onClick={() => {
+                    playTap();
+                    setLogHintOpen(true);
+                    speakZh(logProblem.hint);
+                  }}
+                  className="inline-flex items-center gap-1.5 text-sm font-bold text-[#B85408] hover:underline cursor-pointer"
                 >
-                  {done && i !== logIdx ? <CheckCircle2 className="w-4 h-4" /> : i + 1}
+                  <Brain className="w-4 h-4" />
+                  <span>点我看绒绒的画图小提示</span>
                 </button>
-              );
-            })}
+              )}
+
+              {logHintOpen && !logSolved && (
+                <p className="text-center text-base sm:text-[17px] font-bold text-[#B85408] bg-[#FFF4E4] px-5 py-3 rounded-2xl">
+                  💡 <PinyinText text={logProblem.hint} />
+                </p>
+              )}
+
+              {logFeedback && logSolved && (
+                <div className="w-full space-y-3.5 animate-pop-in">
+                  <p className="text-center text-base sm:text-[17px] font-extrabold text-[#1C754D] bg-[#ECF9F2] px-5 py-3.5 rounded-2xl">
+                    <Sparkles className="w-5 h-5 inline mr-1.5 -mt-0.5" />
+                    <PinyinText text={logFeedback} />
+                  </p>
+
+                  {/* Gold Secret Formula Card (学而思大招口诀) */}
+                  <div className="rounded-2xl bg-gradient-to-r from-[#FFF8DC] to-[#FFF1C2] border-2 border-[#F3C64F] p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 text-left">
+                    <div className="space-y-0.5">
+                      <div className="text-xs font-black text-[#9A5B00]">
+                        🏅 绒绒奥数大招口诀
+                      </div>
+                      <p className="text-sm sm:text-base font-extrabold text-[#5C3700]">
+                        <PinyinText text={logProblem.secretTip} />
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        playTap();
+                        speakZh(`记住绒绒奥数大招口诀：${logProblem.secretTip}`);
+                      }}
+                      className="btn-tactile self-start sm:self-center shrink-0 inline-flex items-center gap-1 px-3 py-1.5 rounded-full bg-white/90 border border-[#EBC04D] text-[#9A5B00] text-xs font-black cursor-pointer"
+                    >
+                      <Volume2 className="w-3.5 h-3.5" />
+                      <span>听口诀</span>
+                    </button>
+                  </div>
+
+                  <div className="text-center pt-1">
+                    <button
+                      type="button"
+                      onClick={() => goLogic((safeLogIdx + 1) % filteredLogicProblems.length)}
+                      className="btn-tactile inline-flex items-center gap-2 px-8 py-3.5 rounded-full bg-[#248F5F] text-white font-extrabold text-[17px] cursor-pointer shadow-sm"
+                    >
+                      <span>
+                        {safeLogIdx + 1 < filteredLogicProblems.length
+                          ? '挑战下一道场景题'
+                          : '回到本专题第 1 题'}
+                      </span>
+                      <ArrowRight className="w-5 h-5" />
+                    </button>
+                  </div>
+                </div>
+              )}
+            </div>
+
+            {/* Scoped Level Dots */}
+            <div className="mt-7 pt-5 border-t border-[#EFEAE0] flex flex-wrap justify-center gap-1.5 sm:gap-2">
+              {filteredLogicProblems.map((p, i) => {
+                const done = state.solvedMathIds.includes(p.id);
+                return (
+                  <button
+                    key={p.id}
+                    type="button"
+                    title={`${p.tag} · ${p.title}`}
+                    onClick={() => goLogic(i)}
+                    className={`inline-flex items-center justify-center w-8 h-8 sm:w-9 sm:h-9 rounded-full text-xs sm:text-sm font-extrabold cursor-pointer transition-colors ${
+                      i === safeLogIdx
+                        ? 'bg-[#248F5F] text-white shadow-xs'
+                        : done
+                          ? 'bg-[#ECF9F2] text-[#1C754D] border border-[#BFE6D0]'
+                          : 'bg-[#F3EFE6] text-[#526475]'
+                    }`}
+                  >
+                    {done && i !== safeLogIdx ? <CheckCircle2 className="w-4 h-4" /> : i + 1}
+                  </button>
+                );
+              })}
+            </div>
           </div>
         </div>
       )}
