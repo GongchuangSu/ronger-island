@@ -8,7 +8,7 @@
     "build": "tsc -b && vite build",
     "preview": "vite preview --host",
     "demo:video": "node scripts/record-intro-video.mjs",
-    "test": "node --experimental-strip-types --test tests/learning.test.mjs tests/storage.test.mjs tests/plan.test.mjs tests/story.test.mjs tests/performance.test.mjs && npm run content:check",
+    "test": "node --experimental-strip-types --test tests/learning.test.mjs tests/storage.test.mjs tests/plan.test.mjs tests/story.test.mjs tests/performance.test.mjs tests/offline.test.mjs && npm run content:check",
     "test:e2e": "node --experimental-strip-types --test tests/browser.test.mjs",
     "content:update": "node --experimental-strip-types scripts/content-audit.mjs --write",
     "content:check": "node --experimental-strip-types scripts/content-audit.mjs",

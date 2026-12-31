@@ -17,6 +17,8 @@ function budget(label,actual,max) {
   console.log(label, actual, '/', max, 'bytes');
   assert.ok(actual>0 && actual<=max, label+' 超过预算或未找到资源');
 }
+assert.deepEqual(manifest.sizes,manifest.extra.map(size),'离线课程文件大小与清单不一致');
+assert.equal(sum(manifest.extra),manifest.bytes,'离线课程总字节数错误');
 budget('入口 JS',sum(initial),350000);
 budget('入口 JS gzip',sum(initial,p=>gzipSync(read(p)).length),112000);
 budget('单个 JS 最大体积',Math.max(...scripts.map(size)),420000);

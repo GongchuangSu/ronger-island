@@ -296,7 +296,23 @@ test('离线启动、下载内置课程、断网加载新课程及音频分段',
   await button(page,/看提示/).waitFor();
   await page.context().setOffline(false);
   await parents(page);
+  const progress=page.getByRole('progressbar',{name:'离线课程已缓存字节'});
   await button(page, /下载离线课程/).click();
+  await page.waitForFunction(()=>document.querySelector('#offline-lessons progress')?.value>0);
+  await button(page,'暂停下载').click();
+  await page.getByText(/下载已暂停/).waitFor();
+  const saved=await progress.evaluate(p=>p.value);
+  assert.ok(saved>0 && saved<await progress.evaluate(p=>p.max));
+  const count=await page.locator('#offline-lessons').getByText(/^[0-9]+ \/ [0-9]+ 项$/).innerText();
+  await page.context().setOffline(true);
+  await page.reload();
+  await parents(page);
+  await page.getByText(/下载已暂停/).waitFor();
+  assert.equal(await progress.evaluate(p=>p.value),saved);
+  await page.locator('#offline-lessons').getByText(count,{exact:true}).waitFor();
+  assert.ok(await button(page,'继续下载').isDisabled());
+  await page.context().setOffline(false);
+  await button(page,'继续下载').click();
   await page.getByText(/内置课程已可离线使用|缓存失败/).waitFor({ timeout: 145000 });
   await page.getByText('内置课程已可离线使用').waitFor();
   if (process.env.QA_SCREENSHOTS) {
@@ -1307,4 +1323,57 @@ test('汉字补词用田字格，答错不泄露答案，答对补全原词与�
       await button(page,/换个场景试试/).click();
     }
   }
+});
+
+test('离线检查能发现被清理的启动文件，修复后重新断网可开首页',async t=>{
+  const page=await openApp(t);
+  await parents(page);
+  await page.getByText('首页已可离线启动').waitFor({timeout:20000});
+  const missing=await page.evaluate(async()=>{
+    const key=(await caches.keys()).find(k=>k.startsWith('ronger:') && !k.endsWith(':courses'));
+    const cache=await caches.open(key);
+    const file=(await cache.keys()).find(r=>r.url.endsWith('/index.html'));
+    return cache.delete(file);
+  });
+  assert.ok(missing);
+  await button(page,'重新检查').click();
+  await page.getByText(/启动文件不完整/).waitFor();
+  await button(page,'修复并下载').click();
+  await page.waitForFunction(()=>document.querySelector('#offline-lessons progress')?.value>0);
+  await button(page,'暂停下载').click();
+  await page.getByText(/下载已暂停/).waitFor();
+  page.once('dialog',dialog=>dialog.accept());
+  await button(page,'删除课程缓存').click();
+  await page.getByText('首页已可离线启动').waitFor();
+  await page.context().setOffline(true);
+  await page.reload();
+  await button(page,'开启今天的岛屿探险').waitFor();
+  assert.equal((await state(page)).stars,12);
+});
+
+test('旧版汉字岛脚本失效时，手动重载激活等待中的版本并只恢复一次原岛',{timeout:45000},async t=>{
+  const context=await browser.newContext();
+  t.after(()=>context.close());
+  const page=await context.newPage();
+  page.setDefaultTimeout(10000);
+  await page.goto(server.resolvedUrls.local[0]);
+  await page.waitForFunction(()=>!!navigator.serviceWorker.controller);
+  await page.evaluate(async()=>{
+    const sw=navigator.serviceWorker;
+    const current=await sw.ready;
+    await sw.register(new URL('sw.js?upgrade',current.scope));
+  });
+  await page.waitForFunction(async()=>!!(await navigator.serviceWorker.ready).waiting);
+  await context.route('**/HanziIsland-*.js',route=>route.fulfill({status:404,body:'Old bundle'}),{times:1});
+  await button(page,'汉字岛').click();
+  await page.getByText('汉字岛暂时打不开').waitFor();
+  await context.setOffline(true);
+  await page.getByText(/现在没有网络/).waitFor();
+  assert.ok(await button(page,'重新加载').isDisabled());
+  await context.setOffline(false);
+  await button(page,'重新加载').click();
+  await button(page,/数字魔法岛/).waitFor();
+  assert.match(await page.evaluate(()=>navigator.serviceWorker.controller.scriptURL),/sw\.js\?upgrade$/);
+  await page.reload();
+  await button(page,'开启今天的岛屿探险').waitFor();
 });

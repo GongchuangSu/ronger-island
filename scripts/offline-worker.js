@@ -59,47 +59,82 @@ self.addEventListener('fetch', event => {
   if (mainFiles.has(href) || courses.has(href)) event.respondWith(serve(req, href));
 });
 
-let busy = false;
 const ports = new Set();
-let done = 0;
-function broadcast(error = false) {
-  for (const port of ports) port.postMessage({ done, total: courses.size, bytes: manifest.bytes, busy, error });
+const sizes = new Map(manifest.extra.map((path,i)=>[url(path),manifest.sizes[i]]));
+const status = {
+  done: 0, total: courses.size, bytes: manifest.bytes, remainingBytes: manifest.bytes,
+  busy: false, error: null, paused: false, shellReady: false,
+};
+let pausing = false;
+function broadcast() {
+  for (const port of ports) port.postMessage({...status,pausing});
 }
+
+async function missing(cache, expected) {
+  const existing = new Set((await cache.keys()).map(r=>r.url));
+  return [...expected].filter(href=>!existing.has(href));
+}
+
 async function update(action) {
-  if (busy) return broadcast();
-  busy = true;
+  if (status.busy) {
+    if (action === 'pause') pausing = true;
+    return broadcast();
+  }
+  status.busy = true;
+  status.error = null;
+  const downloading = action === 'download';
+
   try {
     if (action === 'remove') await caches.delete(pack);
+    const shell = await caches.open(core);
+    const gaps = await missing(shell,mainFiles);
+    status.shellReady = !gaps.length;
     const cache = await caches.open(pack);
-    const existing = new Set((await cache.keys()).map(r => r.url));
-    const remaining = [...courses].filter(href => !existing.has(href));
-    done = courses.size - remaining.length;
-    if (action === 'download') {
-      broadcast();
-      let failed = false;
-      await Promise.all(Array.from({ length: 6 }, async () => {
-        while (!failed && remaining.length) {
-          try {
-            await download(cache, remaining.pop());
-            if (++done % 20 === 0) broadcast();
-          } catch { failed = true; }
-        }
-      }));
-      if (failed) throw new Error('Incomplete download');
-    }
-    busy = false;
+    const remaining = await missing(cache,courses);
+    status.done = courses.size - remaining.length;
+    status.remainingBytes = remaining.reduce((n,href)=>n+sizes.get(href),0);
+    status.paused = !downloading && status.done > 0 && remaining.length > 0;
+    if (!downloading) return;
     broadcast();
-  } catch {
-    busy = false;
-    broadcast(true);
+    // Drain in-flight writes on pause. Aborting during cache.put can leave ambiguous progress.
+    // Repair the startup cache first. Never roll back completed files on interruption.
+    for (const href of gaps) {
+      if (pausing) return;
+      await download(shell,href);
+    }
+    status.shellReady = true;
+    let failure;
+    await Promise.all(Array.from({length:6},async ()=>{
+      while (!pausing && !failure && remaining.length) {
+        const href = remaining.pop();
+        try {
+          await download(cache,href);
+          status.remainingBytes -= sizes.get(href);
+          if (++status.done % 20 === 0) broadcast();
+        } catch (error) { failure ??= error; }
+      }
+    }));
+    if (failure) throw failure;
+  } catch (error) {
+    if (!pausing) {
+      status.error = error.name === 'QuotaExceededError' ? 'quota' :
+        error.name === 'SecurityError' ? 'permission' : 'failed';
+    }
+  } finally {
+    if (pausing) status.paused = status.done < courses.size || !status.shellReady;
+    pausing = false;
+    status.busy = false;
+    broadcast();
   }
 }
+
 self.addEventListener('message', event => {
   if (!event.source?.url.startsWith(scope)) return;
+  if (event.data === 'activate-update') return event.waitUntil(self.skipWaiting());
   if (event.ports[0]) {
     const port = event.ports[0];
     ports.add(port);
     port.onmessage = () => ports.delete(port);
   }
-  if (['connect','download','remove'].includes(event.data)) event.waitUntil(update(event.data));
+  if (['connect','download','pause','remove'].includes(event.data)) event.waitUntil(update(event.data));
 });

@@ -27,16 +27,18 @@ export function offlinePlugin() {
       const hash = createHash('sha256').update(worker);
       let bytes = 0;
       const extra = [];
+      const sizes = [];
       for (const file of files.sort()) {
         if (originals.has(file)) continue;
         const body = readFileSync(join(dir, file));
         hash.update(file).update(body);
         if (!shell.has(file)) {
           extra.push(file);
+          sizes.push(body.length);
           bytes += body.length;
         }
       }
-      const manifest = { shell: [...shell], extra, bytes, version: hash.digest('hex').slice(0, 16) };
+      const manifest = { shell: [...shell], extra, sizes, bytes, version: hash.digest('hex').slice(0, 16) };
       writeFileSync(join(dir, 'sw.js'), 'const manifest = ' + JSON.stringify(manifest) + ';\n' + worker);
     },
   };

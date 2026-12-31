@@ -2,6 +2,7 @@ import { lazyCourse } from './utils/lazyCourse';
 import { hasUnreadable, hasUnsaved, retryStorage, subscribeStorage } from './store/storage';
 import React from 'react';
 import { AppProvider, useApp } from './store/AppContext';
+import { CourseRecovery } from './components/CourseRecovery';
 import { IslandLoading } from './components/IslandLoading';
 import { TopBar } from './components/TopBar';
 import { EyeCareOverlay } from './components/EyeCareOverlay';
@@ -46,6 +47,15 @@ const pageNames = {
 const AppShell: React.FC = () => {
   const { activeTab, setActiveTab, eyeCareLocked, practiceIds } = useApp();
   const main = React.useRef<HTMLElement>(null);
+  React.useEffect(()=>{
+    // Consume once, including when the next request fails. Never auto-reload.
+    try {
+      const tab = sessionStorage.getItem('island:retry');
+      if (!tab) return;
+      sessionStorage.removeItem('island:retry');
+      if (tab !== 'practice' && Object.hasOwn(pageNames,tab)) setActiveTab(tab as keyof typeof pageNames);
+    } catch { /* The home page remains usable without session storage. */ }
+  },[setActiveTab]);
   const previousTab = React.useRef(activeTab);
   React.useLayoutEffect(() => {
     if (previousTab.current === activeTab) return;
@@ -62,13 +72,7 @@ const AppShell: React.FC = () => {
       <a className="skip-link" href="#island-content">跳到主要内容</a>
       <TopBar />
       <main id="island-content" ref={main} tabIndex={-1} aria-label={pageNames[activeTab]} className="flex-1">
-        <SceneBoundary key={activeTab} fallback={
-          <div role="alert" className="p-8 text-center">
-            暂时无法打开，请检查网络或重新加载。
-            <button className="p-4 font-bold" onClick={() => setActiveTab('home')}>返回奇幻岛</button>
-            <button className="p-4 font-bold" onClick={() => location.reload()}>重新加载</button>
-          </div>
-        }>
+        <SceneBoundary key={activeTab} fallback={<CourseRecovery destination={pageNames[activeTab]} />}>
           <React.Suspense fallback={<IslandLoading destination={pageNames[activeTab]} />}>
             {activeTab === 'home' && <HomePage />}
             {activeTab === 'hanzi' && <HanziIsland />}
