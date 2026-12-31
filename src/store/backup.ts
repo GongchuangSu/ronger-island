@@ -89,6 +89,7 @@ export function validateMain(s: PersistedState) {
   check(s.learning === undefined || validLog(s.learning));
   check(object(s.hanziProgress) && Object.entries(s.hanziProgress).every(([char,h]) => h && h.char === char &&
     typeof h.mastered === 'boolean' && count(h.stars) && count(h.practiceCount) && count(h.lastPracticedAt) &&
+    (h.reviewMissed === undefined || typeof h.reviewMissed === 'boolean') &&
     count(h.nextReviewAt) && (h.reviewStage === undefined || [0,1,2,3].includes(h.reviewStage))));
   check(object(s.dailyMinutes) && Object.values(s.dailyMinutes).every(count));
   check(object(s.bestSchulteSec) && Object.values(s.bestSchulteSec).every(n => Number.isFinite(n) && n >= 0));

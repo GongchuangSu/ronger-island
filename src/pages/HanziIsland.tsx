@@ -7,7 +7,9 @@ import { HanziStrokeCanvas } from '../components/HanziStrokeCanvas';
 import { RongrongGuide } from '../components/RongrongGuide';
 import { PinyinText } from '../components/PinyinText';
 import { playCelebration, playSuccess, playTap, playTryAgain } from '../utils/sound';
-import { speakZh } from '../utils/speech';
+import { speakZh, stopSpeaking } from '../utils/speech';
+import { reviewBatchSize } from '../utils/hanziProgress';
+import { reviewTime, useHanziSchedule } from '../utils/useHanziSchedule';
 import { assetUrl } from '../utils/asset';
 
 type LessonStep = 'explore' | 'listen' | 'match' | 'write' | 'done';
@@ -104,11 +106,11 @@ export const HanziIsland: React.FC = () => {
     [selectedIslandId]
   );
 
-  const mastered = HANZI_LIST.filter((c) => state.hanziProgress[c.char]?.mastered);
-  const now = Date.now();
-  const due = mastered.filter((c) => (state.hanziProgress[c.char].nextReviewAt ?? 0) <= now);
-  const [round, setRound] = useState<{ queue: HanziItem[]; scheduled: boolean }>({ queue: [], scheduled: false });
-  const firstTry = useRef(true);
+  const {mastered,due,upcoming} = useHanziSchedule(state.hanziProgress);
+  const [round, setRound] = useState<{ queue: HanziItem[]; scheduled: boolean; remaining: number }>(
+    {queue:[],scheduled:false,remaining:0}
+  );
+  const [recap,setRecap] = useState<HanziItem[]>([]);
   const [reviewSolved, setReviewSolved] = useState(false);
   const reviewTimer = useRef<number | null>(null);
   useEffect(() => () => {
@@ -119,6 +121,7 @@ export const HanziIsland: React.FC = () => {
     if (reviewTimer.current !== null) window.clearTimeout(reviewTimer.current);
     reviewTimer.current = null;
     setReviewMode(false);
+    stopSpeaking();
   };
 
   const [attempt, setAttempt] = useState(0);
@@ -137,6 +140,7 @@ export const HanziIsland: React.FC = () => {
   }, [activeChar, step, attempt]);
 
   const openLesson = (item: HanziItem) => {
+    setRecap([]);
     playTap();
     setActiveChar(item);
     setStep('explore');
@@ -208,10 +212,10 @@ export const HanziIsland: React.FC = () => {
   };
 
   const startReviewGame = () => {
-    const queue = due.length ? due : shuffle(mastered).slice(0, 6);
+    const queue = (due.length ? due : shuffle(mastered)).slice(0, reviewBatchSize);
     if (!queue.length) return;
-    firstTry.current = true;
-    setRound({ queue, scheduled: due.length > 0 });
+    setRecap([]);
+    setRound({queue,scheduled:due.length>0,remaining:Math.max(0,due.length-queue.length)});
     setReviewSolved(false);
     playTap();
     setReviewMode(true);
@@ -230,37 +234,40 @@ export const HanziIsland: React.FC = () => {
 
   const handleReviewPick = (picked: HanziItem) => {
     if (!currentReviewTarget || reviewTimer.current !== null) return;
-    recordAnswer('listen:' + currentReviewTarget.char, picked.char === currentReviewTarget.char);
-    if (picked.char === currentReviewTarget.char) {
+    const correct = picked.char === currentReviewTarget.char;
+    const final = reviewIndex + 1 === round.queue.length;
+    recordAnswer('listen:' + currentReviewTarget.char,correct);
+    if (round.scheduled) recordReview(currentReviewTarget.char,correct,final && !round.remaining);
+    if (correct) {
       playSuccess();
       setReviewSolved(true);
-      const final = reviewIndex + 1 === round.queue.length;
-      if (round.scheduled) recordReview(picked.char, firstTry.current, final);
-      setReviewFeedback(final && !round.scheduled ? '自由练习完成啦！' : `答对啦！就是「${picked.char}」！`);
+      const corrected = round.scheduled && state.hanziProgress[picked.char]?.reviewMissed;
+      setReviewFeedback(corrected ? '订正成功，明天再练一次！' :
+        final && !round.scheduled ? '自由练习完成啦！' : `答对啦！就是「${picked.char}」！`);
       speakZh(`答对啦！就是${picked.char}！`);
       reviewTimer.current = window.setTimeout(() => {
         reviewTimer.current = null;
         setReviewSolved(false);
         if (reviewIndex + 1 < round.queue.length) {
           const nextIdx = reviewIndex + 1;
-          firstTry.current = true;
           setReviewIndex(nextIdx);
           setReviewFeedback('');
           const nextChar = round.queue[nextIdx];
           speakZh(`下一个，找一找「${nextChar.char}」，${nextChar.words[0]}的${nextChar.char}。`);
         } else {
+          if (round.scheduled) setRecap(round.queue);
           setReviewMode(false);
         }
       }, 950);
     } else {
       playTryAgain();
-      firstTry.current = false;
-      setReviewFeedback(`这是「${picked.char}」哦，再听听语音找「${currentReviewTarget.char}」吧！`);
+      setReviewFeedback(`这是「${picked.char}」哦，再听一遍，换一个试试！`);
       speakZh(`这是${picked.char}，再找找${currentReviewTarget.char}`);
     }
   };
 
   const startWordGame = () => {
+    setRecap([]);
     playTap();
     setWordGameMode(true);
     setWordTiles(buildWordConnectRound());
@@ -417,7 +424,7 @@ export const HanziIsland: React.FC = () => {
             ))}
           </div>
 
-          <p className="mt-6 text-[17px] font-bold text-[#248F5F] min-h-[28px]">{reviewFeedback}</p>
+          <p role="status" className="mt-6 text-[17px] font-bold text-[#176744] min-h-[28px]">{reviewFeedback}</p>
         </div>
       </div>
     );
@@ -744,7 +751,9 @@ export const HanziIsland: React.FC = () => {
   }
 
   // Island Map Overview
-  const masteredCount = Object.values(state.hanziProgress).filter((h) => h.mastered).length;
+  const masteredCount = mastered.length;
+  const corrected = recap.filter(item=>state.hanziProgress[item.char]?.reviewStage===0);
+  const next = upcoming[0];
 
   return (
     <div className="max-w-6xl mx-auto px-4 sm:px-6 pt-6 pb-28">
@@ -766,7 +775,7 @@ export const HanziIsland: React.FC = () => {
             <span>高阶：组词连连看</span>
           </button>
 
-          {mastered.length > 0 && (
+          {mastered.length > 0 && !(recap.length && due.length) && (
             <button
               type="button"
               onClick={startReviewGame}
@@ -778,6 +787,20 @@ export const HanziIsland: React.FC = () => {
           )}
         </div>
       </div>
+
+      {masteredCount>0 && <section aria-label="识字复习安排" className="mb-6 rounded-3xl bg-[#edf8f3] p-5 text-[#184d40] space-y-2">
+        {recap.length>0 && <div role="status">
+          <h2 className="font-extrabold text-lg">{corrected.length
+            ? `这组完成啦！首次答对 ${recap.length-corrected.length} 字，订正 ${corrected.length} 字`
+            : `这组 ${recap.length} 个字都一次答对啦！`}</h2>
+          {corrected.length>0 && <p>明天再练一练「{corrected.map(item=>item.char).join('、')}」。</p>}
+        </div>}
+        {due.length ? <>
+          <p>还有 {due.length} 个字等你复习。{due.length>reviewBatchSize && `每组最多 ${reviewBatchSize} 个。`}全部完成可得 4 颗星。</p>
+          {recap.length>0 && <button className="bg-[#176744] text-white font-bold rounded-full px-5 py-3"
+            onClick={startReviewGame}>继续下一组（{Math.min(reviewBatchSize,due.length)} 字）</button>}
+        </> : next && <p>下次复习 · {reviewTime(state.hanziProgress[next.char].nextReviewAt)}，现在可以自由练习。</p>}
+      </section>}
 
       {/* Island Theme Selector (Segmented Tabs) */}
       <div className="no-scrollbar flex gap-2.5 overflow-x-auto pt-1 pb-2 mb-5 -mx-4 px-4 sm:mx-0 sm:px-0">

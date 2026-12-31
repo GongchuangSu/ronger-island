@@ -93,3 +93,29 @@ test('生活任务按本地日期键跨年轮换，每轮不重样',()=>{
   assert.equal(task(0),task(LIFE_TASKS.length));
   assert.equal(task(2),getTodayLifeTask('2027-01-01').id);
 });
+
+import { markReviewMiss, hanziSchedule } from '../src/utils/hanziProgress.ts';
+
+test('到期答错只记一次，重开后订正从一天重新排期',()=>{
+  const item=completeLesson('日',undefined,0);
+  assert.equal(markReviewMiss(item,day-1),item);
+  const missed=markReviewMiss(item,day);
+  assert.equal(markReviewMiss(missed,day+1),missed);
+  assert.equal(missed.practiceCount,1);
+  assert.equal(missed.nextReviewAt,day);
+  const fixed=reviewCharacter(JSON.parse(JSON.stringify(missed)),true,day*2);
+  assert.equal(fixed.nextReviewAt,day*3);
+  assert.equal(fixed.reviewMissed,undefined);
+  assert.equal(reviewCharacter(fixed,true,day*3).nextReviewAt,day*6);
+});
+
+test('待订正字在最前，其余按到期先后，同一时间保持字表顺序',()=>{
+  const items=Array.from('日月山火田水土').map(char=>({char}));
+  const progress=Object.fromEntries(items.slice(0,6).map(({char},i)=>[char,{
+    char,mastered:true,nextReviewAt:[20,10,10,30,50,40][i],reviewMissed:char==='火',
+  }]));
+  const schedule=hanziSchedule(items,progress,30);
+  assert.equal(schedule.due.map(x=>x.char).join(''),'火月山日');
+  assert.equal(schedule.upcoming.map(x=>x.char).join(''),'水田');
+  assert.deepEqual(schedule.mastered,items.slice(0,6));
+});

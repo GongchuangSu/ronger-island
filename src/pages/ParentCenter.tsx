@@ -3,6 +3,7 @@ import { clearCategory } from '../store/cleanup';
 import { validStory } from '../utils/storyValidation';
 import { StoryWorkshop } from '../components/StoryWorkshop';
 import { FamilyWeek } from '../components/FamilyWeek';
+import { reviewTime, useHanziSchedule } from '../utils/useHanziSchedule';
 import { LearningReport } from '../components/LearningReport';
 import { OfflineCourses } from '../components/OfflineCourses';
 import { exportBackup, parseBackup, restoreBackup, resetRecords, maxBackupBytes } from '../store/backup';
@@ -73,14 +74,8 @@ export const ParentCenter: React.FC = () => {
     }
   };
 
-  const masteredList = useMemo(
-    () => HANZI_LIST.filter((h) => state.hanziProgress[h.char]?.mastered),
-    [state.hanziProgress]
-  );
-
-  const dueReviewList = masteredList.filter(
-    (h) => (state.hanziProgress[h.char]?.nextReviewAt || 0) <= Date.now()
-  );
+  const {mastered:masteredList,due:dueReviewList,upcoming} = useHanziSchedule(state.hanziProgress);
+  const unfinished = dueReviewList.filter(item=>state.hanziProgress[item.char].reviewMissed);
 
   const totalTodayMinutes = useMemo(() => {
     const d = new Date();
@@ -283,13 +278,26 @@ export const ParentCenter: React.FC = () => {
           )}
         </div>
 
-        {dueReviewList.length > 0 && (
-          <div className="pt-3 border-t border-[#EFEAE0]">
-            <p className="text-sm font-bold text-[#B85408]">
-              到期复习建议：{dueReviewList.map((h) => h.char).join('、')}
-            </p>
-          </div>
-        )}
+        {masteredList.length>0 && <div className="border-t border-[#EFEAE0] pt-4 space-y-3">
+          <h3 className="font-bold">复习泡泡 · 已到期 {dueReviewList.length} 字</h3>
+          {unfinished.length>0 && <p className="text-[#904807]">上次答错，等你订正 · {unfinished.map(h=>h.char).join('、')}</p>}
+          {dueReviewList.length>0 && <p>到期顺序 · {dueReviewList.map(h=>h.char).join('、')}</p>}
+          {upcoming.length>0 && <details className="bg-[#edf8f3] rounded-2xl px-4">
+            <summary className="cursor-pointer py-3 font-bold text-[#175b4a]">
+              下次复习 {reviewTime(state.hanziProgress[upcoming[0].char].nextReviewAt)} · 查看排期
+            </summary>
+            <ul className="divide-y divide-[#cce2d8] max-h-64 overflow-auto" aria-label="汉字复习排期" tabIndex={0}>
+              {upcoming.map(({char})=>{
+                const h=state.hanziProgress[char];
+                return <li key={char} className="flex items-center justify-between flex-wrap gap-2 py-2">
+                  <span className="font-hanzi text-2xl">{char}</span>
+                  <span className="text-sm">{h.practiceCount>1 && h.reviewStage===0 && '订正后 · '}{reviewTime(h.nextReviewAt)}</span>
+                </li>;
+              })}
+            </ul>
+          </details>}
+          <p className="text-sm text-[#526475]">首次通关或订正完成后，间隔 1 天再练。到期首次答对后依次间隔 3、7、14 天，最长 14 天。自由练习不改变排期。</p>
+        </div>}
       </section>
 
       {/* English Speaking Theater Stats & Local Voice Playback (Privacy-First) */}

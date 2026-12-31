@@ -316,7 +316,7 @@ test('离线启动、下载内置课程、断网加载新课程及音频分段',
   await page.getByText(/内置课程已可离线使用|缓存失败/).waitFor({ timeout: 145000 });
   await page.getByText('内置课程已可离线使用').waitFor();
   if (process.env.QA_SCREENSHOTS) {
-    await page.getByText('离线课程', { exact:true }).scrollIntoViewIfNeeded();
+    await page.getByRole('heading', { name:'离线课程', exact:true }).scrollIntoViewIfNeeded();
     await page.screenshot({ path: process.env.QA_SCREENSHOTS + '/offline.jpg' });
   }
   await page.context().setOffline(true);
@@ -1405,4 +1405,64 @@ test('汉字岛字卡使用正方田字格，拼音和组词在格外，切换�
   await button(page,/数字魔法岛/).click();
   await grids.filter({hasText:'一'}).first().click();
   await button(page,'4. 趣写').waitFor();
+});
+
+test('汉字复习答错退出并刷新，家长能看到待订正，订正后不按首次答对排期',async t=>{
+  const page=await openApp(t,['日']);
+  const btn=name=>button(page,name);
+  await btn('汉字岛').click();
+  await btn(/复习泡泡/).click();
+  await btn(/^(?!日)\p{Script=Han}$/u).click();
+  await btn('返回汉字岛').click();
+  await page.reload();
+  await parents(page);
+  await page.getByText(/上次答错，等你订正 · 日/).waitFor();
+  assert.equal((await state(page)).stars,12);
+  await btn('汉字岛').click();
+  await btn(/复习泡泡/).click();
+  await btn('日').click();
+  await page.getByText(/首次答对 0 字，订正 1 字/).waitFor();
+  const saved=await state(page);
+  assert.equal(saved.stars,16);
+  const h=saved.hanziProgress.日;
+  assert.equal(h.nextReviewAt-h.lastPracticedAt,day);
+  assert.equal(h.reviewMissed,undefined);
+  await parents(page);
+  await page.getByText(/查看排期/).click();
+  await page.getByRole('list',{name:'汉字复习排期'}).getByText(/订正后/).waitFor();
+  if(process.env.QA_SCREENSHOTS) await page.locator('#reading-list').screenshot({path:process.env.QA_SCREENSHOTS+'/parent13.png'});
+});
+
+test('七个到期字分成六加一，首组无奖励，整批完成只发四星',async t=>{
+  const chars=Array.from('日月水火山石田');
+  const page=await openApp(t,chars);
+  const btn=name=>button(page,name);
+  await btn('汉字岛').click();
+  await btn('复习泡泡（7）').click();
+  for(const [i,char] of chars.slice(0,6).entries()){
+    await page.getByText('复习进度 '+(i+1)+' / 6').waitFor();
+    await btn(char).click();
+  }
+  await btn('继续下一组（1 字）').waitFor();
+  assert.equal((await state(page)).stars,12);
+  if(process.env.QA_SCREENSHOTS) await page.screenshot({path:process.env.QA_SCREENSHOTS+'/review13.png'});
+  await btn('继续下一组（1 字）').click();
+  await btn('田').dblclick();
+  await btn(/自由练习（不计星）/).waitFor();
+  const s=await state(page);
+  assert.equal(s.stars,16);
+  assert.ok(chars.every(char=>s.hanziProgress[char].practiceCount===2));
+});
+
+test('保持汉字岛打开，到期时自动从自由练习切换到复习泡泡',async t=>{
+  const page=await openApp(t);
+  const now=Date.now();
+  await page.clock.install({time:new Date(now)});
+  await seedPractice(page,s=>{
+    s.hanziProgress.月={char:'月',mastered:true,practiceCount:1,stars:3,lastPracticedAt:now-day+60000,nextReviewAt:now+60000};
+  });
+  await button(page,'汉字岛').click();
+  await button(page,/自由练习（不计星）/).waitFor();
+  await page.clock.fastForward(61000);
+  await button(page,'复习泡泡（1）').waitFor();
 });

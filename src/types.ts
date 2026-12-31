@@ -38,6 +38,7 @@ export interface HanziProgress {
   stars: number; // 1-3
   practiceCount: number;
   reviewStage?: number;
+  reviewMissed?: boolean; // A miss stays attached to the due character until it is corrected.
   lastPracticedAt: number;
   nextReviewAt: number; // Spaced repetition timestamp
 }

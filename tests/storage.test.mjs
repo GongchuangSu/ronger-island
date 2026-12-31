@@ -264,3 +264,15 @@ test('场景首答、配对关系和待巩固题随备份恢复，拒绝缺少�
   damaged.main.learning.history.shift();
   assert.throws(()=>parseBackup(JSON.stringify(damaged)));
 });
+
+test('汉字待订正标记可备份恢复，兼容旧记录并拒绝错误类型',()=>{
+  const s=structuredClone(main);
+  s.hanziProgress.日={char:'日',mastered:true,practiceCount:1,stars:3,lastPracticedAt:1,nextReviewAt:2};
+  assert.deepEqual(parseBackup(exportBackup(s)).main.hanziProgress,s.hanziProgress);
+  s.hanziProgress.日.reviewMissed=true;
+  restoreBackup(parseBackup(exportBackup(s)));
+  assert.equal(JSON.parse(readRaw(keys.main)).hanziProgress.日.reviewMissed,true);
+  const bad=JSON.parse(exportBackup(s));
+  bad.main.hanziProgress.日.reviewMissed='false';
+  assert.throws(()=>parseBackup(JSON.stringify(bad)));
+});

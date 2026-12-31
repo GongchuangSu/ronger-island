@@ -1,6 +1,6 @@
 import { setPaused } from '../utils/activity';
 import { useCareClock } from './useCareClock';
-import { completeLesson, reviewCharacter } from '../utils/hanziProgress';
+import { completeLesson, markReviewMiss, reviewCharacter } from '../utils/hanziProgress';
 import React, { createContext, useContext, useEffect, useMemo, useRef, useState, useCallback } from 'react';
 import type { AppSettings, ArtworkItem, PersistedState, StoryBook, TabId } from '../types';
 import { setSoundEnabled, playCelebration, playStarCollect } from '../utils/sound';
@@ -77,7 +77,7 @@ interface AppContextValue {
   claimDailyChest: () => boolean;
   celebrationToast: { message: string; stars: number } | null;
   recordHanziMastery: (char: string) => void;
-  recordReview: (char: string, firstTry: boolean, final: boolean) => void;
+  recordReview: (char: string, correct: boolean, final: boolean) => void;
   recordStoryComplete: (storyId: string) => void;
   addAiStory: (story: StoryBook) => void;
   recordPhonicsLearned: (letter: string) => void;
@@ -266,20 +266,20 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     [showToast, triggerConfetti]
   );
 
-  const recordReview = useCallback((char: string, firstTry: boolean, final: boolean) => {
+  const recordReview = useCallback((char: string, correct: boolean, final: boolean) => {
     const now = Date.now();
     setState((prev) => {
       const current = prev.hanziProgress[char];
       if (!current) return prev;
-      const updated = reviewCharacter(current, firstTry, now);
+      const updated = correct ? reviewCharacter(current, true, now) : markReviewMiss(current, now);
       if (updated === current) return prev;
       return {
         ...prev,
         hanziProgress: { ...prev.hanziProgress, [char]: updated },
-        stars: prev.stars + (final ? 4 : 0),
+        stars: prev.stars + (correct && final ? 4 : 0),
       };
     });
-    if (final) {
+    if (correct && final) {
       triggerConfetti();
       showToast('完成全部到期复习！', 4);
     }
