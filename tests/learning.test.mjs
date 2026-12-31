@@ -84,3 +84,12 @@ test('本机自评不计入识别通过或图卡', () => {
     voiceSteps: 1, selfSteps: 1, pictureSteps: 1, completedRounds: 1, totalSteps: 3,
   });
 });
+
+import { getTodayLifeTask, LIFE_TASKS } from '../src/data/lifeTasksData.ts';
+
+test('生活任务按本地日期键跨年轮换，每轮不重样',()=>{
+  const task=i=>getTodayLifeTask(new Date(Date.UTC(2026,11,30+i)).toISOString().slice(0,10)).id;
+  assert.equal(new Set(LIFE_TASKS.map((_,i)=>task(i))).size,LIFE_TASKS.length);
+  assert.equal(task(0),task(LIFE_TASKS.length));
+  assert.equal(task(2),getTodayLifeTask('2027-01-01').id);
+});

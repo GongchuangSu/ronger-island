@@ -37,16 +37,30 @@ function BrickPage() {
   ) : guide;
 }
 
+const pageNames = {
+  home:'奇幻岛', hanzi:'汉字岛', story:'故事屋', english:'英语角', math:'数学岛',
+  encyclopedia:'百科馆', blocks:'积木岛', pet:'萌宠屋', parent:'家长中心', practice:'每日练习',
+};
+
 const AppShell: React.FC = () => {
-  const { activeTab, setActiveTab, eyeCareLocked } = useApp();
+  const { activeTab, setActiveTab, eyeCareLocked, practiceIds } = useApp();
+  const main = React.useRef<HTMLElement>(null);
+  const previousTab = React.useRef(activeTab);
+  React.useLayoutEffect(() => {
+    if (previousTab.current === activeTab) return;
+    previousTab.current = activeTab;
+    main.current?.focus({preventScroll:true});
+    window.scrollTo(0,0);
+  },[activeTab]);
   const damaged = React.useSyncExternalStore(subscribeStorage, hasUnreadable);
   const unsaved = React.useSyncExternalStore(subscribeStorage, hasUnsaved);
 
   return (
     <>
-    <div inert={eyeCareLocked} className="min-h-dvh flex flex-col bg-[#FFFDF7] text-[#1F2D3A]">
+    <div inert={eyeCareLocked} className="app-shell min-h-dvh flex flex-col bg-[#FFFDF7] text-[#1F2D3A]">
+      <a className="skip-link" href="#island-content">跳到主要内容</a>
       <TopBar />
-      <main className="flex-1">
+      <main id="island-content" ref={main} tabIndex={-1} aria-label={pageNames[activeTab]} className="flex-1">
         <SceneBoundary key={activeTab} fallback={
           <div role="alert" className="p-8 text-center">
             暂时无法打开，请检查网络或重新加载。
@@ -63,7 +77,7 @@ const AppShell: React.FC = () => {
             {activeTab === 'encyclopedia' && <EncyclopediaHall />}
             {activeTab === 'blocks' && <BrickPage />}
             {activeTab === 'pet' && <PetHouse />}
-            {activeTab === 'practice' && <PracticePage />}
+            {activeTab === 'practice' && <PracticePage key={practiceIds.join('|')} />}
             {activeTab === 'parent' && !eyeCareLocked && <ParentCenter />}
           </React.Suspense>
         </SceneBoundary>

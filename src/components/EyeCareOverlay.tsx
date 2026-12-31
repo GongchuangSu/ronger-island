@@ -76,12 +76,13 @@ export const EyeCareOverlay: React.FC = () => {
           </button>
         ) : (
           <form onSubmit={handleSubmit} className="space-y-4 text-left bg-[#F7F4EC] p-5 rounded-2xl">
-            <label className="block text-sm font-bold text-[#1F2D3A]">
+            <label htmlFor="care-answer" className="block text-sm font-bold text-[#1F2D3A]">
               家长验证：请问 {mathQuiz.a} × {mathQuiz.b} = ？
             </label>
             <div className="flex gap-2">
               <input
                 type="number"
+                id="care-answer" autoFocus aria-invalid={error}
                 inputMode="numeric"
                 value={answer}
                 onChange={(e) => {
@@ -98,7 +99,7 @@ export const EyeCareOverlay: React.FC = () => {
                 解锁
               </button>
             </div>
-            {error && <p className="text-sm text-[#C94440] font-medium">答案不对哦，请再算一次。</p>}
+            {error && <p role="alert" className="text-sm text-[#C94440] font-medium">答案不对哦，请再算一次。</p>}
           </form>
         )}
       </div>

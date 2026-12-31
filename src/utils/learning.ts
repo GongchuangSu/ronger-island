@@ -1,5 +1,5 @@
 import { cardSubjects } from '../data/courseIndex.ts';
-import { subjects, themeId, themes, type Level, type Subject } from '../data/themes.ts';
+import { applicationId, subjects, themeId, themes, type Level, type Subject } from '../data/themes.ts';
 import type { PersistedState } from '../types';
 
 interface Attempt {
@@ -11,6 +11,8 @@ interface Attempt {
   assisted?: boolean;
   // A later miss must not overwrite first-attempt accuracy or extend a streak.
   setback?: boolean;
+  // Set only when the base question was answered independently before this one.
+  paired?: boolean;
 }
 export interface LearningLog {
   history: Attempt[];
@@ -27,14 +29,19 @@ export function validLog(log: LearningLog) {
   if (!log || !Array.isArray(log.history) || log.history.length > cardSubjects.size*30 ||
       !log.pending || typeof log.pending !== 'object' || Array.isArray(log.pending)) return false;
   const seen = new Set<string>();
-  return Object.entries(log.pending).every(([id,date])=>cardSubjects.has(id) && validDate(date)) &&
+  const independent = new Set<string>();
+  const valid = Object.entries(log.pending).every(([id,date])=>cardSubjects.has(id) && validDate(date)) &&
     log.history.every(a=>{
       if (!a || !cardSubjects.has(a.id) || !validDate(a.date) || seen.has(a.date+a.id)) return false;
       seen.add(a.date+a.id);
-      return (a.setback === undefined || typeof a.setback === 'boolean') &&
+      if (a.result==='right') independent.add(a.date+a.id);
+      return (a.paired === undefined || (a.paired === true && a.id.startsWith('apply:') && !a.review)) &&
+        (a.setback === undefined || typeof a.setback === 'boolean') &&
         (a.assisted === undefined || typeof a.assisted === 'boolean') && ['right','wrong','help'].includes(a.result) && typeof a.review==='boolean' &&
         typeof a.solved==='boolean' && (a.solved || a.result==='wrong');
     });
+  return valid && log.history.every(a=>!a.paired ||
+    independent.has(a.date+a.id.replace(/^apply:/,'theme:')));
 }
 
 export function attempt(log: LearningLog | undefined, date:string, id:string, correct:boolean, hinted:boolean, assisted=false): LearningLog {
@@ -53,7 +60,12 @@ export function attempt(log: LearningLog | undefined, date:string, id:string, co
   } else {
     const review = !!pending[id] && pending[id]<date;
     const result = !correct ? 'wrong' : hinted || assisted ? 'help' : 'right';
-    history.push({id,date,result,review,solved:correct,assisted});
+    const row: Attempt = {id,date,result,review,solved:correct,assisted};
+    if (id.startsWith('apply:') && !review) {
+      const base = id.replace(/^apply:/,'theme:');
+      if (availableApplications(log,date,[base]).includes(id)) row.paired = true;
+    }
+    history.push(row);
     if (result!=='right') pending[id] = date;
     else if (review) delete pending[id];
   }
@@ -87,6 +99,8 @@ function summarize(log: LearningLog | undefined, date: string, previous: boolean
   const groups = new Map(stats.map(row => [row.subject, row]));
   for (const row of log?.history ?? []) {
     if (row.date < first || (previous ? row.date >= date : row.date > date)) continue;
+    // Optional extensions must not change the baseline for tomorrow's level.
+    if (previous && row.id.startsWith('apply:')) continue;
     days.add(row.date);
     if (row.review) {
       reviews++;
@@ -177,6 +191,34 @@ export function evidence(log: LearningLog | undefined, date: string) {
   }).sort((a,b)=>b.date.localeCompare(a.date));
 }
 
+// A challenge is optional and is never substituted for an overdue review.
+export function availableApplications(log: LearningLog | undefined, date:string, sources:string[]) {
+  if (!log || !sources.length) return [];
+  const today = new Map(log.history.filter(a=>a.date===date).map(a=>[a.id,a]));
+  const weekAgo = daysBefore(date,7);
+  const scheduled = new Set(log.history.filter(a=>a.date===weekAgo && a.result==='right').map(a=>a.id));
+  const ready: string[] = [];
+  for (const id of new Set(sources)) {
+    const row = today.get(id);
+    if (!id.startsWith('theme:') || !row || needsPractice(row) || log.pending[id]) continue;
+    const target = applicationId(id);
+    if (cardSubjects.has(target) && !scheduled.has(target) && !today.has(target) && !log.pending[target]) ready.push(target);
+  }
+  return ready;
+}
+
+export function applicationReport(log: LearningLog | undefined, date:string) {
+  const first = daysBefore(date,6);
+  const rows = log?.history ?? [];
+  const bases = new Set(rows.filter(a=>a.result==='right').map(a=>a.date+a.id));
+  return subjects.map(subject=>{
+    const pairs = rows.filter(a=>a.date>=first && a.date<=date && a.paired &&
+      cardSubjects.get(a.id)===subject && bases.has(a.date+a.id.replace(/^apply:/,'theme:')));
+    return {subject, tested:pairs.length, independent:pairs.filter(a=>a.result==='right').length,
+      helped:pairs.filter(a=>a.result==='help').length, wrong:pairs.filter(a=>a.result==='wrong').length};
+  });
+}
+
 // Match the same exercise on exact local calendar dates. Missing follow-ups are
 // reported separately so skipping a question neither improves nor lowers accuracy.
 export function followUps(state: PersistedState) {
@@ -216,4 +258,17 @@ export function followUps(state: PersistedState) {
     assisted: themed.filter(a => a.assisted).length,
     offline: new Set(state.completedLifeTaskDates.filter(d => inWeek(day(d)))).size,
   };
+}
+
+// Offer a scaffold without changing the daily plan or treating a lower level
+// as completion of the harder exercise. Reverse counting needs addition first.
+export function foundationFor(id:string) {
+  const [kind,theme,grade]=id.split(':');
+  const subject=cardSubjects.get(id);
+  if (kind!=='theme' || !subject || grade==='5') return null;
+  const index=themes.findIndex(t=>t.id===theme);
+  if (subject==='math' && grade==='7' && index%2===1) {
+    return themeId(themes[index-1].id,6,'math');
+  }
+  return themeId(theme,grade==='7'?6:5,subject);
 }

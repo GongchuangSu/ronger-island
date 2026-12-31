@@ -205,3 +205,118 @@ test('听辨题不提前显示拼写或拼音，配对释义不泄露目标字�
     if (id.endsWith(':6:english') && c.answer.length>1) assert.equal(c.audio,undefined,id);
   }
 });
+
+import { applicationId } from '../src/data/themes.ts';
+import { availableApplications, applicationReport, foundationFor } from '../src/utils/learning.ts';
+
+test('63 个场景与主题一一对应，基础题逐级回退，倒推数量衔接加法',()=>{
+  const found=new Set();
+  for (const t of themes) for (const subject of subjects) for (const level of [5,6,7]) {
+    const source=themeId(t.id,level,subject),target=applicationId(source);
+    const card=cards.get(target);
+    assert.equal(card.subject,subject);
+    assert.notEqual(card.prompt,cards.get(source).prompt);
+    assert.ok(!found.has(target));
+    found.add(target);
+    const foundation=foundationFor(source);
+    if(level===5) assert.equal(foundation,null);
+    else {
+      assert.equal(cards.get(foundation).subject,subject);
+      assert.equal(Number(foundation.split(':')[2]),level-1);
+      if(level===7 && subject==='math') assert.match(cards.get(foundation).topic,/加法/);
+    }
+  }
+  assert.equal(found.size,63);
+  assert.deepEqual(found,new Set([...cards.keys()].filter(id=>id.startsWith('apply:'))));
+});
+
+test('数学场景逐题复算数量、补缺规律和倒推结果',()=>{
+  for(const [i,t] of themes.entries()) {
+    const get=level=>cards.get(applicationId(themeId(t.id,level,'math')));
+    const low=get(5),mid=get(6),high=get(7);
+    if(i%2) {
+      assert.equal(low.answer,['●','▲','■'][(i-1)/2]);
+      const line=mid.visual.split(' '),period=line.length/3;
+      const index=line.indexOf('？');
+      assert.equal(mid.answer,line[index%period]);
+      line[index]=mid.answer;
+      assert.ok(line.every((v,j)=>v===line[j%period]));
+    } else {
+      const tokens=Array.from(low.visual.replaceAll(/\s|⭐/g,''));
+      assert.equal(new Set(tokens).size,1);
+      assert.equal(tokens.length,Number(low.answer));
+      const [left,right]=mid.prompt.match(/\d+/g).map(Number);
+      assert.equal(left+right,Number(mid.answer));
+    }
+    const [a,b,c]=high.prompt.match(/\d+/g).map(Number);
+    assert.equal(Number(high.answer)-a-b,c);
+  }
+});
+
+test('汉字题通过新词迁移，英文新词的首字母和七日主题一致',()=>{
+  for(const t of themes) {
+    const get=(subject,level)=>cards.get(applicationId(themeId(t.id,level,subject)));
+    const word=get('hanzi',6);
+    assert.ok(!word.visual.includes(t.char));
+    assert.equal(word.answer,t.char);
+    assert.notEqual(word.visual.replace('□',word.answer),t.word);
+    const sentence=get('hanzi',7);
+    assert.ok(sentence.answer.includes(t.char));
+    assert.equal(sentence.visual.replace('____',sentence.answer),sentence.explanation);
+    const english=get('english',6);
+    if (english.audio) {
+      assert.notEqual(english.audio.toLowerCase(),t.id);
+      assert.equal(english.audio[0].toLowerCase(),t.id[0]);
+      assert.equal(english.answer,t.id[0]);
+    }
+    assert.ok(get('english',7).visual.toLowerCase().includes(t.id));
+  }
+});
+
+test('独立完成才提供同档场景，答错订正、提示、家长帮助和后续失误不解锁',()=>{
+  const source='theme:fish:6:hanzi',target=applicationId(source);
+  const ready=log=>availableApplications(log,date,[source,source,'word:fish']);
+  let log=attempt(undefined,date,source,true,false);
+  assert.deepEqual(ready(log),[target]);
+  assert.deepEqual(availableApplications(log,'2027-01-02',[source]),[]);
+  assert.deepEqual(ready(attempt(log,date,source,false,false)),[]);
+  for(const result of [[false,false],[true,true],[true,false,true]]) {
+    log=attempt(undefined,date,source,...result);
+    log=attempt(log,date,source,true,false);
+    assert.deepEqual(ready(log),[]);
+  }
+});
+
+test('同日配对报告按首答区分帮助、订正与独立作答，隔日复习和七日复测不混入',()=>{
+  let log;
+  const first='theme:fish:5:english';
+  for(const [level,correct,hint] of [[5,false,false],[6,true,true],[7,true,false]]) {
+    const id=themeId('fish',level,'english');
+    log=attempt(log,before,id,true,false);
+    log=attempt(log,before,applicationId(id),correct,hint);
+    log=attempt(log,before,applicationId(id),true,false);
+    assert.deepEqual(availableApplications(log,before,[id]),[]);
+  }
+  log=attempt(log,date,first,true,false);
+  assert.deepEqual(availableApplications(log,date,[first]),[]);
+  log=attempt(log,date,applicationId(first),true,false);
+  assert.deepEqual(applicationReport(log,date)[2],{subject:'english',tested:3,independent:1,helped:1,wrong:1});
+  assert.equal(applicationReport(log,'2027-01-07')[2].tested,0);
+  log=attempt(log,'2027-01-08',first,true,false);
+  assert.deepEqual(availableApplications(log,'2027-01-08',[first]),[]);
+  assert.ok(validLog(log));
+  const orphan=log.history.find(row=>row.paired);
+  assert.ok(!validLog({history:[orphan],pending:{}}));
+});
+
+test('自选场景题不改变调档样本，未通过的题仍可按期复习',()=>{
+  let log;
+  for(const t of themes.slice(0,4)) {
+    const id=themeId(t.id,6,'math');
+    log=attempt(log,before,id,true,false);
+    log=attempt(log,before,applicationId(id),false,false);
+  }
+  assert.equal(plan(log).steps.find(s=>s.subject==='math').level,7);
+  assert.equal(plan(log).due.length,4);
+  assert.equal(report(log,date).stats.find(s=>s.subject==='math').total,8);
+});

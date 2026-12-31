@@ -1,0 +1,190 @@
+/* The route and the illustrated map share the same foreground colors. */
+.adventure-home, .practice-world {
+  --ink: #193c43;
+  --fern: #15664f;
+  --pine: #0d4e42;
+  --muted: #48646a;
+  --paper: #fffef8;
+  color: var(--ink);
+  font-family: 'PingFang SC', 'Microsoft YaHei', system-ui, sans-serif;
+  background: linear-gradient(#dff3f7 0, #f2f9f2 26rem, #fffdf7 50rem);
+  margin-top: -4rem;
+  padding: 6.25rem clamp(1rem,4vw,3rem) 4rem;
+  min-height: 100dvh;
+}
+.adventure-home button, .practice-world button:not(:disabled), .adventure-home summary { cursor: pointer; }
+.island-spread, .life-trip { max-width: 77rem; margin-inline: auto; }
+.island-spread {
+  display: grid;
+  grid-template-columns: minmax(0, 2fr) minmax(0, 3.15fr);
+  gap: clamp(2rem,4vw,4rem);
+  align-items: center;
+}
+.journey-intro { display: flex; align-items: center; }
+.journey-bunny {
+  width: 35%; margin-inline: -4% 1%; mix-blend-mode: multiply;
+  object-fit: contain; flex: none;
+}
+.journey-count, .life-label {
+  display: flex; align-items: center; gap: .4rem;
+  font-weight: 750; font-size: .9rem; color: var(--fern);
+}
+.journey h1 {
+  font-weight: 900; font-size: clamp(1.8rem,3.05vw,2.85rem);
+  letter-spacing: -.025em; line-height: 1.25; margin: .48rem 0;
+}
+.journey-line { font-size: 1rem; font-weight: 550; color: var(--muted); text-wrap: pretty; }
+.journey-start, .practice-action {
+  display: flex; align-items: center; justify-content: center; gap: .7rem;
+  font-size: 1.18rem; font-weight: 800; color: white;
+  background-color: var(--fern); border-radius: 1.15rem;
+  padding: .95rem 1.35rem; box-shadow: 0 5px 0 var(--pine);
+}
+.journey-start { width: 100%; margin: 1.3rem 0 1.6rem; }
+.journey-start:hover, .practice-action:hover { background-color: #19785d; }
+.journey-start svg { flex: none; }
+.route-tools, .map-heading, .map-dock, .life-trip, .map-actions, .more-practice {
+  display: flex; align-items: center; justify-content: space-between; gap: .6rem;
+}
+.route-tools h2 { font-size: 1.06rem; font-weight: 800; }
+.read-route, .life-complete, .life-finish, .map-actions button {
+  display: inline-flex; align-items: center; justify-content: center; gap: .4rem;
+  color: var(--fern); font-weight: 750; font-size: .92rem; min-height: 44px;
+}
+.journey-route { display: grid; grid-template-columns: repeat(3,1fr); position: relative; margin: .55rem 0 .25rem; }
+.journey-route::before {
+  content: ''; position: absolute; top: 1.7rem; left: 17%; right: 17%;
+  border-top: 3px dashed #9dbeb4;
+}
+.route-stop { position: relative; display: grid; justify-items: center; width: 100%; gap: .15rem; border-radius: 1rem; }
+.stop-sign {
+  display: grid; place-items: center; width: 3.5rem; height: 3.5rem; position: relative;
+  background: #ffe3ae; color: #8c4608; border-radius: 50%; font-size: 1.45rem; font-weight: 850;
+  border: 3px solid white; box-shadow: 0 2px 0 #9f723f44; margin-bottom: .25rem;
+}
+[data-subject="math"] .stop-sign { background: #cce7ff; color: #164e89; font-size: 1.1rem; }
+[data-subject="english"] .stop-sign { background: #e4dbfc; color: #5c3691; font-size: 1.25rem; }
+.route-stop[aria-current] .stop-sign, .route-stop:hover .stop-sign { outline: 2px solid var(--fern); }
+.stop-done { position: absolute; bottom: -.15rem; right: -.35rem; padding: .18rem; background: var(--fern); color: white; border-radius: 50%; border: 2px solid white; }
+.route-stop small { font-size: .85rem; color: var(--muted); }
+.more-practice { justify-content: center; flex-wrap: wrap; }
+.more-practice button { background: white; border: 1px solid #adcdc2; color: var(--fern); min-height: 44px; padding: .5rem .9rem; font-weight: 750; border-radius: 2rem; font-size: .9rem; }
+.route-help, .life-trip details { font-size: .85rem; color: var(--muted); }
+.route-help summary, .life-trip summary { padding-block: .65rem; min-height: 44px; font-weight: 650; }
+.route-help summary { text-align: center; }
+.island-map {
+  background: var(--paper); padding: 0 .65rem; border-radius: 1.8rem; border: 1px solid #c5dfdc;
+  box-shadow: 0 5px 0 #b7d5d3,0 15px 32px #275c6915;
+}
+.map-heading { padding: .42rem .55rem; }
+.map-heading .mode-link { padding: .5rem .8rem; border-radius: 1.25rem; color: #135968; background: #e4f4f6; font-size: .875rem; font-weight: 750; }
+.map-stage { border-radius: 1.15rem; }
+.map-dock { padding: 1.05rem .7rem; flex-wrap: wrap; }
+.map-selection { flex: 1 1 15rem; }
+.map-selection h3 { display: inline; font-size: 1.1rem; font-weight: 800; margin-right: .65rem; }
+.map-selection span { color: var(--fern); font-size: .85rem; font-weight: 700; }
+.map-selection p { color: var(--muted); font-size: .92rem; margin: .2rem 0; }
+.map-actions button { padding: .55rem .85rem; border-radius: 2rem; }
+.map-actions .map-enter { background: var(--fern); color: white; }
+.map-actions .map-suggest { background: #ffefcb; color: #824617; }
+@container (width < 34rem) {
+  .map-actions { width: 100%; }
+  .map-dock { padding: .8rem .4rem; }
+  .map-heading { padding: .3rem 0; }
+  .map-actions button, .map-heading button { padding-inline: .55rem; font-size: .86rem; }
+}
+.life-trip { border-top: 2px dashed #c8dace; margin-top: 2.75rem; padding: 1.6rem 0; gap: 1.6rem; }
+.life-trip img { width: 6rem; border-radius: 50%; border: 4px solid white; }
+.life-text { flex: 1; }
+.life-text h2 { font-weight: 800; font-size: 1.28rem; margin: .3rem 0; }
+.life-finish { padding: .75rem 1.25rem; background: #ffedbd; border-radius: 2rem; color: #78420b; }
+@media (max-width: 62rem) {
+  .adventure-home { padding-top: 5rem; }
+  .island-spread { grid-template-columns: minmax(0,1fr); max-width: 45rem; gap: 1rem; }
+  .journey { width: min(100%,33rem); margin-inline: auto; }
+  .journey-bunny { width: 27%; margin-inline: -2% 1%; }
+  .journey-start { margin: .8rem 0 1rem; }
+  .journey-route { margin: .3rem 0 0; }
+  .life-trip { max-width: 45rem; margin-top: 2rem; align-items: flex-start; }
+}
+@media (max-width: 40rem) {
+  .life-trip { display: grid; grid-template-columns: 3.5rem minmax(0,1fr); gap: .85rem; }
+  .life-trip img { width: 3.5rem; }
+  .life-finish, .life-complete { grid-column: 1 / -1; }
+  .journey-count, .journey-line { font-size: .87rem; }
+  .journey h1 { font-size: 1.65rem; margin-block: .2rem; }
+  .journey-start { font-size: 1.08rem; padding: .82rem .65rem; }
+  .route-tools h2 { font-size: 1rem; }
+  .route-stop small { font-size: .8rem; }
+  .stop-sign { width: 3rem; height: 3rem; }
+  .journey-route::before { top: 1.5rem; }
+}
+.journey-bunny, .finish-bunny, .answer-note img {
+  filter: brightness(1.035);
+  mask-image: radial-gradient(ellipse at center, black 63%, transparent 74%);
+}
+.route-help summary { display:flex; justify-content:center; align-items:center; gap:.45rem; color:#83490c; }
+.route-help[open] summary svg:last-child { rotate:90deg; }
+.route-help p { padding:.75rem; background: #ffffffa8; border-radius: .8rem; }
+.practice-world { padding-top:5.5rem; }
+.round-track {
+  border-radius: 12px;
+  height: .65rem;
+  background: #c5dedf;
+  overflow: hidden;
+  margin: 0 0 1.35rem;
+}
+.round-track div { background: #218865; height:100%; transition:width 220ms ease; }
+.practice-panel {
+  background:var(--paper); padding:clamp(1rem,4vw,2.4rem); border-radius:2rem;
+  border:1px solid #c5dfdc; box-shadow:0 5px 0 #c2dcda,0 16px 30px #275c6910;
+  overflow-wrap:anywhere;
+}
+.practice-panel h2 { line-height:1.5; text-wrap:balance; margin:.4rem auto; }
+.question-visual {
+  font-size:clamp(1.45rem,4vw,2rem); line-height:1.55; margin:1rem 0;
+  text-wrap:pretty; font-weight:600;
+}
+.question-tools { display:flex; align-items:center; justify-content:center; flex-wrap:wrap; gap:.4rem; margin:.7rem 0; }
+.question-tools button, .help-request, .more-scenes {
+  display:inline-flex; align-items:center; justify-content:center; gap:.4rem;
+  border-radius:1.25rem; color:var(--fern); font-weight:700; font-size:1rem;
+}
+.question-tools button { background:#e9f5ee; padding:.55rem .9rem; }
+.question-tools button:last-child:not(:only-child) { color:#83490c; background:#ffefcb; }
+.answer-grid { display:flex; flex-wrap:wrap; justify-content:center; gap:.7rem; margin:1.3rem auto; }
+.answer-grid .answer-tile {
+  flex:1 1 4rem; min-width:0; max-width:10rem; position:relative; padding:.75rem .5rem;
+  min-height:4.7rem; font-size:1.4rem; line-height:1.3; font-weight:750;
+  border-radius:1.2rem; background:#edf7ff; border:2px solid #b7d6e9; box-shadow:0 4px 0 #b7d6e9;
+}
+.answer-tile:hover:not(:disabled) { border-color:#518cb6; }
+.answer-tile span {
+  position:absolute; right:-.22rem; top:-.58rem; color:white; border-radius:50%;
+  padding:.25rem; background:#9a510d;
+}
+.answer-grid.long-options { flex-direction:column; }
+.long-options .answer-tile { max-width:none; min-height:3.5rem; flex:auto; font-size:1.15rem; }
+.answer-tile[data-result=correct] { background:#daf4e5; border-color:#248761; box-shadow:0 4px 0 #248761; }
+.answer-tile[data-result=correct] span { background:var(--fern); }
+.answer-tile[data-result=retry] { background:#ffefd2; border-color:#d58e39; box-shadow:0 4px 0 #d58e39; }
+.answer-note:not(:empty) {
+  display:flex; align-items:center; text-align:left; gap:.55rem; margin-block:1.3rem .8rem; padding:.55rem;
+  border-radius:1.25rem; background:#e6f6ed; color:var(--fern);
+}
+.answer-note.encouraging:not(:empty) { background:#fff1d6; color:#81410a; }
+.answer-note img { width:4.2rem; flex:none; mix-blend-mode:multiply; }
+.answer-note p { color:var(--ink); margin-top:.2rem; }
+.help-request { padding:.5rem 1rem; color:var(--muted); font-size:.95rem; border:1px dashed #a6bbb6; }
+.practice-action { min-width: min(15rem,100%); margin:1.25rem auto .5rem; padding:.8rem 1.4rem; }
+.finish-bunny { width:7.5rem; margin:auto; mix-blend-mode:multiply; }
+.round-score { margin:1rem auto; }
+.round-score strong { font-size:1.4rem; color:var(--fern); }
+.more-scenes { margin-top:.6rem; background:white; padding:.6rem .9rem; border:1px solid var(--fern); }
+@media (max-width:40rem) {
+  .practice-world { padding-top:4.5rem; }
+  .journey-start { margin-bottom:.65rem; }
+  .island-spread { gap:.6rem; }
+  .practice-panel { border-radius:1.5rem; }
+  .question-tools button { padding-inline:.75rem; font-size:.93rem; }
+}

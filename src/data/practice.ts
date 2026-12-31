@@ -1,3 +1,4 @@
+import { addApplications } from './applications.ts';
 import { HANZI_LIST } from './hanziData.ts';
 import { ENGLISH_WORDS } from './englishData.ts';
 import { BALANCE_PROBLEMS, LOGIC_PROBLEMS, PATTERN_PROBLEMS } from './mathData.ts';
@@ -112,3 +113,5 @@ themes.forEach((t,i) => {
     });
   }
 });
+
+addApplications(cards);

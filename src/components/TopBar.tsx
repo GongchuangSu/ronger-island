@@ -54,7 +54,7 @@ export const TopBar: React.FC = () => {
     stopSpeaking();
     setImmersiveMode(false);
     setActiveTab(id);
-    window.scrollTo({ top: 0, behavior: 'smooth' });
+    window.scrollTo({ top: 0, behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth' });
   };
 
   const toggleBgm = () => {
@@ -87,13 +87,13 @@ export const TopBar: React.FC = () => {
   return (
     <>
       <header
-        className={`sticky top-0 z-40 w-full transition-[background-color,border-color,box-shadow] duration-200 ${
+        className={`app-header sticky top-0 z-40 w-full transition-[background-color,border-color,box-shadow] duration-200 ${
           isHomeHero
             ? 'bg-transparent border-b border-transparent'
             : 'bg-[#FFFDF7]/95 backdrop-blur-md border-b border-[#E6DFD1] shadow-xs'
         }`}
       >
-        <div className="max-w-7xl mx-auto px-2.5 sm:px-4 h-16 flex items-center justify-between gap-1.5">
+        <div className="top-row max-w-7xl mx-auto px-2.5 sm:px-4 h-16 flex items-center justify-between gap-1.5">
           {/* Brand Wordmark */}
           <button
             type="button"
@@ -105,20 +105,21 @@ export const TopBar: React.FC = () => {
               alt="绒耳奇幻岛"
               className="w-8 h-8 xl:w-9 xl:h-9 rounded-xl shadow-xs shrink-0"
             />
-            <span className="max-[375px]:hidden text-lg xl:text-xl font-extrabold tracking-tight text-[#1F2D3A] whitespace-nowrap">
+            <span className="brand-label max-[375px]:hidden text-lg xl:text-xl font-extrabold tracking-tight text-[#1F2D3A] whitespace-nowrap">
               绒耳奇幻岛
             </span>
           </button>
 
           {/* Desktop single-line nav (hidden during deep lesson focus to avoid distraction) */}
           {!immersiveMode && (
-            <nav className="hidden lg:flex items-center gap-0.5 xl:gap-1 shrink-0" aria-label="主导航">
+            <nav className="desktop-links hidden lg:flex items-center gap-0.5 xl:gap-1 shrink-0" aria-label="主导航">
               {NAV_ITEMS.map((item) => {
                 const active = activeTab === item.id;
                 return (
                   <button
                     key={item.id}
                     type="button"
+                    aria-current={active ? "page" : undefined}
                     onClick={() => handleNav(item.id)}
                     className={`btn-tactile flex items-center gap-1 xl:gap-1.5 px-2 xl:px-3 py-2 rounded-full text-xs xl:text-sm font-bold whitespace-nowrap shrink-0 cursor-pointer ${
                       active
@@ -140,7 +141,7 @@ export const TopBar: React.FC = () => {
               type="button"
               onClick={togglePinyin}
               title={state.settings.showPinyin ? '关闭汉字拼音标注' : '开启汉字拼音标注'}
-              aria-label="切换汉字拼音显示"
+              aria-label="切换汉字拼音显示" aria-pressed={state.settings.showPinyin}
               className={`btn-tactile flex items-center justify-center gap-0.5 min-w-9 px-2.5 xl:px-3 h-9 xl:h-10 rounded-full border text-xs xl:text-sm font-extrabold whitespace-nowrap shrink-0 cursor-pointer ${
                 state.settings.showPinyin
                   ? 'bg-[#E06D14] text-white border-[#E06D14] shadow-xs'
@@ -155,7 +156,7 @@ export const TopBar: React.FC = () => {
               type="button"
               onClick={toggleBgm}
               title={state.settings.bgmEnabled ? '关闭轻柔八音盒背景音乐' : '开启轻柔八音盒背景音乐'}
-              aria-label="切换背景音乐"
+              aria-label="切换背景音乐" aria-pressed={state.settings.bgmEnabled}
               className={`btn-tactile flex items-center justify-center w-9 h-9 xl:w-10 xl:h-10 rounded-full border shrink-0 cursor-pointer ${
                 state.settings.bgmEnabled
                   ? 'bg-[#248F5F] text-white border-[#248F5F] shadow-xs'
@@ -169,7 +170,7 @@ export const TopBar: React.FC = () => {
               type="button"
               onClick={toggleFullscreen}
               title={isFullscreen || immersiveMode ? '退出沉浸专注模式' : '进入全屏沉浸学习模式'}
-              aria-label="切换全屏沉浸模式"
+              aria-label="切换全屏沉浸模式" aria-pressed={isFullscreen || immersiveMode}
               className={`btn-tactile hidden sm:flex items-center justify-center w-9 h-9 xl:w-10 xl:h-10 rounded-full border shrink-0 cursor-pointer ${
                 isFullscreen || immersiveMode
                   ? 'bg-[#248F5F] text-white border-[#248F5F]'
@@ -186,11 +187,11 @@ export const TopBar: React.FC = () => {
             <button
               type="button"
               onClick={() => handleNav('pet')}
-              title="查看小星星并去萌宠屋"
+              title="查看小星星并去萌宠屋" aria-label={`萌宠屋，已有 ${state.stars} 颗星`}
               className="btn-tactile flex items-center gap-1 px-2.5 xl:px-3 h-9 xl:h-10 rounded-full bg-[#FFF4E4] border border-[#F5D3A0] text-[#B85408] font-extrabold text-xs xl:text-sm whitespace-nowrap shrink-0 cursor-pointer tabular-nums"
             >
               <Star className="w-4 h-4 fill-[#F59E0B] text-[#F59E0B] shrink-0" />
-              <span>{state.stars}</span>
+              <span className="max-w-14 truncate">{state.stars}</span>
             </button>
 
             {!immersiveMode && (
@@ -198,7 +199,7 @@ export const TopBar: React.FC = () => {
                 type="button"
                 onClick={() => handleNav('parent')}
                 title="家长中心"
-                aria-label="家长中心"
+                aria-label="家长中心" aria-current={activeTab === "parent" ? "page" : undefined}
                 className={`btn-tactile flex items-center justify-center gap-1 min-w-9 px-2.5 xl:px-3 h-9 xl:h-10 rounded-full text-xs xl:text-sm font-semibold whitespace-nowrap shrink-0 cursor-pointer border ${
                   activeTab === 'parent'
                     ? 'bg-[#1F2D3A] text-white border-[#1F2D3A]'
@@ -217,22 +218,23 @@ export const TopBar: React.FC = () => {
       {!immersiveMode && (
         <nav
           aria-label="移动端导航"
-          className="lg:hidden fixed bottom-0 left-0 right-0 z-40 bg-[#FFFDF7]/95 backdrop-blur-md border-t border-[#E6DFD1] px-1 pt-1.5 pb-[max(0.5rem,env(safe-area-inset-bottom))]"
+          className="bottom-links lg:hidden fixed bottom-0 left-0 right-0 z-40 bg-[#FFFDF7]/95 backdrop-blur-md border-t border-[#E6DFD1] px-1 pt-1.5 pb-[max(0.5rem,env(safe-area-inset-bottom))]"
         >
-          <div className="grid grid-cols-8 gap-0.5 max-w-lg mx-auto max-[375px]:grid-cols-4">
+          <div className="dock-grid grid grid-cols-8 gap-0.5 max-w-lg mx-auto max-[375px]:grid-cols-4">
             {NAV_ITEMS.map((item) => {
               const active = activeTab === item.id;
               return (
                 <button
                   key={item.id}
                   type="button"
+                  aria-current={active ? "page" : undefined}
                   onClick={() => handleNav(item.id)}
                   className={`flex min-h-11 flex-col items-center justify-center py-1.5 px-0.5 rounded-xl text-[10px] font-bold cursor-pointer transition-colors duration-150 ${
                     active ? 'bg-[#ECF9F2] text-[#248F5F]' : 'text-[#526475]'
                   }`}
                 >
                   {item.icon}
-                  <span className="mt-0.5 text-[10px] leading-tight whitespace-nowrap">{item.label}</span>
+                  <span className="mt-0.5 text-[0.75rem] leading-tight whitespace-nowrap">{item.label}</span>
                 </button>
               );
             })}

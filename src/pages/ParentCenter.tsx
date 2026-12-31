@@ -159,7 +159,7 @@ export const ParentCenter: React.FC = () => {
           </p>
 
           <form onSubmit={handleUnlock} className="mt-6 space-y-4">
-            <div className="text-3xl font-extrabold text-[#1F2D3A] tabular-nums">
+            <div id="parent-equation" className="text-3xl font-extrabold text-[#1F2D3A] tabular-nums">
               {mathProblem.a} × {mathProblem.b} = ?
             </div>
             <input
@@ -170,10 +170,11 @@ export const ParentCenter: React.FC = () => {
                 setAnswer(e.target.value);
                 setGateError(false);
               }}
+              aria-labelledby="parent-equation" aria-invalid={gateError}
               placeholder="请输入正确答案"
               className="w-full px-4 py-3.5 rounded-2xl bg-[#FFFDF7] border border-[#D8CFC0] text-center text-xl font-bold text-[#1F2D3A] focus:outline-none focus:border-[#248F5F]"
             />
-            {gateError && <p className="text-sm font-bold text-[#C94440]">答案不对哦，请再试一次。</p>}
+            {gateError && <p role="alert" className="text-sm font-bold text-[#C94440]">答案不对哦，请再试一次。</p>}
             <button
               type="submit"
               className="btn-tactile w-full py-3.5 rounded-full bg-[#1F2D3A] hover:bg-[#334656] text-white font-extrabold text-[17px] cursor-pointer"
@@ -537,6 +538,12 @@ export const ParentCenter: React.FC = () => {
               <span>显示汉字拼音标注（绘本与思维题）</span>
             </label>
 
+            <label className="inline-flex min-h-11 items-center gap-2 text-sm font-bold cursor-pointer">
+              <input type="checkbox" className="size-5 accent-[#248F5F]"
+                checked={state.settings.readPracticeAloud !== false}
+                onChange={e=>updateSettings({readPracticeAloud:e.target.checked})}/>
+              每日计划和复测自动朗读
+            </label>
             <div className="inline-flex bg-[#F3EFE6] p-1 rounded-xl">
               {[
                 { label: '慢速启蒙', value: 0.78 },

@@ -145,6 +145,7 @@ export interface AppSettings {
   showPinyin: boolean;
   restMinutes?: 0 | 5 | 10;
   flatMode?: boolean;
+  readPracticeAloud?: boolean;
   eyeCareMinutes: number; // 0 (off) | 15 | 20 | 30
   childName: string;
   ai: AiConfig;

@@ -238,3 +238,29 @@ test('批量删除中途失败会回滚，重试不影响其他类别', () => {
   for (const key of [keys.creations,keys.draft,keys.board]) before.delete(key);
   assert.deepEqual(records,before);
 });
+
+test('练习自动朗读偏好随备份恢复，旧版保持默认，非法值不会覆盖记录',()=>{
+  assert.equal(parseBackup(exportBackup(main)).main.settings.readPracticeAloud,undefined);
+  const sample=structuredClone(main);
+  sample.settings.readPracticeAloud=false;
+  const file=exportBackup(sample);
+  assert.equal(parseBackup(file).main.settings.readPracticeAloud,false);
+  const invalid=JSON.parse(file);
+  invalid.main.settings.readPracticeAloud='false';
+  const before=new Map(records);
+  assert.throws(()=>parseBackup(JSON.stringify(invalid)));
+  assert.deepEqual(records,before);
+});
+
+test('场景首答、配对关系和待巩固题随备份恢复，拒绝缺少原题的配对',()=>{
+  const s=structuredClone(main);
+  const date='2026-12-31';
+  const base={date,id:'theme:fish:6:english',result:'right',solved:true,review:false};
+  const challenge={...base,id:'apply:fish:6:english',result:'help',paired:true};
+  s.learning={history:[base,challenge],pending:{[challenge.id]:date}};
+  const raw=exportBackup(s);
+  assert.deepEqual(parseBackup(raw).main.learning,s.learning);
+  const damaged=JSON.parse(raw);
+  damaged.main.learning.history.shift();
+  assert.throws(()=>parseBackup(JSON.stringify(damaged)));
+});

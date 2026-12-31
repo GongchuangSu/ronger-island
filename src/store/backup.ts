@@ -103,6 +103,7 @@ export function validateMain(s: PersistedState) {
     q.assisted.every(id => cardSubjects.has(id))));
   check(q.hints === undefined || (strings(q.hints) && q.hints.length <= cardSubjects.size && q.hints.every(id=>cardSubjects.has(id))));
   check(settings && (settings.age === undefined || [5,6,7].includes(settings.age)) &&
+    (settings.readPracticeAloud === undefined || typeof settings.readPracticeAloud === 'boolean') &&
     (settings.flatMode === undefined || typeof settings.flatMode === 'boolean') &&
     (settings.restMinutes === undefined || [0,5,10].includes(settings.restMinutes)) &&
     (settings.adaptive === undefined || typeof settings.adaptive === 'boolean') && str(settings.childName) && Number.isFinite(settings.speechRate) &&

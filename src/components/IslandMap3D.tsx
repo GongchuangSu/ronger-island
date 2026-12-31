@@ -198,6 +198,9 @@ export const IslandMap3D: React.FC<IslandMap3DProps> = ({ onEnterIsland, onExit 
   const activeLandmark = landmarks.find((l) => l.id === selectedId) || landmarks[0];
 
   // Refs for Three.js & 60fps direct-DOM projection
+  const stage = useRef<HTMLDivElement>(null);
+  const walkButton = useRef<HTMLButtonElement>(null);
+  const chest = useRef<HTMLDivElement>(null);
   const mountRef = useRef<HTMLDivElement | null>(null);
   const joyElRef = useRef<HTMLDivElement | null>(null);
   const labelRefs = useRef<Record<string, HTMLButtonElement | null>>({});
@@ -335,12 +338,46 @@ export const IslandMap3D: React.FC<IslandMap3DProps> = ({ onEnterIsland, onExit 
     }
   }, [builderQuestClaimed, openedChestCount, placedBlocks.length, collectedCount, awardStars]);
 
+  // Keep the renderer mounted while the map takes over the screen. Leave
+  // the eye-care overlay (outside the app shell) available above both layers.
+  const chestOpen = !!activeChestModal;
+  React.useLayoutEffect(() => {
+    if (!walkMode) return;
+    const panel = chestOpen ? chest.current : stage.current;
+    if (!panel) return;
+    const disabled: HTMLElement[] = [];
+    let node: HTMLElement | null = panel;
+    while (node?.parentElement && !node.classList.contains('app-shell')) {
+      for (const sibling of node.parentElement.children) {
+        if (sibling instanceof HTMLElement && sibling !== node && !sibling.inert) {
+          sibling.inert = true;
+          disabled.push(sibling);
+        }
+      }
+      node = node.parentElement;
+    }
+    panel.focus({preventScroll:true});
+    return () => {
+      for (const sibling of disabled) sibling.inert = false;
+    };
+  }, [walkMode,chestOpen]);
+
   // Keyboard controls (WASD / Arrows / Space / Shift)
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if (isPaused()) return;
       if (!walkModeRef.current) return;
+      if (e.defaultPrevented || e.altKey || e.ctrlKey || e.metaKey) return;
       const k = e.key.toLowerCase();
+      if (k === 'escape') {
+        e.preventDefault();
+        if (e.repeat) return;
+        if (activeChestModalOpenRef.current) setActiveChestModal(null);
+        else if (buildModeRef.current) setBuildMode(false);
+        else exitWalkMode();
+        return;
+      }
+      if (activeChestModalOpenRef.current || (k === ' ' && e.target instanceof HTMLButtonElement)) return;
       if (['w', 'a', 's', 'd', 'arrowup', 'arrowdown', 'arrowleft', 'arrowright', ' '].includes(k)) {
         e.preventDefault();
         keysRef.current.add(k);
@@ -546,7 +583,9 @@ export const IslandMap3D: React.FC<IslandMap3DProps> = ({ onEnterIsland, onExit 
 
   const exitWalkMode = () => {
     playTap();
+    keysRef.current.clear();
     setWalkMode(false);
+    requestAnimationFrame(()=>walkButton.current?.focus({preventScroll:true}));
     const isNarrow = (mountRef.current?.clientWidth || 600) < 520;
     cameraGoalRef.current = {
       pos: isNarrow ? new THREE.Vector3(0, 50, 64) : new THREE.Vector3(0, 41, 52),
@@ -1273,6 +1312,7 @@ export const IslandMap3D: React.FC<IslandMap3DProps> = ({ onEnterIsland, onExit 
           !inRadarZone && !inQuestZone && projVec.z < 1 && sx > 24 && sx < cw - 24 && sy > minTopY && sy < ch - 36;
         el.style.transform = `translate3d(${sx}px, ${sy}px, 0) translate(-50%, -50%)`;
         el.style.opacity = visible ? '1' : '0';
+        if (el.disabled === visible) el.disabled = !visible;
         el.style.pointerEvents = visible ? 'auto' : 'none';
       });
 
@@ -1334,7 +1374,12 @@ export const IslandMap3D: React.FC<IslandMap3DProps> = ({ onEnterIsland, onExit 
     >
       {/* 3D WebGL Interactive Stage */}
       <div
-        className={`relative w-full select-none overflow-hidden touch-none ${
+        ref={stage}
+        tabIndex={walkMode ? -1 : undefined}
+        role={walkMode ? 'dialog' : undefined}
+        aria-modal={walkMode || undefined}
+        aria-label={walkMode ? '登岛漫游，方向键移动，空格跳跃，按 Esc 退出' : undefined}
+        className={`map-webgl relative w-full select-none overflow-hidden touch-none ${
           walkMode ? 'flex-1 h-full' : 'h-[360px] sm:h-[460px]'
         }`}
       >
@@ -1345,6 +1390,7 @@ export const IslandMap3D: React.FC<IslandMap3DProps> = ({ onEnterIsland, onExit 
           <>
             <button
               type="button"
+              ref={walkButton}
               onClick={enterWalkMode}
               className="btn-tactile absolute top-3 left-3 z-20 inline-flex items-center gap-1.5 px-3.5 py-2 rounded-full bg-[#248F5F] hover:bg-[#1C754D] text-white text-xs sm:text-sm font-black border-2 border-white/90 shadow-lg cursor-pointer"
             >
@@ -1352,11 +1398,11 @@ export const IslandMap3D: React.FC<IslandMap3DProps> = ({ onEnterIsland, onExit 
               <span>登岛漫游</span>
             </button>
 
-            <div className="pointer-events-none absolute bottom-2.5 left-2.5 z-20 inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-[#FFFDF7]/90 backdrop-blur-sm border border-[#E6DFD1] text-[#1F2D3A] text-[10px] sm:text-xs font-extrabold shadow-xs">
+            <div className="map-caption pointer-events-none absolute bottom-2.5 left-2.5 z-20 inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-[#FFFDF7]/90 backdrop-blur-sm border border-[#E6DFD1] text-[#1F2D3A] text-[10px] sm:text-xs font-extrabold shadow-xs">
               <span>🏝️ 7 座主题独立群岛 · 4 座跨海拱桥 + 小帆船畅游</span>
             </div>
 
-            <div className="absolute top-3 right-3 z-20 flex items-center gap-1.5">
+            <div className="map-tools absolute top-3 right-3 z-20 flex items-center gap-1.5">
               <button
                 type="button"
                 onClick={() => {
@@ -1384,7 +1430,7 @@ export const IslandMap3D: React.FC<IslandMap3DProps> = ({ onEnterIsland, onExit 
                   setIsFlying(next);
                   if (next) speakZh('起飞啦！和小兔子绒绒一起环岛飞行看风景！');
                 }}
-                title="一键环岛飞行"
+                title="一键环岛飞行" aria-pressed={isFlying}
                 className={`btn-tactile inline-flex items-center gap-1 px-2.5 sm:px-3 py-1.5 rounded-full text-xs font-extrabold border shadow-sm cursor-pointer ${
                   isFlying
                     ? 'bg-[#248F5F] text-white border-[#248F5F]'
@@ -1410,7 +1456,7 @@ export const IslandMap3D: React.FC<IslandMap3DProps> = ({ onEnterIsland, onExit 
                   playTap();
                   onExit(false);
                 }}
-                title="切换 2D 手绘地图"
+                title="切换 2D 手绘地图" aria-label="切换 2D 手绘地图"
                 className="btn-tactile inline-flex items-center gap-1 px-2.5 py-1.5 rounded-full bg-[#FFFDF7]/92 text-[#526475] border border-[#E6DFD1] text-[11px] font-extrabold shadow-sm cursor-pointer"
               >
                 <MapIcon className="w-3.5 h-3.5" />
@@ -1829,8 +1875,9 @@ export const IslandMap3D: React.FC<IslandMap3DProps> = ({ onEnterIsland, onExit 
 
             {/* Knowledge Treasure Chest Micro-Challenge Modal */}
             {activeChestModal && (
-              <div className="fixed inset-0 z-50 bg-[#1F2D3A]/60 backdrop-blur-xs flex items-center justify-center p-4">
-                <div className="w-full max-w-md bg-[#FFFDF7] rounded-[2rem] p-5 sm:p-6 border-2 border-white shadow-2xl space-y-4 animate-pop-in">
+              <div ref={chest} role="dialog" aria-modal="true" aria-label="知识宝箱" tabIndex={-1}
+                className="fixed inset-0 z-50 bg-[#1F2D3A]/60 backdrop-blur-xs flex overflow-auto p-4">
+                <div className="m-auto w-full max-w-md bg-[#FFFDF7] rounded-[2rem] p-5 sm:p-6 border-2 border-white shadow-2xl space-y-4 animate-pop-in">
                   <div className="flex items-center justify-between gap-2">
                     <span
                       className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-white text-xs font-black"
@@ -1943,7 +1990,7 @@ export const IslandMap3D: React.FC<IslandMap3DProps> = ({ onEnterIsland, onExit 
                   focusLandmark(lm, true);
                 }
               }}
-              aria-label={`探索${lm.name}`}
+              aria-label={`探索${lm.name}`} aria-pressed={isSelected}
               className={`absolute top-0 left-0 z-10 will-change-transform cursor-pointer focus:outline-none ${
                 isSelected ? 'z-20' : ''
               }`}

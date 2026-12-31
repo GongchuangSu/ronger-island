@@ -1,8 +1,5 @@
 @import "tailwindcss";
 
-@media (max-width: 375px) {
-  main { padding-bottom: 3rem; }
-}
 
 :root {
   --bg-page: #FFFDF7;
@@ -55,7 +52,7 @@ body {
   background-color: var(--bg-page);
   color: var(--text-primary);
   font-family: var(--font-ui);
-  font-size: 16px;
+  font-size: 100%;
   line-height: 1.55;
   overflow-x: hidden;
   -webkit-font-smoothing: antialiased;
@@ -196,20 +193,88 @@ ruby.pinyin-ruby.pinyin-accent rt {
 .rongrong-wave .rongrong-paw-r { transform-origin: 86px 104px; animation: rongrongWave 0.65s ease-in-out infinite; }
 .rongrong-eye { transform-origin: center; transform-box: fill-box; animation: rongrongBlink 4.2s ease-in-out infinite; }
 
-/* Respect user reduced motion preference */
+/* Keep the focused item outside the sticky header and the mobile dock. */
+html {
+  scroll-padding-block: calc(4rem + env(safe-area-inset-top)) calc(5rem + env(safe-area-inset-bottom));
+}
+:where(button, a, input, select, textarea, summary, [tabindex]):focus-visible {
+  outline: 3px solid #104e91 !important;
+  outline-offset: 2px;
+  box-shadow: 0 0 0 3px white;
+}
+main:focus { outline: none !important; }
+.skip-link {
+  position: fixed;
+  z-index: 80;
+  inset: 6px auto auto 6px;
+  transform: translateY(-160%);
+  background: white;
+  padding: 12px;
+  border-radius: 1rem;
+}
+.skip-link:focus { transform: none; }
+.app-header, .bottom-links {
+  padding-inline: env(safe-area-inset-left) env(safe-area-inset-right);
+}
+.app-header { padding-top: env(safe-area-inset-top); }
+.app-header button, .bottom-links button, .island-map button, .map-webgl > button, .map-webgl .btn-tactile, .map-webgl [role="dialog"] button,
+.practice-panel button {
+  min-width: 44px;
+  min-height: 44px;
+}
+.app-header button, .bottom-links button { justify-content: center; }
+.app-header button[aria-current=page], .bottom-links button[aria-current=page] {
+  background: #176744;
+  color: white;
+}
+.app-shell { container: shell / inline-size; }
+.app-header, .bottom-links, .island-map, .map-webgl { container-type: inline-size; }
+@container shell (width < 73rem) {
+  .desktop-links { display: none; }
+  .bottom-links { display: block; }
+  main { padding-bottom: calc(4rem + env(safe-area-inset-bottom)); }
+}
+@container (width < 24rem) {
+  .brand-label { display: none; }
+}
+@container (width < 30rem) {
+  .top-row { padding-inline: 6px; }
+  .top-row button { padding-inline: 6px; }
+}
+@container (width < 24rem) {
+  .dock-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+}
+@media (width < 24rem) {
+  html { scroll-padding-bottom: calc(7.5rem + env(safe-area-inset-bottom)); }
+  main { padding-bottom: 4rem; }
+}
+@media (height <= 27rem) {
+  .app-header { position: relative; }
+  html { scroll-padding-top: 8px; }
+}
+.map-pin, .map-avatar { left: var(--pin-x); top: var(--pin-y); }
+.map-stage { min-height: 238px; }
+.map-pin .pin-face { min-height: 44px; }
+@container (width < 36rem) {
+  .map-pin { width: 28%; scale: 1; }
+  .map-avatar { translate: -50% -150%; }
+  .map-avatar.lower-pin { display: none; }
+  .map-avatar > div { scale: 0.7; transform-origin: bottom; }
+  .map-pin, .map-avatar { left: var(--compact-x); top: var(--compact-y); }
+  .map-pin .pin-face { gap: 2px; padding: 3px; }
+  .map-pin .pin-face span:nth-child(2) { font-size: clamp(12px, 0.8rem, 16px); }
+  .pin-face span:last-child:not(:nth-child(2)) { display: none; }
+  .map-tools { top: auto; bottom: 12px; }
+  .map-tools button { justify-content: center; padding-inline: 6px; }
+  .map-caption { display: none; }
+}
+@container (width < 21rem) {
+  .pin-face span:first-child { display: none; }
+}
 @media (prefers-reduced-motion: reduce) {
-  .btn-tactile,
-  .animate-pop-in,
-  .animate-gentle-shake,
-  .rongrong-idle,
-  .rongrong-celebrate,
-  .rongrong-listening .rongrong-ear-l,
-  .rongrong-listening .rongrong-ear-r,
-  .rongrong-speaking .rongrong-mouth,
-  .rongrong-wave .rongrong-paw-r,
-  .rongrong-eye {
+  *, *::before, *::after {
     animation: none !important;
     transition: none !important;
-    transform: none !important;
+    scroll-behavior: auto !important;
   }
 }

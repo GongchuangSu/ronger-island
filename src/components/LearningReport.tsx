@@ -1,3 +1,4 @@
+import { CoursePath } from './CoursePath';
 import { cards, labels, skillName } from '../data/practice';
 import { useApp } from '../store/AppContext';
 import { evidence, followUps, planFor, report } from '../utils/learning';
@@ -34,7 +35,7 @@ export function LearningReport() {
       </label>
     </div>
     <p>{plan.steps.map(s=>skillName(s.subject,s.level,plan.theme.id)).join(' → ')}，计划优先复测 {plan.reviews.length} 题。</p>
-    <p className="text-sm text-[#526475]">开启后，按前七天的表现优先练习薄弱科目。每科至少有 4 条记录才调整，首次独立答对率低于 60% 降一档，达到 90% 升一档。调整范围为 5 至 7 岁。</p>
+    <p className="text-sm text-[#526475]">开启后，按前七天的表现优先练习薄弱科目。自选场景题不参与调档。每科至少有 4 条记录才调整，首次独立答对率低于 60% 降一档，达到 90% 升一档。调整范围为 5 至 7 岁。</p>
     <details className="rounded-2xl bg-slate-50 p-4">
       <summary className="font-bold cursor-pointer">今天为什么这样排？</summary>
       {plan.steps.map(step=>{
@@ -46,6 +47,7 @@ export function LearningReport() {
       })}
       <p className="mt-2 text-sm">先复测待巩固题，等得更久的优先。同一天进入清单的题，优先练近期出错或需要帮助次数更多的。剩余名额用于七日复测，与今日主题重合的题只做一次。</p>
     </details>
+    <CoursePath key={state.dailyQuest.date} />
     <h3 className="font-bold text-lg">近七天练习报告 · 练习 {data.days} 天</h3>
     <div className="grid gap-3 md:grid-cols-3">
       {data.stats.map(s=><div className="bg-[#EFF8F5] rounded-2xl p-4 space-y-1" key={s.subject}>
@@ -95,7 +97,7 @@ export function LearningReport() {
     </div>}
     {data.due.length>0 && <button className="bg-[#18774F] text-white px-5 py-3 font-bold rounded-full"
       onClick={()=>startPractice(data.due)}>开始隔天复测（{data.due.length} 题）</button>}
-    <p className="text-sm text-[#526475]">含今天，每题每天按第一次作答统计。范围包括主题题、汉字听辨与配对、英语听音选图和固定数学选择题。仅保存在本机，保留最近 30 天答题记录和未通过复测的题号。</p>
+    <p className="text-sm text-[#526475]">含今天，每题每天按第一次作答统计。范围包括主题题、场景应用题、汉字听辨与配对、英语听音选图和固定数学选择题。仅保存在本机，保留最近 30 天答题记录和未通过复测的题号。</p>
     <p className="bg-amber-50 p-4 rounded-xl">今日亲子挑战 · {plan.theme.activity}</p>
   </section>;
 }

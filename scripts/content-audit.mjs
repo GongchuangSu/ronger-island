@@ -8,7 +8,7 @@ import { ENCYCLOPEDIA_ENTRIES, ENCYCLOPEDIA_THEMES } from '../src/data/encyclope
 import { BALANCE_PROBLEMS, PATTERN_PROBLEMS, LOGIC_PROBLEMS } from '../src/data/mathData.ts';
 import { BRICK_BLUEPRINTS } from '../src/data/brickBlueprintsData.ts';
 import { validStory } from '../src/utils/storyValidation.ts';
-import { cards, themes } from '../src/data/practice.ts';
+import { cards, themes, applicationId, themeId, subjects, skillName, labels } from '../src/data/practice.ts';
 
 function ids(rows, key='id') {
   const values = new Set(rows.map(row=>row[key]));
@@ -50,16 +50,37 @@ for (const entry of ENCYCLOPEDIA_ENTRIES) {
   assert.equal(entry.quiz.options.filter(o=>o.isCorrect).length,1,entry.title);
 }
 ids(BRICK_BLUEPRINTS);
+const paths = [];
+for (const t of themes) for (const subject of subjects) {
+  const steps = [5,6,7].map(level=>{
+    const base=themeId(t.id,level,subject);
+    const next=cards.get(applicationId(base));
+    assert.equal(cards.get(base)?.subject,subject,base);
+    assert.equal(next?.subject,subject,base);
+    assert.equal(new Set(next.choices).size,3,base);
+    assert.ok(next.choices.includes(next.answer) && next.hint && next.explanation,base);
+    if (next.en && next.audio) assert.ok(AUDIO_MANIFEST['en-US|'+next.audio],next.audio);
+    assert.notDeepEqual([next.prompt,next.visual,next.audio],[cards.get(base).prompt,cards.get(base).visual,cards.get(base).audio],base);
+    return skillName(subject,level,t.id);
+  });
+  paths.push([t.word,labels[subject],...steps]);
+}
+const applications=[...cards.keys()].filter(id=>id.startsWith('apply:'));
+assert.equal(applications.length,paths.length*3);
 const rows = [
   ['汉字主题',islands.size],['汉字及笔顺',HANZI_LIST.length],
   ['英语主题',categories.size],['英语词卡',ENGLISH_WORDS.length],
   ['绘本',BUILTIN_STORIES.length],['绘本页面',BUILTIN_STORIES.flatMap(b=>b.pages).length],
   ['音频映射',Object.keys(AUDIO_MANIFEST).length],['固定数学题',math.length],
   ['跨学科主题',themes.length],['分龄主题题',[...cards.keys()].filter(k=>k.startsWith('theme:')).length],
+  ['场景应用题',applications.length],['分科主题路径',paths.length],
   ['百科条目',ENCYCLOPEDIA_ENTRIES.length],['积木图纸',BRICK_BLUEPRINTS.length],
 ];
 const output = ['# 内置课程清单','','由 `npm run content:update` 从当前课程数据生成。','','| 项目 | 数量 |','|---|---:|',
   ...rows.map(([name,n])=>'| '+name+' | '+n+' |'),'',
+  '## 主题练习路径','','每格包含一道主题题和一道对应的场景应用题。年龄档是起点，实际安排受家长设置和练习记录影响。','',
+  '| 主题 | 科目 | 5 岁档 | 6 岁档 | 7 岁档 |','|---|---|---|---|---|',
+  ...paths.map(row=>'| '+row.join(' | ')+' |'),'',
   '## 百科来源标签','','下表摘自课程数据。具体版次、条目和授权情况仍需人工复核。','',
   ...ENCYCLOPEDIA_ENTRIES.map(e=>'- '+e.title+' · '+e.sourceRef),''].join('\n');
 const path = 'docs/content.md';

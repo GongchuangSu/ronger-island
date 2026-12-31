@@ -14,7 +14,7 @@ export const LIFE_TASKS: LifeTask[] = [
     category: '汉字探索',
     title: '路牌汉字小侦探',
     description: '和爸爸妈妈出门散步时，在路牌、招牌或电梯按钮上找到 3 个你认识的汉字，大声念出来！',
-    parentTip: '把屏幕上认过的字放进真实街景，记忆巩固度会提升 3 倍。',
+    parentTip: '让孩子先找熟悉的字，再猜一猜整块招牌写了什么。',
   },
   {
     id: 'lt-2',
@@ -38,14 +38,14 @@ export const LIFE_TASKS: LifeTask[] = [
     category: '护眼观察',
     title: '远眺寻宝 20 秒',
     description: '放下屏幕站到窗边，往最远处看 20 秒，找出窗外 3 个绿色的东西并形容它们的形状！',
-    parentTip: '遵循眼科 20-20-20 法则，顺便锻炼孩子的口头表达力。',
+    parentTip: '轮流描述窗外的东西，请对方猜猜说的是哪一个。',
   },
   {
     id: 'lt-5',
     emoji: '🍎',
     category: '生活数学',
     title: '水果公平分一分（移多补少）',
-    description: '把家里的几颗小番茄、葡萄或饼干分成两堆不一样多的，动动脑筋怎么移动让两堆一样多？',
+    description: '把家里的 6 块饼干分成两堆不一样多的，动动脑筋怎么移动让两堆一样多？',
     parentTip: '动手摆实物是理解一年级奥数“移多补少”最直观的方式。',
   },
   {
@@ -54,14 +54,14 @@ export const LIFE_TASKS: LifeTask[] = [
     category: '汉字探索',
     title: '给玩具当一回小老师',
     description: '选一只喜欢的毛绒玩具，拿出纸和笔，教它写今天在汉字岛新学的 1 个汉字！',
-    parentTip: '费曼学习法：能把刚学的笔顺和顺口溜讲给玩具听，说明真正掌握了。',
+    parentTip: '请孩子边写边讲，忘了哪一笔就一起查一查。',
   },
   {
     id: 'lt-7',
     emoji: '🧭',
     category: '汉字探索',
     title: '找一找家里的东南西北',
-    description: '问问爸爸妈妈早上太阳从哪扇窗户照进来，那是东方！顺便认一认家里的西、南、北方向。',
+    description: '和家人用指南针找出东方，再指一指西、南、北分别在哪边。',
     parentTip: '空间方位感对一年级数学看图题和阅读理解都很重要。',
   },
   {
@@ -74,7 +74,7 @@ export const LIFE_TASKS: LifeTask[] = [
   },
 ];
 
-export function getTodayLifeTask(): LifeTask {
-  const dayNum = Math.floor(Date.now() / (24 * 60 * 60 * 1000));
-  return LIFE_TASKS[dayNum % LIFE_TASKS.length];
+export function getTodayLifeTask(date: string): LifeTask {
+  const dayNum = Math.floor(Date.parse(date) / (24 * 60 * 60 * 1000));
+  return LIFE_TASKS[((dayNum % LIFE_TASKS.length) + LIFE_TASKS.length) % LIFE_TASKS.length];
 }

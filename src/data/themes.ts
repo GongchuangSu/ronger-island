@@ -27,3 +27,7 @@ export function skillName(subject:Subject, level:Level, id:string) {
 export function themeId(id:string, level:Level, subject:Subject) {
   return ['theme', id, level, subject].join(':');
 }
+
+export function applicationId(source:string) {
+  return source.replace(/^theme:/,'apply:');
+}

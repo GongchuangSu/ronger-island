@@ -903,3 +903,293 @@ test('接触词卡不算听辨掌握，非主题题家长帮助跨刷新保留�
   await page.getByText('查看逐题依据').click();
   await page.getByText('在帮助下答对',{exact:true}).waitFor();
 });
+
+async function checkTargets(locator, context) {
+  const boxes = await locator.evaluateAll(elements=>elements.map(el=>{
+    const {x,y,right,bottom,width,height}=el.getBoundingClientRect();
+    return {x,y,right,bottom,width,height,name:el.ariaLabel||el.innerText||el.title,viewport:innerWidth};
+  }).filter(b=>b.width && b.height));
+  assert.ok(boxes.length,context);
+  for(const [index,b] of boxes.entries()) {
+    assert.ok(b.width>=43.99 && b.height>=43.99 && b.x>=-0.1 && b.right<=b.viewport+0.1,
+      context+JSON.stringify(b));
+    for(const a of boxes.slice(0,index)) {
+      assert.ok(a.right<=b.x+0.1 || b.right<=a.x+0.1 || a.bottom<=b.y+0.1 || b.bottom<=a.y+0.1,
+        context+JSON.stringify([a,b]));
+    }
+  }
+}
+
+test('触控检查覆盖横屏、小屏、大字号、平面地图和导航，减少动效时不闪烁',async t=>{
+  const page=await openApp(t);
+  await page.emulateMedia({reducedMotion:'reduce'});
+  for(const [width,height,size] of [[320,568,16],[375,667,16],[390,844,16],[667,320,16],
+    [768,1024,16],[1024,768,16],[1280,780,16],[1440,810,16],[320,640,20],[390,844,24],[1280,800,24]]) {
+    await page.setViewportSize({width,height});
+    await page.evaluate(n=>document.documentElement.style.fontSize=n+'px',size);
+    const context=width+'×'+height+' font '+size;
+    assert.equal(await page.getByRole('navigation').getByRole('button').count(),8,context);
+    await checkTargets(page.locator('header button, nav[aria-label="移动端导航"] button'),context);
+    await checkTargets(page.locator('.island-map button'),context);
+    assert.equal(await page.getByRole('button',{name:/^探索/,pressed:true}).count(),1);
+  }
+  assert.equal(await page.locator('.island-map').evaluate(el=>el.getAnimations({subtree:true}).length),0);
+  await button(page,'探索思维数学岛').click();
+  assert.equal(await button(page,'探索思维数学岛').getAttribute('aria-pressed'),'true');
+  await button(page,'探索思维数学岛').click();
+  await button(page,/魔法天平/).waitFor();
+  assert.equal(await button(page,'数学岛').getAttribute('aria-current'),'page');
+});
+
+test('键盘跳过导航、进入练习、提交后聚焦下一步并连续完成三站',async t=>{
+  const page=await openApp(t);
+  const key=k=>page.keyboard.press(k);
+  await key('Tab');
+  assert.equal(await page.evaluate(()=>document.activeElement.innerText),'跳到主要内容');
+  await key('Enter');
+  await page.locator('main:focus').waitFor();
+  await key('Tab');
+  await page.getByRole('button',{name:'开启今天的岛屿探险'}).and(page.locator(':focus')).waitFor();
+  await key('Enter');
+  const plan=planFor({...DEFAULT_STATE,dailyQuest:{...DEFAULT_STATE.dailyQuest,date:todayKey()}});
+  for(const id of plan.ids) {
+    const card=cards.get(id);
+    await page.locator('main h2:focus').waitFor();
+    assert.equal(await page.locator('main h2').innerText(),card.prompt);
+    await checkTargets(page.locator('.practice-panel button'),id);
+    for(let n=0;n<9 && !(await button(page,card.answer).evaluate(b=>b===document.activeElement));n++) await key('Tab');
+    assert.ok(await button(page,card.answer).evaluate(b=>b===document.activeElement));
+    await key('Enter');
+    await page.locator('.practice-panel button:focus').filter({hasText:/下一题|完成练习/}).waitFor();
+    await key('Enter');
+  }
+  await page.locator('main h2:focus').filter({hasText:'这轮练习完成啦'}).waitFor();
+  assert.ok((await state(page)).learning.history.every(row=>row.result==='right'));
+});
+
+test('关闭练习自动朗读后可手动重播，文字辅助收起和刷新后依然算提示',async t=>{
+  const page=await openApp(t);
+  const id='word:fish';
+  await seedPractice(page,(s,ago)=>{s.learning=attempt(undefined,ago(1),id,false,false);});
+  await parents(page);
+  await page.getByLabel('每日计划和复测自动朗读').uncheck();
+  await page.reload();
+  await page.evaluate(()=>{
+    window.reads=[];
+    HTMLMediaElement.prototype.play=async function(){window.reads.push(this.src);};
+    speechSynthesis.speak=u=>window.reads.push(u.text);
+  });
+  await button(page,'先复习 1 题').click();
+  await button(page,/听不清/).waitFor();
+  assert.deepEqual(await page.evaluate(()=>window.reads),[]);
+  await button(page,/再听一遍/).click();
+  await page.waitForFunction(()=>window.reads.length===1);
+  assert.equal(await page.getByText(cards.get(id).audio,{exact:true}).count(),0);
+  await button(page,/听不清/).click();
+  await page.getByText(cards.get(id).audio,{exact:true}).waitFor();
+  await button(page,'收起文字').click();
+  await page.reload();
+  await button(page,'先复习 1 题').click();
+  await button(page,cards.get(id).answer).click();
+  await button(page,'下一题').waitFor();
+  const s=await state(page);
+  assert.equal(s.settings.readPracticeAloud,false);
+  assert.equal(s.learning.history.at(-1).result,'help');
+  assert.equal(s.learning.pending[id],s.dailyQuest.date);
+});
+
+test('漫游工具在小屏可点，键盘焦点不进入背景，空格和 Esc 都可退出',async t=>{
+  const page=await openApp(t,[],true);
+  if (!await page.evaluate(()=>!!document.createElement('canvas').getContext('webgl2'))) {
+    t.skip('没有 WebGL 2');
+    return;
+  }
+  page.setDefaultTimeout(16000);
+  await page.setViewportSize({width:320,height:640});
+  await button(page,'开启 3D 漫游').click();
+  const enter=button(page,'登岛漫游');
+  await enter.waitFor();
+  await checkTargets(page.locator('.map-tools button, .map-webgl > button:has-text("登岛漫游")'),'漫游工具');
+  const walk=page.getByRole('dialog',{name:/登岛漫游/});
+  for(const key of ['Space','Escape']) {
+    await enter.click();
+    await walk.waitFor();
+    assert.ok(await walk.evaluate(el=>el===document.activeElement));
+    assert.ok(await walk.evaluate(el=>{
+      document.querySelector('header button').focus();
+      return el===document.activeElement;
+    }));
+    await page.keyboard.press('Tab');
+    await walk.getByRole('button',{name:/退出/}).and(page.locator(':focus')).waitFor();
+    await page.keyboard.press(key);
+    await walk.waitFor({state:'detached'});
+    await enter.and(page.locator(':focus')).waitFor();
+    await button(page,'家长中心').waitFor();
+  }
+});
+
+test('分龄路径跨主题选课，从原题切到场景题不误发星，刷新后报告区分提示与独立作答',async t=>{
+  const page=await openApp(t);
+  const btn=name=>button(page,name);
+  await parents(page);
+  await page.getByText('查看分龄路径，选一道练习').click();
+  await page.getByLabel('选择主题').selectOption('fish');
+  await btn('英语7岁档练主题题').click();
+  await btn(cards.get('theme:fish:7:english').answer).click();
+  await btn('完成练习').click();
+  const original=await state(page);
+  assert.ok(!original.dailyQuest.storyOrEnglishDone);
+  await btn('换个场景试试（1 题）').click();
+  const app=cards.get('apply:fish:7:english');
+  await page.getByText(app.visual,{exact:true}).waitFor();
+  await btn(/看提示/).click();
+  await btn(app.answer).click();
+  await btn('完成练习').click();
+  assert.equal(await btn(/换个场景试试/).count(),0);
+  const s=await state(page);
+  assert.equal(s.stars,12);
+  assert.equal(s.dailyQuest.storyOrEnglishDone,false);
+  assert.equal(s.settings.age,original.settings.age);
+  assert.equal(s.learning.history.at(-1).paired,true);
+  assert.equal(s.learning.pending['apply:fish:7:english'],s.dailyQuest.date);
+  await page.reload();
+  await parents(page);
+  await page.getByText(/场景题独立答对 0\/1，帮助下答对 1/).waitFor();
+});
+
+test('场景挑战断网刷新可续做，同日做完不会重复安排，宝箱仍只领一次',async t=>{
+  const page=await openApp(t);
+  const btn=name=>button(page,name);
+  await parents(page);
+  await page.getByText('首页已可离线启动').waitFor({timeout:20000});
+  const s=await seedPractice(page,(s)=>{
+    for(const step of planFor(s).steps) s.learning=attempt(s.learning,s.dailyQuest.date,step.id,true,false);
+    Object.assign(s.dailyQuest,{hanziDone:true,mathDone:true,storyOrEnglishDone:true});
+  });
+  await btn('换个场景试试（3 题）').waitFor();
+  const failedAudio=[];
+  page.on('requestfailed',r=>{ if (r.url().endsWith('.m4a')) failedAudio.push(r.url()); });
+  await page.context().setOffline(true);
+  await page.reload();
+  await btn('打开今日大宝箱 (+10 星)').click();
+  await btn('换个场景试试（3 题）').click();
+  for(const [i,step] of planFor(s).steps.entries()) {
+    const card=cards.get(step.id.replace('theme:','apply:'));
+    await page.getByText(card.prompt,{exact:true}).waitFor();
+    await btn(card.answer).click();
+    if(i===0) {
+      await btn('下一题').waitFor();
+      await page.reload();
+      await btn('换个场景试试（2 题）').click();
+    } else await btn(i===2?'完成练习':'下一题').click();
+  }
+  await btn('结束练习，回首页').click();
+  await btn('去萌宠小屋奖励绒绒').waitFor();
+  assert.equal(await btn(/换个场景试试/).count(),0);
+  const result=await state(page);
+  assert.equal(result.stars,22);
+  assert.equal(result.learning.history.filter(a=>a.paired).length,3);
+  assert.deepEqual(failedAudio,[]);
+});
+
+test('倒推题首次答错后只建议加法基础题，订正不能解锁当前场景题',async t=>{
+  const page=await openApp(t);
+  const btn=name=>button(page,name);
+  async function chooseMoon() {
+    await parents(page);
+    await page.getByText('查看分龄路径，选一道练习').click();
+    await page.getByLabel('选择主题').selectOption('moon');
+  }
+  await chooseMoon();
+  await btn('数学7岁档练主题题').click();
+  const card=cards.get('theme:moon:7:math');
+  await btn(card.choices.find(c=>c!==card.answer)).click();
+  await btn(card.answer).click();
+  await btn('完成练习').click();
+  assert.equal(await btn(/换个场景试试/).count(),0);
+  await chooseMoon();
+  await btn(/先练基础 · 贴纸加法/).click();
+  await page.getByText(cards.get('theme:sun:6:math').prompt,{exact:true}).waitFor();
+});
+
+test('首页首屏露出七个岛，今日路线在小屏纵排、桌面与地图并排',async t=>{
+  const page=await openApp(t);
+  await page.emulateMedia({reducedMotion:'reduce'});
+  await page.locator('.journey-start').waitFor();
+  const nav=await page.locator('nav[aria-label="移动端导航"]').boundingBox();
+  const pins=await page.locator('.map-pin').evaluateAll(nodes=>nodes.map(n=>n.getBoundingClientRect().bottom));
+  assert.equal(pins.length,7);
+  assert.ok(Math.max(...pins)<=nav.y);
+  assert.ok(await page.evaluate(()=>document.documentElement.scrollHeight<2*innerHeight));
+  for(const width of [320,390,768,1024,1280]) {
+    await page.setViewportSize({width,height:844});
+    await checkTargets(page.locator('.journey button'),'今日路线 '+width);
+    const route=await page.locator('.journey').boundingBox();
+    const map=await page.locator('.free-explore').boundingBox();
+    assert.ok(width>=1024 ? route.x+route.width<=map.x : route.y+route.height<=map.y);
+  }
+});
+
+test('帮我选一轮遍历七岛，确认后才进入，不额外发星',async t=>{
+  const page=await openApp(t);
+  const current=()=>page.locator('.map-pin[aria-pressed=true]').getAttribute('aria-label');
+  const seen=new Set([await current()]);
+  for(let i=0;i<6;i++) {
+    await button(page,'帮我选').click();
+    seen.add(await current());
+  }
+  assert.equal(seen.size,7);
+  if(await current()!=='探索思维数学岛') await button(page,'探索思维数学岛').click();
+  await button(page,'进入数学岛').click();
+  await button(page,/魔法天平/).waitFor();
+  assert.equal((await state(page)).stars,12);
+});
+
+test('自主选站后订正、续练和提示分别反馈，进度和宝箱跨刷新保持',async t=>{
+  const page=await openApp(t);
+  const btn=name=>button(page,name);
+  const s=await seedPractice(page,()=>{});
+  const {steps}=planFor(s);
+  const math=cards.get(steps.find(step=>step.subject==='math').id);
+  const [first,last]=steps.filter(step=>step.subject!=='math').map(step=>cards.get(step.id));
+  await page.locator('.route-stop[data-subject=math]').click();
+  const progress=page.getByRole('progressbar',{name:'本轮已完成'});
+  const note=page.locator('.answer-note');
+  await btn(math.choices.find(v=>v!==math.answer)).click();
+  assert.match(await note.innerText(),/再想一想/);
+  assert.equal(await progress.getAttribute('aria-valuenow'),'0');
+  await btn(math.answer).click();
+  assert.match(await note.innerText(),/订正成功/);
+  assert.equal(await progress.getAttribute('aria-valuenow'),'1');
+  await btn('完成练习').click();
+  await btn('继续剩下的 2 站').click();
+  assert.equal(await progress.getAttribute('aria-valuemax'),'2');
+  await btn(first.answer).click();
+  assert.match(await note.innerText(),/自己答对啦/);
+  await btn('下一题').click();
+  await btn(/看提示/).click();
+  await btn(last.answer).click();
+  assert.match(await note.innerText(),/在帮助下完成/);
+  await btn('完成练习').click();
+  assert.match(await page.locator('.round-score').innerText(),/1 \/ 2/);
+  await btn('打开今日大宝箱 (+10 星)').click();
+  await btn('结束练习，回首页').click();
+  await page.reload();
+  await page.locator('.stop-done').first().waitFor();
+  assert.equal(await page.locator('.stop-done').count(),3);
+  assert.equal(await btn('打开今日大宝箱 (+10 星)').count(),0);
+  assert.equal((await state(page)).stars,s.stars+10);
+});
+
+test('薄弱学科排在首站，地图同步选中，主按钮优先进入复测',async t=>{
+  const page=await openApp(t);
+  const s=await seedPractice(page,(s,ago)=>{
+    for(let i=1;i<=4;i++) s.learning=attempt(s.learning,ago(1),'math:bal-'+i,false,false);
+  });
+  const first=page.locator('.route-stop').first();
+  assert.equal(await first.getAttribute('data-subject'),'math');
+  assert.equal(await first.getAttribute('aria-current'),'step');
+  assert.equal(await button(page,'探索思维数学岛').getAttribute('aria-pressed'),'true');
+  await button(page,'先复习 2 题').click();
+  await page.getByText(cards.get(planFor(s).reviews[0]).prompt,{exact:true}).waitFor();
+});

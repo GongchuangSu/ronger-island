@@ -260,11 +260,16 @@ export function speak(
     }
   }
 
-  // 1. Prefer static pre-generated AAC audio clip (100% WeChat / iOS / Android compatible!)
+  // Keep online playback synchronous with the user gesture.
   const manifestFile = clips[`${lang}|${cleanText}`];
   const audio = manifestFile ? getSharedAudio() : null;
 
-  if (manifestFile && audio) {
+  if (!manifestFile || !audio) {
+    speakViaWebSpeech(cleanText, lang, mySeq, options);
+    return;
+  }
+  const src = assetUrl(`/audio/${manifestFile}`);
+  const playClip = () => {
     setBgmDucked(true);
     let finished = false;
     const done = (notifyCaller: boolean) => {
@@ -279,7 +284,7 @@ export function speak(
       }
     };
 
-    audio.src = assetUrl(`/audio/${manifestFile}`);
+    audio.src = src;
     audio.playbackRate = (options?.rate ?? globalSpeechRate) < 0.85 ? 0.88 : 1.0;
     audio.onplaying = () => {
       if (mySeq === speakSeq) options?.onStart?.();
@@ -305,11 +310,23 @@ export function speak(
         speakViaWebSpeech(cleanText, lang, mySeq, options);
       }
     });
+  };
+  if (navigator.onLine !== false) {
+    playClip();
     return;
   }
-
-  // 2. Dynamic text fallback (e.g. AI-generated custom story)
-  speakViaWebSpeech(cleanText, lang, mySeq, options);
+  // The offline shell contains the index but not the optional audio pack.
+  // A new question or a background transition can cancel a pending lookup.
+  const offline = async () => {
+    let cached = false;
+    try {
+      cached = !!navigator.serviceWorker?.controller && !!(await window.caches.match(src));
+    } catch { /* Storage may be unavailable in private browsing. */ }
+    if (mySeq !== speakSeq || isPaused()) return;
+    if (cached) playClip();
+    else speakViaWebSpeech(cleanText, lang, mySeq, options);
+  };
+  void offline();
 }
 
 export function speakZh(text: string, options?: { rate?: number; onStart?: () => void; onEnd?: () => void }) {

@@ -232,7 +232,7 @@ export const BrickIsland: React.FC<{ onUnavailable: () => void }> = ({ onUnavail
       bpBtnRefs.current[bp.id]?.scrollIntoView({
         inline: 'center',
         block: 'nearest',
-        behavior: 'smooth',
+        behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth',
       });
     }, 30);
     if (speak) speakZh(bp.introSpeech);
