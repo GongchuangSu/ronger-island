@@ -331,42 +331,87 @@ export function buildBrickBaseplate(
  * Zero extra WebGL context churn; cached by `${color}|${rot}`!
  */
 let thumbRenderer: THREE.WebGLRenderer | null = null;
+let thumbShadowTex: THREE.CanvasTexture | null = null;
 const thumbCache = new Map<string, Record<BrickShapeId, string>>();
+
+function getSoftShadowTexture(): THREE.CanvasTexture | null {
+  if (thumbShadowTex) return thumbShadowTex;
+  if (typeof document === 'undefined') return null;
+  const c = document.createElement('canvas');
+  c.width = 64;
+  c.height = 64;
+  const ctx = c.getContext('2d');
+  if (!ctx) return null;
+  const g = ctx.createRadialGradient(32, 32, 4, 32, 32, 30);
+  g.addColorStop(0, 'rgba(15, 23, 42, 0.24)');
+  g.addColorStop(0.55, 'rgba(15, 23, 42, 0.10)');
+  g.addColorStop(1, 'rgba(15, 23, 42, 0)');
+  ctx.fillStyle = g;
+  ctx.fillRect(0, 0, 64, 64);
+  thumbShadowTex = new THREE.CanvasTexture(c);
+  return thumbShadowTex;
+}
 
 export function renderBrickShapeThumbnails(
   color: string,
   rot: BrickRotation = 0
 ): Record<BrickShapeId, string> {
-  const cacheKey = `${color.toLowerCase()}|${rot}`;
+  const cacheKey = `v2|${color.toLowerCase()}|${rot}`;
   const cached = thumbCache.get(cacheKey);
   if (cached) return cached;
 
   const result = {} as Record<BrickShapeId, string>;
   try {
+    const W = 240;
+    const H = 176;
+    const aspect = W / H;
+
     if (!thumbRenderer) {
       thumbRenderer = new THREE.WebGLRenderer({
         antialias: true,
         alpha: true,
         preserveDrawingBuffer: true,
       });
-      thumbRenderer.setSize(128, 128);
+      thumbRenderer.setSize(W, H);
       thumbRenderer.setPixelRatio(1);
       thumbRenderer.setClearColor(0x000000, 0);
       thumbRenderer.toneMapping = THREE.ACESFilmicToneMapping;
-      thumbRenderer.toneMappingExposure = 1.15;
+      thumbRenderer.toneMappingExposure = 1.18;
     }
 
     const scene = new THREE.Scene();
-    const hemi = new THREE.HemisphereLight('#FFFFFF', '#CBD5E1', 1.25);
+    const hemi = new THREE.HemisphereLight('#FFFFFF', '#D6E0EC', 1.38);
     scene.add(hemi);
-    const keyLight = new THREE.DirectionalLight('#FFF7E0', 1.4);
-    keyLight.position.set(4, 7, 5);
+    const keyLight = new THREE.DirectionalLight('#FFFBF0', 1.48);
+    keyLight.position.set(4.5, 8.5, 5.5);
     scene.add(keyLight);
-    const rimLight = new THREE.DirectionalLight('#BFDBFE', 0.65);
-    rimLight.position.set(-5, 3, -4);
+    const fillLight = new THREE.DirectionalLight('#E0F2FE', 0.72);
+    fillLight.position.set(-6, 4.5, 3);
+    scene.add(fillLight);
+    const rimLight = new THREE.DirectionalLight('#FFFFFF', 0.55);
+    rimLight.position.set(-3, 5, -6);
     scene.add(rimLight);
 
-    const camera = new THREE.PerspectiveCamera(34, 1, 0.1, 40);
+    const fov = 30;
+    const camera = new THREE.PerspectiveCamera(fov, aspect, 0.1, 40);
+    const camDir = new THREE.Vector3(0.76, 0.62, 0.92).normalize();
+    const tanHalfV = Math.tan(THREE.MathUtils.degToRad(fov / 2));
+    const tanHalfH = tanHalfV * aspect;
+
+    // Soft studio contact shadow underneath each brick
+    const shadowTex = getSoftShadowTexture();
+    const shadowMat = shadowTex
+      ? new THREE.MeshBasicMaterial({ map: shadowTex, transparent: true, depthWrite: false })
+      : null;
+    const shadowGeo = new THREE.PlaneGeometry(1, 1);
+    shadowGeo.rotateX(-Math.PI / 2);
+    const shadowMesh = shadowMat ? new THREE.Mesh(shadowGeo, shadowMat) : null;
+    if (shadowMesh) scene.add(shadowMesh);
+
+    // Build basis vectors perpendicular to camera view direction for tight projection framing
+    const worldUp = new THREE.Vector3(0, 1, 0);
+    const camRight = new THREE.Vector3().crossVectors(worldUp, camDir).normalize();
+    const camUp = new THREE.Vector3().crossVectors(camDir, camRight).normalize();
 
     for (const meta of BRICK_SHAPES) {
       const obj = buildBrickObject({
@@ -377,7 +422,7 @@ export function renderBrickShapeThumbnails(
         color,
         rot,
       });
-      // Center bounding box cleanly in frame
+
       const box = new THREE.Box3().setFromObject(obj);
       const center = new THREE.Vector3();
       const size = new THREE.Vector3();
@@ -386,16 +431,44 @@ export function renderBrickShapeThumbnails(
       obj.position.sub(center);
       scene.add(obj);
 
-      const maxDim = Math.max(size.x * 0.86, size.y, size.z * 0.86, 1.12);
-      const dist = maxDim * 1.82;
-      camera.position.set(dist * 0.78, dist * 0.68, dist * 0.88);
-      camera.lookAt(0, -0.04, 0);
+      if (shadowMesh) {
+        shadowMesh.position.set(0, -size.y * 0.5 - 0.04, 0);
+        shadowMesh.scale.set(size.x * 1.45 + 0.35, 1, size.z * 1.45 + 0.35);
+      }
+
+      // Project all 8 corners of the centered bounding box onto camera Right/Up axes
+      const hx = size.x * 0.5;
+      const hy = size.y * 0.5;
+      const hz = size.z * 0.5;
+      let maxProjX = 0;
+      let maxProjY = 0;
+      const corner = new THREE.Vector3();
+      for (const sx of [-1, 1]) {
+        for (const sy of [-1, 1]) {
+          for (const sz of [-1, 1]) {
+            corner.set(sx * hx, sy * hy, sz * hz);
+            maxProjX = Math.max(maxProjX, Math.abs(corner.dot(camRight)));
+            maxProjY = Math.max(maxProjY, Math.abs(corner.dot(camUp)));
+          }
+        }
+      }
+
+      // Harmonious visual scale across tiny 1x1 bricks and wide 3x1 / arch bricks!
+      const fitDistX = Math.max(maxProjX, 0.72) / tanHalfH;
+      const fitDistY = Math.max(maxProjY, 0.64) / tanHalfV;
+      const dist = Math.max(fitDistX, fitDistY) * 1.24 + Math.max(hx, hy, hz) * 0.32;
+
+      camera.position.copy(camDir).multiplyScalar(dist);
+      camera.lookAt(0, -0.05, 0);
 
       thumbRenderer.clear();
       thumbRenderer.render(scene, camera);
       result[meta.id] = thumbRenderer.domElement.toDataURL('image/png');
       scene.remove(obj);
     }
+
+    shadowGeo.dispose();
+    shadowMat?.dispose();
 
     if (thumbCache.size > 40) {
       const firstKey = thumbCache.keys().next().value;

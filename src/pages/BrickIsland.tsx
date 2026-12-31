@@ -2,10 +2,6 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import {
-  ArrowDown,
-  ArrowLeft,
-  ArrowRight,
-  ArrowUp,
   Blocks,
   BookOpen,
   Camera,
@@ -2706,13 +2702,13 @@ export const BrickIsland: React.FC = () => {
                                   : 'bg-white border-[#E6DFD1] text-[#1F2D3A] hover:border-[#248F5F]/60'
                             }`}
                           >
-                            <span className="w-8 h-8 rounded-xl bg-gradient-to-b from-[#E5F3FF] to-[#F7FBFF] border border-[#D8EAFB] flex items-center justify-center shrink-0 overflow-hidden">
+                            <span className="w-10 h-8 rounded-xl bg-gradient-to-b from-[#FFFFFF] to-[#F5EFE2] border border-[#EAE3D4] flex items-center justify-center shrink-0 overflow-hidden px-0.5">
                               {part.thumb ? (
                                 <img
                                   src={part.thumb}
                                   alt={getShapeName(part.shape)}
                                   draggable={false}
-                                  className="w-7 h-7 object-contain drop-shadow-[0_2px_2px_rgba(15,23,42,0.2)]"
+                                  className="w-full h-full object-contain"
                                 />
                               ) : (
                                 <span
@@ -3103,90 +3099,79 @@ export const BrickIsland: React.FC = () => {
               </div>
             </div>
 
-            {/* Directional Micro-Nudge Row when a Brick is Selected (great for placing chimneys on wide roofs!) */}
-            {selectedBrick && (
-              <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 rounded-2xl bg-[#EEF8FF] border border-[#BAE6FD]">
-                <span className="text-xs font-black text-[#0369A1]">
-                  🎯 精调选中积木位置（也可直接拖动或换色）：
-                </span>
-                <div className="flex items-center gap-1.5">
-                  {(
-                    [
-                      [-1, 0, '左移一格', <ArrowLeft key="l" className="w-4 h-4" />],
-                      [0, -1, '后移一格', <ArrowUp key="u" className="w-4 h-4" />],
-                      [0, 1, '前移一格', <ArrowDown key="d" className="w-4 h-4" />],
-                      [1, 0, '右移一格', <ArrowRight key="r" className="w-4 h-4" />],
-                    ] as [number, number, string, React.ReactNode][]
-                  ).map(([dx, dz, label, icon]) => (
-                    <button
-                      key={label}
-                      type="button"
-                      onClick={() => nudgeSelectedBrick(dx, dz)}
-                      aria-label={label}
-                      title={label}
-                      className="btn-tactile w-9 h-9 rounded-xl bg-white border border-[#BAE6FD] text-[#0284C7] hover:bg-[#E0F2FE] inline-flex items-center justify-center shadow-2xs cursor-pointer"
-                    >
-                      {icon}
-                    </button>
-                  ))}
-                </div>
-              </div>
-            )}
+            {/* Compact Single-Line Friendly Context Hint (replaces crowded nudge bar; keyboard arrows still nudge on desktop!) */}
+            <div
+              className={`flex items-center gap-2 px-3 py-1.5 rounded-xl text-xs font-bold border leading-snug transition-colors ${
+                selectedBrick
+                  ? 'bg-[#F0F9FF] border-[#BAE6FD] text-[#0369A1]'
+                  : 'bg-[#F8F5EE] border-[#EDE6D6] text-[#526475]'
+              }`}
+            >
+              <span>
+                {selectedBrick ? (
+                  <>
+                    ✨ 已选中「{getShapeName(selectedBrick.shape)}」：直接拖动换位 · 点色盘换色 · 上方悬浮条旋转/复制/叠放
+                    <span className="hidden sm:inline"> · 方向键可微调</span>
+                  </>
+                ) : freeTool === 'select' ? (
+                  '👆 选/改模式：轻点积木选中编辑，按住直接拖动换位'
+                ) : (
+                  '🧱 点空底板放置 · 点积木选中旋转/换色 · 长按下方拖入画布'
+                )}
+              </span>
+            </div>
 
-            {/* 8 Real 3D Isometric Brick Shapes Picker (Tap or Long-Press & Drag onto Board!) */}
-            <div className="space-y-1.5">
-              <div className="flex items-center justify-between gap-2 text-[11px] font-extrabold text-[#64748B]">
-                <span>
-                  {selectedBrick
-                    ? '✨ 已选中场上积木：点画布下方「旋转/叠放」，直接拖动它换位，或点色盘立即换色！'
-                    : freeTool === 'select'
-                      ? '👆 选/改模式：轻点积木选中旋转，直接按住拖动移位（点空白处不会误放积木）'
-                      : '选立体形状（轻点空底板放置 · 点已有积木选中旋转/编辑 · 长按拖放）'}
-                </span>
-              </div>
-              <div className="grid grid-cols-4 sm:grid-cols-8 gap-1.5">
-                {BRICK_SHAPES.map((sh) => {
-                  const active = selectedShape === sh.id && freeTool === 'build';
-                  const thumb = shapeThumbs[sh.id];
-                  return (
-                    <button
-                      key={sh.id}
-                      type="button"
-                      onPointerDown={(e) => handleShapePointerDown(sh.id, e)}
-                      onContextMenu={(e) => e.preventDefault()}
-                      style={{ WebkitTouchCallout: 'none' }}
-                      onClick={() => {
-                        if (suppressShapeClickRef.current) return;
-                        playTap();
-                        setFreeTool('build');
-                        setSelectedShape(sh.id);
-                        setSelectedBrickId(null);
-                      }}
-                      className={`btn-tactile touch-none select-none flex flex-col items-center justify-center py-1.5 px-1 rounded-2xl border-2 cursor-grab active:cursor-grabbing transition ${
+            {/* 8 Studio-Rendered 3D Isometric Brick Showcase Cards */}
+            <div className="grid grid-cols-4 sm:grid-cols-8 gap-2">
+              {BRICK_SHAPES.map((sh) => {
+                const active = selectedShape === sh.id && freeTool === 'build';
+                const thumb = shapeThumbs[sh.id];
+                return (
+                  <button
+                    key={sh.id}
+                    type="button"
+                    onPointerDown={(e) => handleShapePointerDown(sh.id, e)}
+                    onContextMenu={(e) => e.preventDefault()}
+                    style={{ WebkitTouchCallout: 'none' }}
+                    onClick={() => {
+                      if (suppressShapeClickRef.current) return;
+                      playTap();
+                      setFreeTool('build');
+                      setSelectedShape(sh.id);
+                      setSelectedBrickId(null);
+                    }}
+                    className={`btn-tactile group touch-none select-none flex flex-col items-center justify-between pt-2 pb-2 px-1.5 rounded-2xl border-2 cursor-grab active:cursor-grabbing transition-all ${
+                      active
+                        ? 'bg-gradient-to-b from-[#F2FBF6] to-[#E2F5EB] border-[#248F5F] shadow-sm'
+                        : 'bg-gradient-to-b from-[#FFFFFF] via-[#FDFBF6] to-[#F5EFE2] border-[#EAE3D4] hover:border-[#248F5F]/50 hover:shadow-xs'
+                    }`}
+                  >
+                    <div className="w-full h-12 sm:h-14 flex items-center justify-center pointer-events-none">
+                      {thumb ? (
+                        <img
+                          src={thumb}
+                          alt={sh.name}
+                          draggable={false}
+                          className={`w-full h-full object-contain select-none pointer-events-none transition-transform duration-150 ${
+                            active ? 'scale-105' : 'group-hover:scale-105'
+                          }`}
+                        />
+                      ) : (
+                        <span className="text-2xl leading-none">{sh.emoji}</span>
+                      )}
+                    </div>
+                    <span
+                      className={`mt-1 px-2 py-0.5 rounded-full text-[11px] font-black whitespace-nowrap pointer-events-none transition-colors ${
                         active
-                          ? 'bg-[#ECF9F2] border-[#248F5F] shadow-sm ring-2 ring-[#248F5F]/25'
-                          : 'bg-white border-[#EDE6D6] hover:border-[#248F5F]/45'
+                          ? 'bg-[#248F5F] text-white'
+                          : 'text-[#334656]'
                       }`}
                     >
-                      <div className="w-11 h-11 sm:w-12 sm:h-12 rounded-xl bg-gradient-to-b from-[#E5F3FF] to-[#F7FBFF] border border-[#D8EAFB]/80 flex items-center justify-center overflow-hidden pointer-events-none">
-                        {thumb ? (
-                          <img
-                            src={thumb}
-                            alt={sh.name}
-                            draggable={false}
-                            className="w-10 h-10 sm:w-11 sm:h-11 object-contain drop-shadow-[0_3px_4px_rgba(15,23,42,0.22)] select-none pointer-events-none"
-                          />
-                        ) : (
-                          <span className="text-lg leading-none">{sh.emoji}</span>
-                        )}
-                      </div>
-                      <span className="mt-1 text-[11px] font-extrabold text-[#1F2D3A] whitespace-nowrap pointer-events-none">
-                        {sh.shortName}
-                      </span>
-                    </button>
-                  );
-                })}
-              </div>
+                      {sh.shortName}
+                    </span>
+                  </button>
+                );
+              })}
             </div>
 
             {/* 10 Vivid Colors Swatches */}
