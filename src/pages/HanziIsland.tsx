@@ -838,18 +838,18 @@ export const HanziIsland: React.FC = () => {
                 key={item.char}
                 type="button"
                 onClick={() => openLesson(item)}
-                className={`btn-tactile relative rounded-3xl p-5 bg-white border-2 text-center cursor-pointer flex flex-col items-center ${
+                className={`hanzi-card btn-tactile relative rounded-3xl px-2 py-4 bg-white border-2 text-center cursor-pointer flex flex-col items-center ${
                   isMastered ? 'border-[#248F5F]' : 'border-white hover:border-[#E06D14]'
                 } shadow-xs`}
               >
                 {isMastered && (
-                  <CheckCircle2 className="w-6 h-6 text-[#248F5F] absolute top-3.5 right-3.5" />
+                  <CheckCircle2 className="size-5 text-[#248F5F] absolute top-1.5 right-1.5" />
                 )}
                 <span className="text-sm font-bold text-[#526475]">{item.pinyin}</span>
-                <span className="font-hanzi text-6xl my-2 text-[#1F2D3A] leading-none">
-                  {item.char}
+                <span className="hanzi-square font-hanzi my-2 text-[#1F2D3A]">
+                  <span className="-translate-y-[0.08em]">{item.char}</span>
                 </span>
-                <div className="mt-2 flex items-center gap-1.5 text-sm font-bold text-[#334656]">
+                <div className="flex items-center gap-1.5 text-sm font-bold text-[#334656]">
                   <span>{item.visualEmoji}</span>
                   <span>{item.words[0]}</span>
                 </div>

@@ -1377,3 +1377,32 @@ test('旧版汉字岛脚本失效时，手动重载激活等待中的版本并�
   await page.reload();
   await button(page,'开启今天的岛屿探险').waitFor();
 });
+
+test('汉字岛字卡使用正方田字格，拼音和组词在格外，切换主题仍可点读',async t=>{
+  const page=await openApp(t);
+  await page.emulateMedia({reducedMotion:'reduce'});
+  await button(page,'汉字岛').click();
+  const grids=page.locator('.hanzi-square');
+  await grids.first().waitFor();
+  for(const width of [320,390,889,1280]){
+    await page.setViewportSize({width,height:960});
+    const checks=await grids.evaluateAll(nodes=>nodes.map(el=>{
+      const rect=el.getBoundingClientRect();
+      const card=el.closest('button').getBoundingClientRect();
+      return Math.abs(rect.width-rect.height)<0.1 && Math.abs(rect.x+rect.width/2-card.x-card.width/2)<1 &&
+        rect.top>el.previousElementSibling.getBoundingClientRect().bottom &&
+        rect.bottom<el.nextElementSibling.getBoundingClientRect().top &&
+        rect.left>card.left && rect.right<card.right &&
+        getComputedStyle(el,'::before').borderTopStyle==='dashed' &&
+        getComputedStyle(el,'::after').borderLeftStyle==='dashed';
+    }));
+    assert.equal(checks.length,8);
+    assert.ok(checks.every(Boolean),'田字格尺寸 '+width);
+    if(process.env.QA_SCREENSHOTS && [390,889].includes(width)){
+      await page.locator('.hanzi-card').first().locator('..').screenshot({path:process.env.QA_SCREENSHOTS+'/hanzi-grid-'+width+'.png'});
+    }
+  }
+  await button(page,/数字魔法岛/).click();
+  await grids.filter({hasText:'一'}).first().click();
+  await button(page,'4. 趣写').waitFor();
+});

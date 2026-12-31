@@ -145,22 +145,31 @@
   font-size:clamp(1.45rem,4vw,2rem); line-height:1.55; margin:1rem 0;
   text-wrap:pretty; font-weight:600;
 }
-.hanzi-blank {
+.hanzi-blank, .hanzi-square {
   display: inline-grid;
   place-items: center;
   position: relative;
   isolation: isolate;
   width: 1.4em;
   height: 1.4em;
-  margin-inline: .16em;
-  vertical-align: middle;
-  top: -.1em;
   line-height: 1;
-  color: #155c45;
   border: .055em solid #c95b48;
   background: #fffaf5;
 }
-.hanzi-blank::before, .hanzi-blank::after {
+.hanzi-blank {
+  margin-inline: .16em;
+  vertical-align: middle;
+  top: -.1em;
+  color: #155c45;
+}
+.hanzi-card { container-type: inline-size; }
+.hanzi-square {
+  font-size: min(3.75rem, 68cqi);
+  border: 2px solid #cb6557;
+  background: #fffcf8;
+}
+:is(.hanzi-blank, .hanzi-square)::before,
+:is(.hanzi-blank, .hanzi-square)::after {
   content: '';
   position: absolute;
   inset: 0;
@@ -169,8 +178,8 @@
   border-color: #de9789;
   border-style: dashed;
 }
-.hanzi-blank::before { height: 0; border-top-width: 1px; }
-.hanzi-blank::after { width: 0; border-left-width: 1px; }
+:is(.hanzi-blank, .hanzi-square)::before { height: 0; border-top-width: 1px; }
+:is(.hanzi-blank, .hanzi-square)::after { width: 0; border-left-width: 1px; }
 .question-tools { display:flex; align-items:center; justify-content:center; flex-wrap:wrap; gap:.4rem; margin:.7rem 0; }
 .question-tools button, .help-request, .more-scenes {
   display:inline-flex; align-items:center; justify-content:center; gap:.4rem;
