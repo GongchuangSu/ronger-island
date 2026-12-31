@@ -15,11 +15,20 @@ const PAT_QUOTES = [
 ];
 
 export const PetHouse: React.FC = () => {
-  const { state, feedPet, buyOrToggleAccessory } = useApp();
+  const { state, setActiveTab, feedPet, buyOrToggleAccessory } = useApp();
   const [petMessage, setPetMessage] = useState(
     `欢迎来到我的兔兔树屋，${state.settings.childName}！点点我可以和我聊天哦。`
   );
 
+  const trail = [
+    ['hanzi','汉字',Object.values(state.hanziProgress).filter(h=>h.mastered).length,1],
+    ['story','绘本',state.completedStories.length,1],
+    ['english','单词',state.learnedEnglishWords.length,10],
+    ['math','数独',state.completedSudoku,1],
+    ['encyclopedia','百科',state.learnedEncyclopediaIds.length,3],
+    ['blocks','积木',state.completedBlueprints.length,1],
+  ] as const;
+  const badges = trail.filter(([, ,n,goal])=>n>=goal).length;
   const xpInCurrentLevel = state.pet.xp % 50;
   const xpPercent = Math.min(100, Math.round((xpInCurrentLevel / 50) * 100));
 
@@ -227,6 +236,15 @@ export const PetHouse: React.FC = () => {
         </div>
       </div>
 
+      <section className="lesson-trail mt-6">
+        <h2 className="text-xl font-extrabold">绒绒探险护照 · {badges} / {trail.length}</h2>
+        <p className="my-3">{badges===trail.length ? '全岛小向导！快去看看集齐的贴纸吧。' : '带绒绒去不同的小岛，收集第一枚贴纸吧。'}</p>
+        <div className="flex flex-wrap gap-2">
+          {trail.map(([tab,name,n,goal])=><button key={tab} onClick={()=>setActiveTab(tab)}>
+            {n>=goal?'⭐ ':''}{name} {Math.min(n,goal)} / {goal}
+          </button>)}
+        </div>
+      </section>
       {/* Sticker Honor Album */}
       <section className="mt-8 bg-white rounded-[2rem] p-6 sm:p-8 border border-[#E6DFD1] shadow-sm">
         <div className="flex items-center justify-between gap-3 mb-5">

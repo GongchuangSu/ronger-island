@@ -1,3 +1,4 @@
+import { profile,profileName,slots,switchProfile } from '../store/storage';
 import { StorageManager } from '../components/StorageManager';
 import { clearCategory } from '../store/cleanup';
 import { validStory } from '../utils/storyValidation';
@@ -26,10 +27,12 @@ import {
 } from '../utils/voiceRecorder';
 
 export const ParentCenter: React.FC = () => {
+  const [profileMessage,setProfileMessage] = useState('');
   const { state, updateSettings, applyRestoredState } = useApp();
 
   // Math parent gate
   const [unlocked, setUnlocked] = useState(false);
+  const otherNames = useMemo(()=>unlocked ? slots.map(id=>id===profile?'':profileName(id)) : [],[unlocked]);
   const [answer, setAnswer] = useState('');
   const [gateError, setGateError] = useState(false);
   const [workshopId, resetWorkshop] = useState(0);
@@ -111,7 +114,7 @@ export const ParentCenter: React.FC = () => {
       const plan = parseBackup(await file.text());
       const { main } = plan;
       const scope = plan.legacy ? '旧版备份将保留本机积木、地图与口语进度。' : '积木、地图与口语进度也会替换。';
-      if (!window.confirm(`恢复 ${main.stars} 颗星、${Object.keys(main.hanziProgress).length} 个汉字记录、${main.artworks.length} 幅画？\n${scope}当前学习记录会被覆盖，AI 接口和密钥会清空，本次录音将移除。`)) return;
+      if (!window.confirm(`恢复 ${main.stars} 颗星、${Object.keys(main.hanziProgress).length} 个汉字记录、${main.artworks.length} 幅画？\n${scope}档案 ${profile} 的当前学习记录会被覆盖，AI 接口和密钥会清空，本次录音将移除。`)) return;
       restoreBackup(plan);
       resetWorkshop(id => id + 1);
       applyRestoredState(main);
@@ -620,6 +623,18 @@ export const ParentCenter: React.FC = () => {
       </section>
       <OfflineCourses />
 
+      <section className="lesson-trail">
+        <h2 className="text-xl font-extrabold">孩子的学习档案</h2>
+        <p className="my-3">当前为档案 {profile}。切换会重新打开首页，未保存的操作会丢失。每份档案单独保存进度、作品和设置。</p>
+        <div className="flex gap-2 flex-wrap">
+          {slots.map(id=><button className="max-w-full break-all" key={id} aria-pressed={id===profile} disabled={id===profile}
+            onClick={()=>{
+              if (window.confirm('切换到档案 '+id+'？本次录音将清除，请先保存作品。')) setProfileMessage(switchProfile(id));
+            }}>档案 {id} · {id===profile ? state.settings.childName : otherNames[id-1]}</button>)}
+        </div>
+        {profileMessage && <p role="alert">{profileMessage}</p>}
+        <p className="my-3 text-sm">换设备时，请导出当前档案的 JSON，在新设备选好档案后导入。导入和重置只影响当前档案。档案保存在此浏览器，不会自动同步。</p>
+      </section>
       {/* Data Backup & Reset */}
       <section id="backup" tabIndex={-1} className="bg-white rounded-[2rem] p-6 sm:p-7 border border-[#E6DFD1] flex flex-wrap items-center justify-between gap-4">
         <div>
@@ -647,7 +662,7 @@ export const ParentCenter: React.FC = () => {
           <button
             type="button"
             onClick={() => {
-              if (window.confirm('确定清空所有学习记录、绘画、积木作品和草稿、地图、口语记录、本次录音及家长设置吗？此操作不能撤销。')) {
+              if (window.confirm('确定清空当前档案的所有学习记录、绘画、积木作品和草稿、地图、口语记录、本次录音及家长设置吗？此操作不能撤销。')) {
                 resetAllProgress();
               }
             }}

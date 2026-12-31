@@ -15,7 +15,7 @@ export const CelebrationBurst: React.FC = () => {
         <div className="min-w-0 flex-1">
           <p className="font-bold text-base leading-snug">{celebrationToast.message}</p>
           <p className="text-sm text-[#FDE68A] font-semibold tabular-nums">
-            获得 +{celebrationToast.stars} 颗小星星
+            {celebrationToast.stars > 0 ? `获得 +${celebrationToast.stars} 颗小星星` : '又巩固了一次，真棒！'}
           </p>
         </div>
       </div>

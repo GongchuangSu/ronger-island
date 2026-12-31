@@ -296,16 +296,16 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         const q = prev.dailyQuest.date === todayKey() ? prev.dailyQuest : emptyDailyQuest();
         const nextState: PersistedState = {
           ...prev,
-          stars: prev.stars + 5,
+          stars: prev.stars + (completed === prev.completedStories ? 0 : 5),
           completedStories: completed,
           dailyQuest: { ...q, storyOrEnglishDone: true },
         };
         nextState.unlockedStickers = computeUnlockedStickers(nextState);
         return nextState;
       });
-      showToast('读完一本好听的故事！', 5);
+      showToast('读完一本好听的故事！', state.completedStories.includes(storyId) ? 0 : 5);
     },
-    [showToast, triggerConfetti]
+    [showToast, triggerConfetti, state.completedStories]
   );
 
   const addAiStory = useCallback((story: StoryBook) => {

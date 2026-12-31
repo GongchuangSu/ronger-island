@@ -1466,3 +1466,133 @@ test('保持汉字岛打开，到期时自动从自由练习切换到复习泡�
   await page.clock.fastForward(61000);
   await button(page,'复习泡泡（1）').waitFor();
 });
+
+test('趣认范字独占田字格，拼音与点读提示分别在格外上下居中',async t=>{
+  const page=await openApp(t);
+  await page.emulateMedia({reducedMotion:'reduce'});
+  await button(page,'汉字岛').click();
+  await page.getByText('日',{exact:true}).click();
+  const grid=page.locator('.hanzi-model');
+  await grid.waitFor();
+  for(const width of [320,390,897,1280]){
+    await page.setViewportSize({width,height:875});
+    const {square,above,below}=await grid.evaluate(el=>({
+      square:el.getBoundingClientRect().toJSON(),
+      above:el.previousElementSibling.getBoundingClientRect().toJSON(),
+      below:el.nextElementSibling.getBoundingClientRect().toJSON(),
+    }));
+    assert.equal(await grid.textContent(),'日');
+    assert.equal(square.width,square.height);
+    assert.ok(above.bottom<square.top && below.top>square.bottom);
+    for(const box of [above,below]) assert.ok(Math.abs(box.x+box.width/2-square.x-square.width/2)<1);
+    if(process.env.QA_SCREENSHOTS && [390,897].includes(width)){
+      await page.mouse.move(1,1);
+      await page.screenshot({path:process.env.QA_SCREENSHOTS+'/model-'+width+'.png'});
+    }
+  }
+  await button(page,/点我听读音/).click();
+  await button(page,'2. 趣听').click();
+  await button(page,'日').waitFor();
+});
+
+test('分级练习按科目复习，数学示范不计分，英语首音纠错后再换题', async t=>{
+  const page=await openApp(t);
+  const btn=name=>button(page,name);
+  const initial=await seedPractice(page,(s,ago)=>{
+    s.learning=attempt(undefined,ago(1),'word:fish',false,false);
+    s.learning=attempt(s.learning,ago(1),'math:bal-1',false,false);
+  });
+  await btn('数学岛').click();
+  await page.getByText(/换个难度.*分步示范/).click();
+  await btn('7 岁 · 倒推数量').click();
+  await btn('想一想').click();
+  await page.getByText(/先拿回/).waitFor();
+  await btn('看解法').click();
+  await page.getByText(/原来有 7 张/).waitFor();
+  assert.deepEqual((await state(page)).learning,initial.learning);
+  await btn('错题复习 · 1').click();
+  await btn(cards.get('math:bal-1').answer).click();
+  await btn('完成练习').click();
+  await btn('返回首页').or(btn('结束练习，回首页')).first().click();
+  await btn('英语角').click();
+  await btn(/自然拼读/).click();
+  await btn('慢速听词').click();
+  await btn('hat').click();
+  await page.getByText(/你选的是 hat/).waitFor();
+  await btn('cat').click();
+  await btn('下一组').click();
+  assert.equal(await btn('red').isDisabled(),true);
+  await btn('错词复习 · 1').click();
+  await btn(cards.get('word:fish').answer).click();
+  await btn('完成练习').click();
+  assert.deepEqual((await state(page)).learning.pending,{});
+});
+
+test('绘本分档、逐句跟读与点字中断，重读故事不重复发星',async t=>{
+  const page=await openApp(t);
+  const btn=name=>button(page,name);
+  await btn('故事屋').click();
+  await btn('5 岁档').click();
+  assert.equal(await page.getByRole('button',{name:/开始听故事/}).count(),1);
+  await btn(/开始听故事/).click();
+  await btn('逐句跟读').click();
+  const line=page.locator('.reading-line');
+  assert.equal(await line.locator('button').count(),3);
+  await btn('下一句').click();
+  await line.locator('button').first().click();
+  assert.equal(await line.count(),0);
+  for(let n=0;n<2;n++) {
+    if(n) await btn('再听一遍换个分支').click();
+    await btn('翻到下一页').click();
+    await btn(/🌸/).click();
+    await btn('翻到下一页').click();
+    await page.getByText(/一起说说/).waitFor();
+    await btn('进入故事小问答').click();
+    await btn(/⛰/).click();
+    await btn(/☀/).click();
+    await page.getByText(/每本故事首次/).waitFor();
+    assert.equal((await state(page)).stars,17);
+  }
+});
+
+test('探险护照按已有成果点亮，可跳转到对应岛屿',async t=>{
+  const page=await openApp(t,['日']);
+  await button(page,'萌宠屋').click();
+  await page.getByText('绒绒探险护照 · 1 / 6').waitFor();
+  await button(page,'单词 0 / 10').click();
+  await page.getByText('快乐英语角').waitFor();
+  assert.equal((await state(page)).stars,12);
+});
+
+test('档案切换保留旧版数据，跨设备模拟备份导入和重置只操作选中档案',async t=>{
+  const source=await openApp(t,['日']);
+  await source.setViewportSize({width:1366,height:840});
+  await source.evaluate(()=>localStorage.ronger_brick_board_prefs_v1=JSON.stringify({size:16,theme:'space'}));
+  await parents(source);
+  const download=source.waitForEvent('download');
+  await button(source,'导出进度 JSON').click();
+  const file=await (await download).path();
+  const page=await openApp(t,['月']);
+  async function switchTo(n) {
+    await parents(page);
+    page.once('dialog',d=>d.accept());
+    await Promise.all([page.waitForEvent('load'),button(page,new RegExp('^档案 '+n+' ·')).click()]);
+    await button(page,'开启今天的岛屿探险').waitFor();
+  }
+  await switchTo(2);
+  await parents(page);
+  page.once('dialog',d=>d.accept());
+  await page.locator('input[type=file]').setInputFiles(file);
+  await page.getByText(/已成功恢复/).waitFor();
+  assert.equal(await page.evaluate(()=>JSON.parse(localStorage['ronger_island_state_v1:child:2']).hanziProgress.日.mastered),true);
+  assert.equal(await page.evaluate(()=>JSON.parse(localStorage['ronger_brick_board_prefs_v1:child:2']).theme),'space');
+  assert.deepEqual(Object.keys((await state(page)).hanziProgress),['月']);
+  page.once('dialog',d=>d.accept());
+  await button(page,'重置进度').click();
+  await page.getByText(/已清空学习记录/).waitFor();
+  assert.equal(await page.evaluate(()=>localStorage['ronger_brick_board_prefs_v1:child:2']),undefined);
+  await page.reload();
+  await switchTo(1);
+  assert.deepEqual(Object.keys((await state(page)).hanziProgress),['月']);
+  assert.equal(await page.evaluate(()=>localStorage.ronger_brick_board_prefs_v1),undefined);
+});

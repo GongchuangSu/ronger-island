@@ -9,7 +9,7 @@ export const PHONICS_LIST: PhonicsItem[] = [
   { letter: 'F', phonetic: '/f/', soundCue: 'f, f, fox', word: 'Fox', wordZh: '小狐狸', emoji: '🦊', chant: 'F is for Fox, fluffy and bright!' },
   { letter: 'G', phonetic: '/g/', soundCue: 'g, g, grape', word: 'Grape', wordZh: '葡萄', emoji: '🍇', chant: 'G is for Grape, purple and round!' },
   { letter: 'H', phonetic: '/h/', soundCue: 'h, h, hat', word: 'Hat', wordZh: '帽子', emoji: '🎩', chant: 'H is for Hat, on my head!' },
-  { letter: 'I', phonetic: '/ɪ/', soundCue: 'i, i, igloo', word: 'Ice cream', wordZh: '冰淇淋', emoji: '🍦', chant: 'I is for Ice cream, cool and yum!' },
+  { letter: 'I', phonetic: '/aɪ/', soundCue: 'Ice cream', word: 'Ice cream', wordZh: '冰淇淋', emoji: '🍦', chant: 'I is for Ice cream, cool and yum!' },
   { letter: 'J', phonetic: '/dʒ/', soundCue: 'j, j, juice', word: 'Juice', wordZh: '果汁', emoji: '🧃', chant: 'J is for Juice, fresh orange cup!' },
   { letter: 'K', phonetic: '/k/', soundCue: 'k, k, kite', word: 'Kite', wordZh: '风筝', emoji: '🪁', chant: 'K is for Kite, flying high!' },
   { letter: 'L', phonetic: '/l/', soundCue: 'l, l, lion', word: 'Lion', wordZh: '狮子', emoji: '🦁', chant: 'L is for Lion, roar so proud!' },

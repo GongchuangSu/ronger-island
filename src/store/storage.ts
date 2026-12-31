@@ -1,4 +1,4 @@
-export const keys = {
+const baseKeys = {
   main: 'ronger_island_state_v1',
   creations: 'ronger_brick_creations_v1',
   draft: 'ronger_brick_free_autosave_v1',
@@ -6,6 +6,40 @@ export const keys = {
   builder: 'ronger_island_builder_v1',
   speaking: 'ronger_speaking_theater_v1',
 } as const;
+
+// Keep a document pinned to one profile, including its final pagehide writes.
+// Slot 1 retains the original keys so old installs need no migration.
+export const slots = [1,2,3,4] as const;
+type Slot = typeof slots[number];
+const selection = 'ronger_active_profile_v1';
+export const profile = ((): Slot => {
+  try {
+    const n = Number(localStorage.getItem(selection));
+    return slots.find(id=>id===n) ?? 1;
+  } catch { return 1; }
+})();
+export function scoped(key:string,id:Slot=profile) {
+  return id===1 ? key : key + ':child:' + id;
+}
+export const keys = Object.fromEntries(Object.entries(baseKeys).map(([id,key])=>[id,scoped(key)])) as Record<keyof typeof baseKeys,string>;
+
+export function profileName(id:Slot):string {
+  try {
+    const raw = localStorage.getItem(scoped(baseKeys.main,id));
+    if (!raw) return '新档案';
+    const name = JSON.parse(raw)?.settings?.childName;
+    return typeof name==='string' && name.trim() ? name : '小探险家';
+  } catch { return '待检查'; }
+}
+
+export function switchProfile(id:Slot) {
+  if (hasUnsaved()) return '还有记录尚未保存，请先重试保存或导出备份。';
+  try {
+    localStorage.setItem(selection,String(id));
+    window.location.reload();
+    return '';
+  } catch { return '无法保存档案选择，请检查浏览器存储权限和空间。'; }
+}
 
 const unreadable = new Set<string>();
 export const hasUnreadable = () => unreadable.size > 0;

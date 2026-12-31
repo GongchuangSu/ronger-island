@@ -1,12 +1,12 @@
 import { useCallback, useEffect, useRef, useState, type Dispatch, type SetStateAction } from 'react';
 import { advanceClock, freshClock, parseClock } from '../utils/careClock';
-import { persist, readRaw } from './storage';
+import { persist, readRaw, scoped } from './storage';
 import { todayKey } from './defaults';
 import type { AppSettings, PersistedState } from '../types';
 
 const elapsed = () => Math.floor(performance.now());
-const key = 'ronger_care_clock_v2';
-const legacyKey = 'ronger_session_seconds';
+const key = scoped('ronger_care_clock_v2');
+const legacyKey = scoped('ronger_session_seconds');
 
 function loadClock() {
   let raw = null, legacy = null;

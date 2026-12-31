@@ -168,6 +168,12 @@
   border: 2px solid #cb6557;
   background: #fffcf8;
 }
+.hanzi-model {
+  width: 100%;
+  height: auto;
+  aspect-ratio: 1;
+  font-size: 72cqi;
+}
 :is(.hanzi-blank, .hanzi-square)::before,
 :is(.hanzi-blank, .hanzi-square)::after {
   content: '';

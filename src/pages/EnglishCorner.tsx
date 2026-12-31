@@ -1,3 +1,4 @@
+import { LessonTrail } from '../components/LessonTrail';
 import { useOnPause } from '../utils/useOnPause';
 import { VoiceConsent } from '../components/VoiceConsent';
 import { speechRecognizer } from '../utils/voiceRecorder';
@@ -91,6 +92,8 @@ export const EnglishCorner: React.FC = () => {
   };
 
   // Listen & Pick game
+  const nextRound = useRef<number | null>(null);
+  const missed = useRef(false);
   const [quizTarget, setQuizTarget] = useState<EnglishWord>(() => ENGLISH_WORDS[0]);
   const [quizOptions, setQuizOptions] = useState<EnglishWord[]>(() =>
     shuffle(ENGLISH_WORDS).slice(0, 4)
@@ -104,7 +107,9 @@ export const EnglishCorner: React.FC = () => {
   const [matchedWordIds, setMatchedWordIds] = useState<string[]>([]);
 
   function buildMemoryDeck(): MemoryCard[] {
-    const chosen = shuffle(ENGLISH_WORDS).slice(0, 6);
+    const needsReview = ENGLISH_WORDS.filter(w => state.learning?.pending['word:' + w.id]);
+    const focus = shuffle(needsReview).slice(0, 3);
+    const chosen = [...focus, ...shuffle(ENGLISH_WORDS.filter(w => !focus.includes(w)))].slice(0, 6);
     const cards: MemoryCard[] = [];
     chosen.forEach((w) => {
       cards.push({ uid: `${w.id}-e`, wordId: w.id, kind: 'emoji', display: w.emoji, sub: w.zh });
@@ -114,8 +119,10 @@ export const EnglishCorner: React.FC = () => {
   }
 
   const startNextListenRound = (announce = true) => {
-    const pool = shuffle(ENGLISH_WORDS).slice(0, 4);
-    const target = pool[Math.floor(Math.random() * pool.length)];
+    const unseen = ENGLISH_WORDS.filter(w => !state.learnedEnglishWords.includes(w.id) && w !== quizTarget);
+    const target = shuffle(unseen.length ? unseen : ENGLISH_WORDS.filter(w => w !== quizTarget))[0];
+    const pool = shuffle([target, ...shuffle(ENGLISH_WORDS.filter(w => w !== target)).slice(0, 3)]);
+    missed.current = false;
     setQuizOptions(pool);
     setQuizTarget(target);
     setQuizFeedback('');
@@ -148,6 +155,9 @@ export const EnglishCorner: React.FC = () => {
     setSubTab(tab);
     setSpeakResult('');
     if (tab === 'listen-game') {
+      if (nextRound.current !== null) window.clearTimeout(nextRound.current);
+      nextRound.current = null;
+      setQuizScore(0);
       startNextListenRound(true);
     } else if (tab === 'spell') {
       setSpellInput([]);
@@ -167,7 +177,7 @@ export const EnglishCorner: React.FC = () => {
     setActivePhonics(item);
     setSpeakResult('');
     recordPhonicsLearned(item.letter);
-    speakEn(`${item.letter}. ${item.soundCue}.`);
+    speakEn(item.letter === 'I' ? item.word : `${item.letter}. ${item.soundCue}.`);
   };
 
   const practiceAlone = () => {
@@ -227,7 +237,6 @@ export const EnglishCorner: React.FC = () => {
     speakEn(w.word);
   };
 
-  const nextRound = useRef<number | null>(null);
   useEffect(() => () => {
     if (nextRound.current !== null) window.clearTimeout(nextRound.current);
     nextRound.current = null;
@@ -239,11 +248,11 @@ export const EnglishCorner: React.FC = () => {
     if (picked.id === quizTarget.id) {
       playSuccess();
       recordEnglishWordLearned(picked.id);
-      const nextScore = quizScore + 1;
+      const nextScore = missed.current ? 0 : quizScore + 1;
       setQuizScore(nextScore);
       setQuizFeedback(`Awesome! That is ${picked.word} (${picked.zh})!`);
       speakEn(`Awesome! ${picked.word}!`);
-      if (nextScore % 3 === 0) {
+      if (nextScore > 0 && nextScore % 3 === 0) {
         awardStars(3, '英语听音寻宝连对 3 题！');
       }
       nextRound.current = window.setTimeout(() => {
@@ -252,6 +261,7 @@ export const EnglishCorner: React.FC = () => {
       }, 1150);
     } else {
       playTryAgain();
+      missed.current = true;
       setQuizScore(0);
       setQuizFeedback(`这是 ${picked.word} (${picked.zh})，再听一遍找找看哦！`);
       speakEn(`${picked.word}. Try again! ${quizTarget.word}.`);
@@ -292,7 +302,7 @@ export const EnglishCorner: React.FC = () => {
 
   return (
     <div className="max-w-6xl mx-auto px-4 sm:px-6 pt-6 pb-28">
-      <div className="flex flex-col md:flex-row md:items-end justify-between gap-4 mb-6">
+      <div className="flex flex-col xl:flex-row xl:items-end justify-between gap-4 mb-6">
         <div>
           <h1 className="text-3xl font-extrabold text-[#1F2D3A]">快乐英语角</h1>
           <p className="mt-1 text-[17px] text-[#526475]">
@@ -301,7 +311,7 @@ export const EnglishCorner: React.FC = () => {
         </div>
 
         {/* Connected Segmented Mode Switcher (6 balanced modes including Speaking Theater!) */}
-        <div className="grid grid-cols-3 sm:inline-flex gap-1 bg-[#EFEAE0] p-1.5 rounded-2xl w-full sm:w-auto">
+        <div className="course-modes grid grid-cols-3 xl:inline-flex gap-1 bg-[#EFEAE0] p-1.5 rounded-2xl w-full xl:w-auto">
           {[
             { id: 'theater', label: '🧺 情景开口' },
             { id: 'phonics', label: '🔤 自然拼读' },
@@ -327,9 +337,12 @@ export const EnglishCorner: React.FC = () => {
         </div>
       </div>
 
+      <LessonTrail subject="english" />
+
       {/* SUBTAB 0: RONGRONG SPEAKING THEATER (Picnic & Toy Shop 3-Step Tasks) */}
       {subTab === 'theater' && <SpeakingTheater />}
 
+      {subTab === 'phonics' && <SoundPairs beforePlay={stopPractice} />}
       {/* SUBTAB 1: PHONICS A-Z */}
       {subTab === 'phonics' && (
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
@@ -338,7 +351,7 @@ export const EnglishCorner: React.FC = () => {
             <div className="flex items-center justify-center gap-4">
               <button
                 type="button"
-                onClick={() => speakEn(`${activePhonics.letter}. ${activePhonics.soundCue}`)}
+                onClick={() => speakEn(activePhonics.word, { rate: 0.8 })}
                 className="btn-tactile w-28 h-28 rounded-3xl bg-[#EBF6FF] border-2 border-[#B8DAFA] flex flex-col items-center justify-center cursor-pointer"
               >
                 <span className="text-5xl font-extrabold text-[#1D5B99] leading-none">
@@ -360,6 +373,7 @@ export const EnglishCorner: React.FC = () => {
               </button>
             </div>
 
+            <p className="mt-3 text-sm text-[#526475]">{activePhonics.letter === 'X' ? '听词尾的 x' : activePhonics.letter === 'Q' ? '听开头的 qu' : '听单词开头'} · {activePhonics.phonetic}</p>
             <h2 className="mt-5 text-3xl font-extrabold text-[#1F2D3A]">{activePhonics.word}</h2>
             <p className="mt-2 text-[17px] text-[#334656] font-semibold">{activePhonics.chant}</p>
 
@@ -721,3 +735,31 @@ export const EnglishCorner: React.FC = () => {
     </div>
   );
 };
+
+// Same rhyme, different initial consonant. Reuse the recorded whole words.
+const pairs = [['cat','hat'], ['bed','red'], ['fox','box']];
+function SoundPairs({beforePlay}:{beforePlay:()=>void}) {
+  const [round, setRound] = useState(0);
+  const [picked, setPicked] = useState('');
+  const [heard,setHeard] = useState(false);
+  const options = pairs[round % pairs.length];
+  const target = options[round % 2];
+  const solved = picked === target;
+  function play(word:string) {
+    beforePlay();
+    speakEn(word,{rate:0.8});
+  }
+  return <section className="lesson-trail" aria-label="辨别首音">
+    <div className="flex flex-wrap gap-2 items-center">
+      <strong>听首音，选出你听到的词</strong>
+      <button className="lesson-action" onClick={()=>{play(target);setHeard(true)}}>慢速听词</button>
+      {options.map(word=><button key={word} aria-pressed={picked===word} disabled={!heard || solved} onClick={()=>{
+        setPicked(word);
+        play(word);
+      }}><b>{word[0]}</b>{word.slice(1)}</button>)}
+      {solved && <button onClick={()=>{setRound(round+1);setPicked('');setHeard(false)}}>下一组</button>}
+    </div>
+    <p role="status" className="mt-2">{picked && (solved ? '听对啦！' : '再听一次目标词。你选的是 ') }
+      {picked && picked + ' · ' + CVC_SPELLING_LIST.find(w=>w.word===picked)?.phonicsHint}</p>
+  </section>;
+}

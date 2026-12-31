@@ -1,3 +1,4 @@
+import { profile } from '../store/storage';
 import { lazyCourse } from '../utils/lazyCourse';
 import { availableApplications, planFor } from '../utils/learning';
 import { labels, skillName } from '../data/themes';
@@ -69,6 +70,7 @@ export const HomePage: React.FC = () => {
   }
 
   return <div className="adventure-home">
+    {profile!==1 && <p className="mb-2 text-sm text-center font-bold text-[#19543e] break-all">档案 {profile} · {state.settings.childName}</p>}
     <div className="island-spread">
       <section className="journey" aria-label="今日探险">
         <div className="journey-intro">

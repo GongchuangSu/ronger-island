@@ -276,3 +276,24 @@ test('汉字待订正标记可备份恢复，兼容旧记录并拒绝错误类�
   bad.main.hanziProgress.日.reviewMissed='false';
   assert.throws(()=>parseBackup(JSON.stringify(bad)));
 });
+
+test('切换后旧标签的延迟写入仍留在原档案，所有扩展存档与护眼时钟相互隔离',async()=>{
+  const first = await import('../src/store/storage.ts?first');
+  records.set('ronger_active_profile_v1','2');
+  const second = await import('../src/store/storage.ts?second');
+  assert.equal(first.profile,1);
+  assert.equal(second.profile,2);
+  for (const [id,key] of Object.entries(first.keys)) {
+    assert.equal(key,keys[id]);
+    second.persist(second.keys[id],{owner:2});
+    first.persist(key,{owner:1});
+    assert.equal(JSON.parse(readRaw(key)).owner,1);
+    assert.equal(JSON.parse(readRaw(second.keys[id])).owner,2);
+  }
+  assert.notEqual(first.scoped('ronger_care_clock_v2'),second.scoped('ronger_care_clock_v2'));
+  second.replaceRecords(Object.fromEntries(Object.keys(second.keys).map(id=>[id,null])));
+  assert.equal(JSON.parse(readRaw(first.keys.main)).owner,1);
+  assert.equal(readRaw(second.keys.main),null);
+  records.set('ronger_active_profile_v1','invalid');
+  assert.equal((await import('../src/store/storage.ts?invalid')).profile,1);
+});

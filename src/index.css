@@ -278,3 +278,76 @@ main:focus { outline: none !important; }
     scroll-behavior: auto !important;
   }
 }
+
+/* Course navigation shares the same touch geometry at every breakpoint. */
+#island-content :is(button, summary):focus-visible {
+  outline: 3px solid #2568a6;
+  outline-offset: 3px;
+}
+.course-modes { max-width: 100%; }
+.course-modes button, .lesson-trail :is(button,summary) { min-height: 44px; }
+.lesson-trail {
+  background: #f1f8f3;
+  border: 1px solid #cce5d7;
+  color: #19543e;
+  border-radius: 1.5rem;
+  padding: 1rem 1.25rem .6rem;
+  margin-bottom: 1.5rem;
+}
+.lesson-trail button {
+  background: white;
+  color: #156244;
+  padding: .5rem 1rem;
+  border: 1px solid #badbca;
+  border-radius: 2rem;
+  font-weight: 700;
+  cursor: pointer;
+}
+.lesson-trail button[aria-pressed=true], .lesson-trail button:hover:not(:disabled), .lesson-trail button.lesson-action {
+  background: #18754e;
+  color: white;
+}
+.lesson-trail summary { cursor:pointer; line-height:44px; font-size:.925rem; }
+@media(max-width: 36rem) {
+  .lesson-trail > div > strong { font-size:.925rem; }
+  .lesson-trail button { margin-left:0; padding-inline:.75rem; }
+  .course-modes button { padding-inline:.125rem; }
+}
+.reading-line {
+  background:#d9f3e5;
+  box-shadow:0 0 0 .18em #d9f3e5;
+  box-decoration-break:clone;
+  -webkit-box-decoration-break:clone;
+  border-radius:.15em;
+}
+.lesson-trail button:disabled { opacity:.65; cursor:default; }
+
+#island-content button.btn-tactile:not(.aspect-square),
+#island-content .course-modes button,
+#island-content .no-scrollbar > button { min-height:44px; }
+#island-content .lesson-trail { box-shadow:0 2px 0 #19543e0a; }
+@media (prefers-reduced-motion:no-preference) {
+  .lesson-trail button, .course-modes button {
+    transition:background-color .16s ease, color .16s ease, transform .16s ease;
+  }
+  :is(.course-modes,.lesson-trail) button:active:not(:disabled) { transform:scale(.97); }
+}
+@media (min-width: 46rem) and (max-width: 79.99rem) {
+  .course-modes { grid-template-columns: repeat(6,minmax(0,1fr)); }
+  .course-modes button { padding-inline:.125rem; }
+}
+@media (max-height: 28rem) and (orientation:landscape) {
+  #island-content > div:has(.course-modes) { padding-top:.6rem; }
+  #island-content > div > div:has(> .course-modes) { gap:.5rem; margin-bottom:.75rem; }
+  #island-content > div > div:has(> .course-modes) h1 { font-size:1.35rem; line-height:1.25; }
+}
+@media(max-width: 38rem) {
+  .follow-controls:has([role=status]) {
+    display:grid;
+    grid-template-columns:repeat(2,minmax(0,1fr));
+    text-align:center;
+    padding:.75rem;
+  }
+  .follow-controls button { padding-inline:.25rem; }
+  .follow-controls [role=status] { font-size:.875rem; }
+}

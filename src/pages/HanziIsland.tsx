@@ -481,15 +481,15 @@ export const HanziIsland: React.FC = () => {
                 <button
                   type="button"
                   onClick={() => speakZh(`${activeChar.char}，${activeChar.words.join('，')}`)}
-                  className="btn-tactile w-56 h-56 rounded-[2rem] mizige-grid border-2 border-[#F3D7B6] flex flex-col items-center justify-center shrink-0 cursor-pointer relative"
+                  className="btn-tactile hanzi-card w-44 sm:w-56 max-w-full flex flex-col items-center gap-3 shrink-0 cursor-pointer"
                 >
-                  <span className="text-xl font-bold text-[#E06D14] tracking-wide mb-1">
+                  <span className="text-2xl font-bold text-[#B85408] tracking-wide">
                     {activeChar.pinyin}
                   </span>
-                  <span className="font-hanzi text-8xl leading-none text-[#1F2D3A]">
-                    {activeChar.char}
+                  <span className="hanzi-square hanzi-model font-hanzi text-[#1F2D3A]">
+                    <span className="-translate-y-[0.08em]">{activeChar.char}</span>
                   </span>
-                  <span className="mt-3 inline-flex items-center gap-1 text-sm font-bold text-[#526475]">
+                  <span className="inline-flex items-center gap-1 text-sm font-bold text-[#526475]">
                     <Volume2 className="w-4 h-4 text-[#E06D14]" />
                     点我听读音
                   </span>

@@ -23,6 +23,13 @@ import { assetUrl } from '../utils/asset';
 import { playCelebration, playPageFlip, playSuccess, playTap, playTryAgain } from '../utils/sound';
 import { isWeChatBrowser, speakZh, stopSpeaking } from '../utils/speech';
 
+const bookGuides = new Map<string,readonly [number,string,string]>([
+  ['story-sun', [5, '找一找', '绒绒在哪里看到了日出？']],
+  ['story-water', [6, '讲顺序', '嘀嗒先去了哪里？后来帮助了谁？']],
+  ['story-rain', [6, '想原因', '为什么蘑菇伞下像一个温暖的小家？']],
+  ['story-starboat', [7, '续故事', '如果明天再出发，你想带绒绒去哪里？为什么？']],
+] as const);
+
 export const StoryHouse: React.FC = () => {
   const { state, recordStoryComplete, setActiveTab, setImmersiveMode } = useApp();
 
@@ -32,6 +39,8 @@ export const StoryHouse: React.FC = () => {
   const [houseTab, setHouseTab] = useState<'books' | 'studio'>('books');
   const [currentPageId, setCurrentPageId] = useState<string>('p1');
   const [choiceFeedback, setChoiceFeedback] = useState<string | null>(null);
+  const [sentence,setSentence] = useState<number | null>(null);
+  const [band,setBand] = useState(0);
   const [isReading, setIsReading] = useState(false);
   const [autoPlay, setAutoPlay] = useState(false);
   const autoPlayRef = useRef(false);
@@ -45,6 +54,7 @@ export const StoryHouse: React.FC = () => {
     }
   }
   useOnPause(() => {
+    setSentence(null);
     cancelTimers();
     autoPlayRef.current = false;
     setAutoPlay(false);
@@ -86,6 +96,7 @@ export const StoryHouse: React.FC = () => {
   };
 
   const openStory = (story: StoryBook) => {
+    setSentence(null);
     playPageFlip();
     if (autoTimerRef.current) window.clearTimeout(autoTimerRef.current);
     setActiveStory(story);
@@ -114,6 +125,7 @@ export const StoryHouse: React.FC = () => {
   const readCurrentPage = () => {
     if (!currentPage) return;
     playTap();
+    setSentence(null);
     if (isReading) {
       stopSpeaking();
       setIsReading(false);
@@ -130,6 +142,7 @@ export const StoryHouse: React.FC = () => {
 
   const toggleAutoPlay = () => {
     playTap();
+    setSentence(null);
     const next = !autoPlay;
     setAutoPlay(next);
     autoPlayRef.current = next;
@@ -148,6 +161,7 @@ export const StoryHouse: React.FC = () => {
 
   const goNextPage = (nextId?: string) => {
     if (!activeStory) return;
+    setSentence(null);
     playPageFlip();
     if (autoTimerRef.current) window.clearTimeout(autoTimerRef.current);
     setChoiceFeedback(null);
@@ -187,6 +201,7 @@ export const StoryHouse: React.FC = () => {
   const handleChoice = (choice: StoryChoice) => {
     playSuccess();
     if (choiceTimer.current !== null) return;
+    setSentence(null);
     setChoiceFeedback(choice.feedback);
     let moved = false;
     const advance = () => {
@@ -206,12 +221,18 @@ export const StoryHouse: React.FC = () => {
   };
 
   const handleCharClick = (ch: string) => {
+    setSentence(null);
+    setIsReading(false);
+    if (autoTimerRef.current) window.clearTimeout(autoTimerRef.current);
+    autoPlayRef.current = false;
+    setAutoPlay(false);
     const info = HANZI_MAP[ch];
     playTap();
     if (info) {
       setInspectedChar(info);
       speakZh(`${info.char}，${info.words[0]}。${info.meaning}`);
     } else if (/[\u4e00-\u9fa5]/.test(ch)) {
+      setInspectedChar(null);
       speakZh(ch);
     }
   };
@@ -245,6 +266,17 @@ export const StoryHouse: React.FC = () => {
 
   // Interactive Storybook Reader View
   if (activeStory && currentPage) {
+    const guide = bookGuides.get(activeStory.id);
+    const sentences = currentPage.text.match(/[^。！？!?]+[。！？!?]*[”’」』]*|[。！？!?]+/gu) ?? [currentPage.text];
+    const follow = (index:number) => {
+      if (autoTimerRef.current) window.clearTimeout(autoTimerRef.current);
+      autoPlayRef.current = false;
+      setAutoPlay(false);
+      setInspectedChar(null);
+      setIsReading(true);
+      setSentence(index);
+      speakZh(sentences[index], {rate:0.8,onEnd:()=>setIsReading(false)});
+    };
     const activeQuiz = activeStory.quiz[quizIdx];
 
     return (
@@ -255,6 +287,9 @@ export const StoryHouse: React.FC = () => {
             onClick={() => {
               stopSpeaking();
               playTap();
+              cancelTimers();
+              autoPlayRef.current=false;
+              setAutoPlay(false);
               setActiveStory(null);
             }}
             className="btn-tactile inline-flex items-center gap-2 px-4 py-2 rounded-full bg-white border border-[#E6DFD1] text-sm font-bold text-[#334656] cursor-pointer"
@@ -294,7 +329,7 @@ export const StoryHouse: React.FC = () => {
               故事大王！读完《{activeStory.title}》啦
             </h2>
             <p className="mt-2 text-[17px] text-[#526475]">
-              绒绒送你 5 颗闪亮小星星！故事里认识的新汉字，你也可以去汉字岛练一练笔顺哦。
+              每本故事首次读完可得 5 颗小星星。故事里认识的新汉字，你也可以去汉字岛练一练笔顺哦。
             </p>
             <div className="mt-7 flex flex-wrap items-center justify-center gap-3">
               <button
@@ -384,13 +419,22 @@ export const StoryHouse: React.FC = () => {
             )}
 
             <div className="p-6 sm:p-8">
+              {!choiceFeedback && <div className="lesson-trail follow-controls flex flex-wrap gap-2 items-center">
+                <button className="lesson-action" onClick={()=>follow(sentence ?? 0)}>{sentence === null ? '逐句跟读' : '重听这句'}</button>
+                {sentence !== null && <>
+                  <span role="status">第 {sentence+1} / {sentences.length} 句</span>
+                  <button disabled={sentence===0} onClick={()=>follow(sentence-1)}>上一句</button>
+                  <button disabled={sentence+1===sentences.length} onClick={()=>follow(sentence+1)}>下一句</button>
+                </>}
+              </div>}
               {/* Clickable Story Text with Highlighted Vocabulary Characters & Toggleable Ruby Pinyin */}
               <div
                 className={`text-2xl sm:text-[1.75rem] font-semibold text-[#1F2D3A] tracking-wide select-none ${
                   state.settings.showPinyin ? 'leading-[2.45]' : 'leading-[1.9]'
                 }`}
               >
-                {getPinyinTokens(currentPage.text).map((tok, idx) => {
+                {sentences.map((line,i)=><span key={i} aria-current={sentence===i ? 'step' : undefined} className={sentence===i?'reading-line':''}>
+                {getPinyinTokens(line).map((tok, idx) => {
                   const ch = tok.origin;
                   const isKnownHanzi = Boolean(HANZI_MAP[ch]);
                   const isTarget = activeStory.targetChars.includes(ch);
@@ -426,8 +470,10 @@ export const StoryHouse: React.FC = () => {
                     </button>
                   );
                 })}
+                </span>)}
               </div>
-
+              {guide && !currentPage.nextPageId && !currentPage.choices?.length &&
+                <p className="mt-4 font-bold text-[#19543e]">一起说说 · {guide[2]}</p>}
               <p className="mt-3 text-sm text-[#526475]">
                 小提示：点击橘色高亮的汉字宝宝，可以弹出拼音、组词和发声讲解哦！
               </p>
@@ -573,7 +619,12 @@ export const StoryHouse: React.FC = () => {
         <CreativeStudio />
       ) : (
         <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-        {allStories.map((story) => {
+        <div className="lesson-trail md:col-span-2 flex flex-wrap items-center gap-2">
+          <strong>选绘本 · 推荐 {state.settings.age ?? 6} 岁档</strong>
+          {[0,5,6,7].map(n=><button key={n} aria-pressed={band===n} onClick={()=>setBand(n)}>{n ? n+' 岁档' : '全部绘本'}</button>)}
+        </div>
+        {allStories.filter(story=>!band || bookGuides.get(story.id)?.[0]===band).map((story) => {
+          const guide = bookGuides.get(story.id);
           const isDone = state.completedStories.includes(story.id);
           return (
             <button
@@ -589,7 +640,8 @@ export const StoryHouse: React.FC = () => {
                   className="w-full aspect-[16/9] object-cover block transition-transform duration-300 group-hover:scale-[1.03]"
                 />
               </div>
-              <div className="p-6 flex-1 flex flex-col justify-between">
+              <div className="p-6 w-full flex-1 flex flex-col justify-between">
+                {guide && <span className="text-sm font-bold text-[#18754e]">{guide[0]} 岁档 · {guide[1]}</span>}
                 <div>
                   <div className="flex items-center justify-between gap-2">
                     <h2 className="text-2xl font-extrabold text-[#1F2D3A]">{story.title}</h2>

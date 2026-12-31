@@ -41,6 +41,9 @@ jobs:
       - name: Test production flows in Chrome
         run: npm run test:e2e
 
+      - name: Check responsive layouts and touch navigation
+        run: npm run test:devices
+
       - name: Setup Pages
         uses: actions/configure-pages@v6
 

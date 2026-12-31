@@ -1,3 +1,4 @@
+import { LessonTrail } from '../components/LessonTrail';
 import React, { useMemo, useState } from 'react';
 import {
   ArrowRight,
@@ -521,7 +522,7 @@ export const MathIsland: React.FC = () => {
 
   return (
     <div className="max-w-6xl mx-auto px-4 sm:px-6 pt-5 sm:pt-6 pb-28">
-      <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-4 mb-5 sm:mb-6">
+      <div className="flex flex-col xl:flex-row xl:items-end justify-between gap-4 mb-5 sm:mb-6">
         <div>
           <h1 className="text-3xl font-extrabold text-[#1F2D3A]">思维数学岛</h1>
           <p className="mt-1 text-base sm:text-[17px] text-[#526475]">
@@ -531,7 +532,7 @@ export const MathIsland: React.FC = () => {
         </div>
 
         {/* 6-Mode Switcher (clean 3x2 grid on mobile, single row on lg) */}
-        <div className="grid grid-cols-3 sm:inline-flex gap-1 bg-[#EFEAE0] p-1.5 rounded-2xl w-full sm:w-auto">
+        <div className="course-modes grid grid-cols-3 xl:inline-flex gap-1 bg-[#EFEAE0] p-1.5 rounded-2xl w-full xl:w-auto">
           {[
             { id: 'sudoku', label: '🧩 无限数独' },
             { id: 'balance', label: '⚖️ 魔法天平' },
@@ -559,6 +560,8 @@ export const MathIsland: React.FC = () => {
           })}
         </div>
       </div>
+
+      <LessonTrail subject="math" />
 
       {/* ================= TAB 1: INFINITE 4x4 / 6x6 / 9x9 SUDOKU ================= */}
       {subTab === 'sudoku' && (
