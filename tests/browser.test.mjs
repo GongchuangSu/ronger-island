@@ -1193,3 +1193,38 @@ test('薄弱学科排在首站，地图同步选中，主按钮优先进入复�
   await button(page,'先复习 2 题').click();
   await page.getByText(cards.get(planFor(s).reviews[0]).prompt,{exact:true}).waitFor();
 });
+
+test('慢网切换岛屿显示当前目的地，可随时切走，旧请求完成不抢回页面',{timeout:20000},async t=>{
+  const page=await browser.newPage({serviceWorkers:'block',viewport:{width:390,height:844}});
+  t.after(()=>page.close());
+  page.setDefaultTimeout(7000);
+  const math=Promise.withResolvers();
+  const hanzi=Promise.withResolvers();
+  await page.route('**/MathIsland-*.js',route=>math.resolve(route));
+  await page.route('**/HanziIsland-*.js',route=>hanzi.resolve(route));
+  await page.goto(server.resolvedUrls.local[0]);
+  await button(page,'数学岛').click();
+  const loading=page.getByRole('main').getByRole('status');
+  await loading.getByText('正在前往数学岛').waitFor();
+  await page.emulateMedia({reducedMotion:'reduce'});
+  for(const [width,height] of [[320,640],[390,844],[844,390],[1280,800]]) {
+    await page.setViewportSize({width,height});
+    const box=await loading.locator('svg').boundingBox();
+    const title=await loading.locator('span').boundingBox();
+    const nav=await page.locator('nav[aria-label="移动端导航"]').boundingBox();
+    assert.ok(Math.abs(box.x+box.width/2-width/2)<2);
+    assert.ok(box.y>=64 && title.y+title.height<=(nav?.y??height));
+    assert.equal(await loading.evaluate(el=>el.getAnimations({subtree:true}).length),0);
+  }
+  await button(page,'汉字岛').click();
+  await loading.getByText('正在前往汉字岛').waitFor();
+  const received=page.waitForEvent('requestfinished',req=>req.url().includes('MathIsland-'));
+  await (await math.promise).continue();
+  await received;
+  await (await hanzi.promise).continue();
+  await button(page,/数字魔法岛/).waitFor();
+  assert.equal(await loading.count(),0);
+  await button(page,'数学岛').click();
+  await button(page,/魔法天平/).waitFor();
+  assert.equal(await loading.count(),0);
+});

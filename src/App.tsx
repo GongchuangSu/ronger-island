@@ -2,6 +2,7 @@ import { lazyCourse } from './utils/lazyCourse';
 import { hasUnreadable, hasUnsaved, retryStorage, subscribeStorage } from './store/storage';
 import React from 'react';
 import { AppProvider, useApp } from './store/AppContext';
+import { IslandLoading } from './components/IslandLoading';
 import { TopBar } from './components/TopBar';
 import { EyeCareOverlay } from './components/EyeCareOverlay';
 import { CelebrationBurst } from './components/CelebrationBurst';
@@ -68,7 +69,7 @@ const AppShell: React.FC = () => {
             <button className="p-4 font-bold" onClick={() => location.reload()}>重新加载</button>
           </div>
         }>
-          <React.Suspense fallback={<p role="status" className="p-10 text-center">正在准备岛屿…</p>}>
+          <React.Suspense fallback={<IslandLoading destination={pageNames[activeTab]} />}>
             {activeTab === 'home' && <HomePage />}
             {activeTab === 'hanzi' && <HanziIsland />}
             {activeTab === 'story' && <StoryHouse />}
