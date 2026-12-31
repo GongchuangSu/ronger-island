@@ -1,3 +1,5 @@
+import { useOnPause } from '../utils/useOnPause';
+import { VoiceConsent } from './VoiceConsent';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Check,
@@ -7,11 +9,9 @@ import {
   Mic,
   RefreshCw,
   RotateCcw,
-  ShieldCheck,
   Sparkles,
   Square,
   Volume2,
-  X,
 } from 'lucide-react';
 import {
   THEATER_COLORS,
@@ -27,10 +27,9 @@ import {
 import {
   addSessionSpeakingRecord,
   getSpeakingStats,
-  hasMicConsent,
+  speechRecognizer,
   loadSpeakingProgress,
   saveSpeakingProgress,
-  setMicConsentGranted,
   startLocalVoiceCapture,
   type LocalVoiceCapture,
   type SpeakingCompletionMethod,
@@ -276,14 +275,11 @@ export const SpeakingTheater: React.FC = () => {
     [scene, itemId]
   );
 
-  const speechRecAvailable = useMemo(() => {
-    if (typeof window === 'undefined') return false;
-    const w = window as unknown as {
-      SpeechRecognition?: new () => SpeechRecognition;
-      webkitSpeechRecognition?: new () => SpeechRecognition;
-    };
-    return Boolean(w.SpeechRecognition || w.webkitSpeechRecognition);
-  }, []);
+  const Recognizer = speechRecognizer();
+  const recording = useRef<AbortController | null>(null);
+  const recognizing = useRef(false);
+  // Local self-assessments only enter the session log when confirmed.
+  const pendingReplay = useRef<string | null>(null);
 
   const mood: RongrongMood =
     phase === 'success' || roundDone
@@ -298,7 +294,12 @@ export const SpeakingTheater: React.FC = () => {
               ? 'speaking'
               : 'idle';
 
+  const replay = useRef<HTMLAudioElement | null>(null);
   const cleanupRecordingHandles = () => {
+    replay.current?.pause();
+    replay.current = null;
+    if (pendingReplay.current) URL.revokeObjectURL(pendingReplay.current);
+    pendingReplay.current = null;
     if (recordTimerRef.current) {
       window.clearTimeout(recordTimerRef.current);
       recordTimerRef.current = null;
@@ -321,6 +322,8 @@ export const SpeakingTheater: React.FC = () => {
       captureRef.current.cancel();
       captureRef.current = null;
     }
+    recording.current?.abort();
+    recording.current = null;
   };
 
   useEffect(() => {
@@ -331,9 +334,22 @@ export const SpeakingTheater: React.FC = () => {
     };
   }, []);
 
+  useOnPause(() => {
+    setConsentOpen(false);
+    setIsSpeakingAudio(false);
+    replay.current?.pause();
+    if (phase === 'recording' || phase === 'thinking' || captureRef.current || recognitionRef.current) {
+      cleanupRecordingHandles();
+      setPhase('ready');
+      setSeconds(0);
+      setFeedback({ en: 'Paused', zh: '录音已停止。再次练习时请重新选择方式。', ok:false });
+    }
+  });
+
   const resetRoundInteraction = () => {
     stopSpeaking();
     cleanupRecordingHandles();
+    setLastAudioUrl(null);
     setPhase('ready');
     setIsSpeakingAudio(false);
     setAttempts(0);
@@ -412,6 +428,12 @@ export const SpeakingTheater: React.FC = () => {
     audioUrl?: string
   ) => {
     if (roundDone) return;
+    if (method === 'self') pendingReplay.current = null;
+    if (pendingReplay.current) {
+      URL.revokeObjectURL(pendingReplay.current);
+      pendingReplay.current = null;
+      setLastAudioUrl(null);
+    }
     const isFinalStep = activeIdx === 2;
     const nextList = [
       ...completedSteps,
@@ -460,7 +482,7 @@ export const SpeakingTheater: React.FC = () => {
         zh:
           method === 'voice'
             ? `绒绒听懂啦！准备好进入第 ${activeIdx + 2} 步吧！`
-            : `选对图卡啦！也可以大声跟读一句 “${currentStep.english}” 哦！`,
+            : method === 'self' ? '完成自评啦！继续下一步吧！' : `选对图卡啦！也可以大声跟读一句 “${currentStep.english}” 哦！`,
         ok: true,
       });
       speakEn(THEATER_COMMON_SPEECH.completeEn, {
@@ -475,6 +497,8 @@ export const SpeakingTheater: React.FC = () => {
   };
 
   const finishRecordingAndJudge = async () => {
+    const signal = recording.current?.signal;
+    if (!signal || signal.aborted) return;
     if (recordTimerRef.current) {
       window.clearTimeout(recordTimerRef.current);
       recordTimerRef.current = null;
@@ -494,6 +518,9 @@ export const SpeakingTheater: React.FC = () => {
         // ignore
       }
       await new Promise((r) => window.setTimeout(r, 220));
+      if (signal.aborted) return;
+      recognitionRef.current.onresult = null;
+      recognitionRef.current.onerror = null;
       recognitionRef.current = null;
     }
 
@@ -501,6 +528,10 @@ export const SpeakingTheater: React.FC = () => {
     if (captureRef.current) {
       try {
         const url = await captureRef.current.stop();
+        if (signal.aborted) {
+          if (url) URL.revokeObjectURL(url);
+          return;
+        }
         if (url) {
           audioUrl = url;
           setLastAudioUrl(url);
@@ -511,18 +542,17 @@ export const SpeakingTheater: React.FC = () => {
       captureRef.current = null;
     }
 
+    if (signal.aborted) return;
     const heard = heardTextRef.current.trim();
 
-    // Case 1: Browser does NOT support live SpeechRecognition (e.g. WeChat built-in browser)
-    if (!speechRecAvailable) {
+    if (!recognizing.current) {
       setPhase('ready');
-      setSelfPracticeReady(true);
+      pendingReplay.current = audioUrl ?? null;
+      setSelfPracticeReady(Boolean(audioUrl));
       setFeedback({
-        en: `Nice try! Listen to your voice: "${currentStep.english}"`,
-        zh: audioUrl
-          ? '录好啦！点下方「回听我的发音」听听自己读得像不像，满意就点「我读完啦过关」哦！'
-          : '当前浏览器不支持实时听写，可以大声读完后点「我读完啦过关」或使用图卡！',
-        ok: true,
+        en: audioUrl ? 'Listen to your voice!' : 'Try again!',
+        zh: audioUrl ? '本次没有自动评分。回听自己的声音，满意后点自评完成。' : '录音太短啦，请再试一次或使用图卡。',
+        ok: Boolean(audioUrl),
       });
       return;
     }
@@ -564,67 +594,64 @@ export const SpeakingTheater: React.FC = () => {
     }
   };
 
-  const beginVoiceRecording = async () => {
+  const beginVoiceRecording = async (useRecognition: boolean) => {
+    setConsentOpen(false);
     stopSpeaking();
     cleanupRecordingHandles();
+    recording.current = new AbortController();
+    const { signal } = recording.current;
+    recognizing.current = false;
     heardTextRef.current = '';
+    setLastAudioUrl(null);
     setSelfPracticeReady(false);
     setSeconds(0);
-    setFeedback({
-      en: `Listening… say "${currentStep.english}"`,
-      zh: '绒绒竖起耳朵啦！大声说出来，说完点红色停止键哦',
-    });
-
-    // 1. Start local audio capture (for instant self-replay & parent playback)
+    setPhase('thinking');
+    setFeedback(null);
     try {
-      captureRef.current = await startLocalVoiceCapture();
-    } catch {
-      // Mic permission denied or unavailable -> guide cleanly to picture cards!
-      if (!speechRecAvailable) {
-        playTryAgain();
-        setShowCards(true);
-        setPhase('ready');
-        setFeedback({
-          en: 'Microphone is unavailable. Try picture cards!',
-          zh: '未获取到麦克风权限，可以直接用下方「图卡模式」继续陪绒绒玩哦！',
-          ok: false,
-        });
+      const capture = await startLocalVoiceCapture(signal);
+      if (signal.aborted) {
+        capture.cancel();
         return;
       }
+      captureRef.current = capture;
+    } catch {
+      if (signal.aborted) return;
+      setShowCards(true);
+      setPhase('ready');
+      setFeedback({
+        en: 'Try picture cards!',
+        zh: '麦克风不可用，可以用图卡继续哦！',
+        ok: false,
+      });
+      return;
     }
 
-    // 2. Start browser SpeechRecognition if available
-    if (speechRecAvailable) {
+    if (useRecognition && Recognizer) {
       try {
-        const w = window as unknown as {
-          SpeechRecognition?: new () => SpeechRecognition;
-          webkitSpeechRecognition?: new () => SpeechRecognition;
+        const rec = new Recognizer();
+        rec.lang = 'en-US';
+        rec.interimResults = true;
+        rec.maxAlternatives = 3;
+        rec.onresult = (ev) => {
+          const parts: string[] = [];
+          for (let i = 0; i < ev.results.length; i++) {
+            const alt = ev.results[i]?.[0]?.transcript;
+            if (alt) parts.push(alt);
+          }
+          heardTextRef.current = parts.join(' ').trim();
         };
-        const SR = w.SpeechRecognition || w.webkitSpeechRecognition;
-        if (SR) {
-          const rec = new SR();
-          rec.lang = 'en-US';
-          rec.interimResults = true;
-          rec.maxAlternatives = 3;
-          rec.onresult = (ev: SpeechRecognitionEvent) => {
-            const parts: string[] = [];
-            for (let i = 0; i < ev.results.length; i++) {
-              const alt = ev.results[i]?.[0]?.transcript;
-              if (alt) parts.push(alt);
-            }
-            heardTextRef.current = parts.join(' ').trim();
-          };
-          rec.onerror = () => {
-            // handled gracefully on stop
-          };
-          rec.start();
-          recognitionRef.current = rec;
-        }
+        rec.onerror = () => { recognizing.current = false; };
+        recognitionRef.current = rec;
+        recognizing.current = true;
+        rec.start();
       } catch {
-        // fallback cleanly to local capture
+        recognizing.current = false;
       }
     }
-
+    setFeedback({
+      en: `Listening… say "${currentStep.english}"`,
+      zh: '大声说出来，说完点红色停止键哦！',
+    });
     setPhase('recording');
     const startedAt = Date.now();
     tickTimerRef.current = window.setInterval(() => {
@@ -646,17 +673,12 @@ export const SpeakingTheater: React.FC = () => {
     }
     if (phase === 'thinking') return;
 
-    if (!hasMicConsent()) {
-      playTap();
-      setConsentOpen(true);
-      return;
-    }
     playTap();
-    void beginVoiceRecording();
+    setConsentOpen(true);
   };
 
   const handleChoicePick = (choice: TheaterStepChoice) => {
-    if (roundDone || phase === 'recording') return;
+    if (roundDone || phase === 'recording' || phase === 'thinking') return;
     if (choice.isCorrect) {
       completeCurrentStep('picture', `[图卡] ${choice.labelEn}`);
     } else {
@@ -703,7 +725,9 @@ export const SpeakingTheater: React.FC = () => {
   const replayLastRecording = () => {
     if (!lastAudioUrl) return;
     playTap();
+    replay.current?.pause();
     const audio = new Audio(lastAudioUrl);
+    replay.current = audio;
     void audio.play().catch(() => {});
   };
 
@@ -754,6 +778,7 @@ export const SpeakingTheater: React.FC = () => {
           {/* Dual-Track Voice vs Picture Progress */}
           <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-[#EBF6FF] text-[#1D5B99] text-xs font-extrabold tabular-nums">
             <span>🎙️ 开口 {stats.voiceSteps}</span>
+            <span>🎧 自评 {stats.selfSteps}</span>
             <span className="opacity-40">|</span>
             <span>🖼️ 图卡 {stats.pictureSteps}</span>
           </span>
@@ -792,7 +817,7 @@ export const SpeakingTheater: React.FC = () => {
                       {comp ? (
                         <>
                           <Check className="w-3 h-3" />
-                          <span>{comp.method === 'voice' ? '🎙️' : '🖼️'}</span>
+                          <span>{comp.method === 'voice' ? '🎙️' : comp.method === 'self' ? '🎧' : '🖼️'}</span>
                         </>
                       ) : (
                         <span>{st.number}</span>
@@ -967,7 +992,7 @@ export const SpeakingTheater: React.FC = () => {
                     ) : (
                       <>
                         <Mic className="w-4 h-4" />
-                        <span>{speechRecAvailable ? '点击开口说英语' : '点击录音跟读'}</span>
+                        <span>{Recognizer ? '点击开口说英语' : '点击录音跟读'}</span>
                       </>
                     )}
                   </button>
@@ -996,7 +1021,7 @@ export const SpeakingTheater: React.FC = () => {
                       type="button"
                       onClick={() =>
                         completeCurrentStep(
-                          'voice',
+                          'self',
                           `[跟读自评] ${currentStep.english}`,
                           lastAudioUrl || undefined
                         )
@@ -1004,7 +1029,7 @@ export const SpeakingTheater: React.FC = () => {
                       className="btn-tactile inline-flex items-center gap-1.5 px-5 py-2.5 rounded-full bg-[#248F5F] text-white text-sm font-black shadow-xs cursor-pointer"
                     >
                       <CheckCircle2 className="w-4 h-4" />
-                      <span>我大声读完啦，点我过关！</span>
+                      <span>我读完了，自评完成</span>
                     </button>
                   </div>
                 )}
@@ -1165,65 +1190,12 @@ export const SpeakingTheater: React.FC = () => {
         </div>
       </div>
 
-      {/* Guardian Mic Privacy Consent Modal */}
       {consentOpen && (
-        <div
-          className="fixed inset-0 z-50 bg-[#1F2D3A]/55 backdrop-blur-xs flex items-center justify-center p-4"
-          role="dialog"
-          aria-modal="true"
-          aria-labelledby="mic-consent-title"
-        >
-          <div className="bg-white rounded-[2rem] max-w-md w-full p-6 border border-[#E6DFD1] shadow-2xl space-y-4 animate-pop-in">
-            <div className="flex items-start justify-between gap-3">
-              <div className="w-12 h-12 rounded-2xl bg-[#ECF9F2] text-[#248F5F] flex items-center justify-center shrink-0">
-                <ShieldCheck className="w-6 h-6" />
-              </div>
-              <button
-                type="button"
-                onClick={() => setConsentOpen(false)}
-                aria-label="关闭弹窗"
-                className="p-1.5 rounded-full text-[#64748B] hover:bg-[#F1F5F9] cursor-pointer"
-              >
-                <X className="w-5 h-5" />
-              </button>
-            </div>
-            <div>
-              <h3 id="mic-consent-title" className="text-xl font-black text-[#1F2D3A]">
-                请爸爸妈妈确认开启麦克风
-              </h3>
-              <p className="mt-2 text-sm text-[#526475] leading-relaxed">
-                开启后，宝宝对着手机开口说英语，系统会判断表达是否完成，并在<strong>当前页面内存中</strong>保留录音供亲子回听。
-              </p>
-              <p className="mt-1.5 text-xs font-bold text-[#248F5F]">
-                🔒 隐私承诺：录音绝不上传到任何服务器，刷新页面或手动清除即刻彻底销毁。
-              </p>
-            </div>
-            <div className="flex flex-col sm:flex-row gap-2.5 pt-1">
-              <button
-                type="button"
-                onClick={() => {
-                  setMicConsentGranted();
-                  setConsentOpen(false);
-                  void beginVoiceRecording();
-                }}
-                className="btn-tactile flex-1 py-3 px-4 rounded-full bg-[#248F5F] text-white font-black text-sm cursor-pointer"
-              >
-                我是家长，同意本次开口练习
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  playTap();
-                  setConsentOpen(false);
-                  setShowCards(true);
-                }}
-                className="btn-tactile py-3 px-4 rounded-full bg-[#F8F5EE] border border-[#E6DFD1] text-[#334656] font-extrabold text-sm cursor-pointer"
-              >
-                先玩图卡模式
-              </button>
-            </div>
-          </div>
-        </div>
+        <VoiceConsent
+          onCancel={() => { setConsentOpen(false); setShowCards(true); }}
+          onLocal={() => void beginVoiceRecording(false)}
+          onRecognize={Recognizer ? () => void beginVoiceRecording(true) : undefined}
+        />
       )}
     </div>
   );

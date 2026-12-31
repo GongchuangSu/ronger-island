@@ -90,7 +90,7 @@ export const HanziStrokeCanvas: React.FC<HanziStrokeCanvasProps> = ({ char, onCo
             if (!cancelled) onLoad(data as Parameters<typeof onLoad>[0]);
           })
           .catch(() => {
-            if (!cancelled) setStatusMsg('暂时无法加载笔顺数据，点击下方“我写好啦”也可以继续哦！');
+            if (!cancelled) setStatusMsg('暂时无法加载笔顺，请联网后重新进入这个字。');
           });
       },
     });

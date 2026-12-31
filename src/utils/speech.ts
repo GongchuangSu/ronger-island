@@ -1,6 +1,18 @@
+import { isPaused } from './activity';
 import { setBgmDucked } from './bgm';
 import { assetUrl } from './asset';
-import { AUDIO_MANIFEST } from '../data/audioManifest';
+import { homeAudio } from '../data/courseIndex';
+
+let clips = homeAudio;
+export async function loadCourseAudio() {
+  if (clips !== homeAudio) return;
+  try {
+    clips = (await import('../data/audioManifest')).AUDIO_MANIFEST;
+  } catch {
+    // A missing index must not prevent reading a lesson with system speech.
+    console.warn('课程音频索引加载失败，将使用系统朗读');
+  }
+}
 
 // Dual-engine kid-friendly speech player:
 // 1. Primary: Pre-generated static AAC (.m4a) clips played via HTML5 <audio>
@@ -218,6 +230,7 @@ export function speak(
   lang: 'zh-CN' | 'en-US' = 'zh-CN',
   options?: { rate?: number; pitch?: number; onStart?: () => void; onEnd?: () => void }
 ) {
+  if (typeof document !== 'undefined' && isPaused()) return;
   const cleanText = text.trim();
   if (!cleanText || typeof window === 'undefined') {
     options?.onEnd?.();
@@ -248,7 +261,7 @@ export function speak(
   }
 
   // 1. Prefer static pre-generated AAC audio clip (100% WeChat / iOS / Android compatible!)
-  const manifestFile = AUDIO_MANIFEST[`${lang}|${cleanText}`];
+  const manifestFile = clips[`${lang}|${cleanText}`];
   const audio = manifestFile ? getSharedAudio() : null;
 
   if (manifestFile && audio) {

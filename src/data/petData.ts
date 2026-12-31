@@ -42,7 +42,7 @@ export const STICKERS: StickerDef[] = [
   { id: 'first-story', name: '故事小听众', emoji: '📖', description: '听完第 1 本互动绘本' },
   { id: 'all-stories', name: '绘本大王', emoji: '👑', description: '读完 4 本内置互动绘本' },
   { id: 'phonics-5', name: '拼读小能手', emoji: '🔤', description: '点亮 5 个自然拼读字母' },
-  { id: 'english-10', name: '英语小达人', emoji: '🌍', description: '掌握 10 个英语单词' },
+  { id: 'english-10', name: '英语小达人', emoji: '🌍', description: '接触 10 个英语单词' },
   { id: 'sudoku-master', name: '数独小侦探', emoji: '🧩', description: '完成第 1 局萌趣数独' },
   { id: 'math-star', name: '推理小达人', emoji: '🧠', description: '坚持攻克 5 道奥数思维题' },
   { id: 'focus-master', name: '专注小超人', emoji: '🎯', description: '完成 1 次舒尔特方格或听指令训练' },

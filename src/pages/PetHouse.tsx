@@ -103,7 +103,7 @@ export const PetHouse: React.FC = () => {
           >
             <div className="w-full h-full rounded-[2rem] overflow-hidden border-4 border-[#F5D3A0] bg-[#FFF4E4] shadow-sm">
               <img
-                src={assetUrl('/images/mascot-bunny.jpg')}
+                src={assetUrl('/images/mascot-bunny.webp')}
                 alt="小兔子绒绒"
                 className="w-full h-full object-cover"
               />
@@ -143,7 +143,7 @@ export const PetHouse: React.FC = () => {
             className="btn-tactile mt-5 w-full rounded-2xl bg-[#FFFDF7] border border-[#E6DFD1] p-3 flex items-center gap-3.5 text-left hover:border-[#E06D14] cursor-pointer"
           >
             <img
-              src={assetUrl('/images/family-duo.jpg')}
+              src={assetUrl('/images/family-duo.webp')}
               alt="爸爸、宝贝与绒绒的专属合影"
               className="w-20 h-20 rounded-xl object-cover border-2 border-[#F5D3A0] shrink-0"
             />

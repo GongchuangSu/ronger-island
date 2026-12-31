@@ -1,3 +1,8 @@
+import { isPaused } from '../utils/activity';
+import { useOnPause } from '../utils/useOnPause';
+import { loadExtra } from '../store/backup';
+import { keys, persist } from '../store/storage';
+import { deviceProfile, pixelRatio, runScene } from '../utils/sceneLoop';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
@@ -65,6 +70,7 @@ import {
   buildDropFootprintGroup,
   buildSelectionHaloGroup,
   renderBrickShapeThumbnails,
+  releaseBrickResources,
 } from '../utils/brickMeshBuilder';
 import { useApp } from '../store/AppContext';
 import { PinyinText } from '../components/PinyinText';
@@ -74,57 +80,19 @@ import { speakZh, stopSpeaking } from '../utils/speech';
 type StudioMode = 'guided' | 'demo' | 'free';
 type CameraPreset = 'front' | 'side' | 'top' | 'iso';
 
-const CREATIONS_KEY = 'ronger_brick_creations_v1';
-const FREE_AUTOSAVE_KEY = 'ronger_brick_free_autosave_v1';
-const BOARD_PREFS_KEY = 'ronger_brick_board_prefs_v1';
 
 function loadBoardPrefs(bricks: BrickPiece[]): { size: BoardSize; theme: BoardThemeId } {
   const minRequired = getMinBoardSizeForBricks(bricks);
-  try {
-    const raw = localStorage.getItem(BOARD_PREFS_KEY);
-    if (raw) {
-      const parsed = JSON.parse(raw);
-      const savedSize: BoardSize = parsed?.size === 20 ? 20 : parsed?.size === 16 ? 16 : 12;
-      const savedTheme: BoardThemeId =
-        parsed?.theme === 'beach' || parsed?.theme === 'space' ? parsed.theme : 'meadow';
-      return {
-        size: savedSize >= minRequired ? savedSize : minRequired,
-        theme: savedTheme,
-      };
-    }
-  } catch {
-    // ignore storage errors
-  }
-  return { size: minRequired, theme: 'meadow' };
-}
-
-function loadSavedCreations(): SavedBrickCreation[] {
-  try {
-    const raw = localStorage.getItem(CREATIONS_KEY);
-    if (!raw) return [];
-    const arr = JSON.parse(raw);
-    return Array.isArray(arr) ? arr.slice(0, 16) : [];
-  } catch {
-    return [];
-  }
+  const prefs = loadExtra('board', { size: minRequired, theme: 'meadow' });
+  return { ...prefs, size: prefs.size >= minRequired ? prefs.size : minRequired };
 }
 
 function loadFreeBricks(): BrickPiece[] {
-  try {
-    const raw = localStorage.getItem(FREE_AUTOSAVE_KEY);
-    if (!raw) {
-      // Friendly starter sample on first visit to Free Build (a tiny colorful gate)
-      return [
-        { id: 'init-1', x: -1, y: 0, z: 0, shape: 'arch', color: '#F97316', rot: 0 },
-        { id: 'init-2', x: -1, y: 1, z: 0, shape: '3x1', color: '#FACC15', rot: 0 },
-        { id: 'init-3', x: 0, y: 2, z: 0, shape: 'cone', color: '#EF4444', rot: 0 },
-      ];
-    }
-    const arr = JSON.parse(raw);
-    return Array.isArray(arr) ? arr.slice(0, MAX_FREE_BRICKS) : [];
-  } catch {
-    return [];
-  }
+  return loadExtra('draft', [
+    { id: 'init-1', x: -1, y: 0, z: 0, shape: 'arch', color: '#F97316', rot: 0 },
+    { id: 'init-2', x: -1, y: 1, z: 0, shape: '3x1', color: '#FACC15', rot: 0 },
+    { id: 'init-3', x: 0, y: 2, z: 0, shape: 'cone', color: '#EF4444', rot: 0 },
+  ]);
 }
 
 interface RenderBrickSpec {
@@ -141,7 +109,7 @@ interface RenderBrickSpec {
   selected?: boolean;
 }
 
-export const BrickIsland: React.FC = () => {
+export const BrickIsland: React.FC<{ onUnavailable: () => void }> = ({ onUnavailable }) => {
   const { state, recordBlueprintComplete, awardStars } = useApp();
   const completedBlueprints = state.completedBlueprints || [];
 
@@ -158,6 +126,10 @@ export const BrickIsland: React.FC = () => {
 
   // --- Dynamic Demo State ---
   const [demoPlaying, setDemoPlaying] = useState(true);
+  useOnPause(() => {
+    if (mode === 'demo') setDemoPlaying(false);
+    setAutoRotate(false);
+  });
   const [demoSpeed, setDemoSpeed] = useState<0.7 | 1 | 2>(1);
   const [demoCount, setDemoCount] = useState(0);
   const [explodeLevel, setExplodeLevel] = useState(0); // 0..100%
@@ -179,7 +151,7 @@ export const BrickIsland: React.FC = () => {
   const [brickRot, setBrickRot] = useState<BrickRotation>(0);
   const [freeTool, setFreeTool] = useState<'build' | 'select' | 'erase'>('build');
   const [selectedBrickId, setSelectedBrickId] = useState<string | null>(null);
-  const [savedCreations, setSavedCreations] = useState<SavedBrickCreation[]>(loadSavedCreations);
+  const [savedCreations, setSavedCreations] = useState<SavedBrickCreation[]>(() => loadExtra('creations', []));
   const [saveToast, setSaveToast] = useState<string | null>(null);
 
   const selectedBrick = useMemo(
@@ -202,8 +174,8 @@ export const BrickIsland: React.FC = () => {
 
   // Real 3D isometric studded thumbnails for all 8 brick shapes (live-updates with color & 90° rotation!)
   const shapeThumbs = useMemo(
-    () => renderBrickShapeThumbnails(selectedColor, brickRot),
-    [selectedColor, brickRot]
+    () => mode === 'free' ? renderBrickShapeThumbnails(selectedColor, brickRot) : null,
+    [mode, selectedColor, brickRot]
   );
 
   const blueprint: BrickBlueprint = useMemo(
@@ -223,32 +195,10 @@ export const BrickIsland: React.FC = () => {
     return out;
   }, [blueprint]);
 
-  // Persist free build & creations
+  useEffect(() => { persist(keys.draft, freeBricks); }, [freeBricks]);
+  useEffect(() => { persist(keys.creations, savedCreations); }, [savedCreations]);
   useEffect(() => {
-    try {
-      localStorage.setItem(FREE_AUTOSAVE_KEY, JSON.stringify(freeBricks));
-    } catch {
-      // ignore quota errors
-    }
-  }, [freeBricks]);
-
-  useEffect(() => {
-    try {
-      localStorage.setItem(CREATIONS_KEY, JSON.stringify(savedCreations));
-    } catch {
-      // ignore quota errors
-    }
-  }, [savedCreations]);
-
-  useEffect(() => {
-    try {
-      localStorage.setItem(
-        BOARD_PREFS_KEY,
-        JSON.stringify({ size: freeBoardSize, theme: freeBoardTheme })
-      );
-    } catch {
-      // ignore quota errors
-    }
+    persist(keys.board, { size: freeBoardSize, theme: freeBoardTheme });
   }, [freeBoardSize, freeBoardTheme]);
 
   // Clean up speech & any active drag/timer listeners on unmount
@@ -553,7 +503,6 @@ export const BrickIsland: React.FC = () => {
       flashBanner('底板还是空的哦，先搭几块积木再保存吧！');
       return;
     }
-    playCelebration();
     const emojis = ['🏰', '🚀', '🤖', '🏡', '🌈', '🚗', '🦕', '🎪'];
     const idx = savedCreations.length + 1;
     const thumbnail = captureSnapshotRef.current?.(false) || undefined;
@@ -567,7 +516,13 @@ export const BrickIsland: React.FC = () => {
       boardSize: freeBoardSize,
       boardTheme: freeBoardTheme,
     };
-    setSavedCreations((prev) => [item, ...prev].slice(0, 12));
+    const updated = [item, ...savedCreations].slice(0, 12);
+    if (!persist(keys.creations, updated, false)) {
+      flashBanner('作品未保存，请检查浏览器存储空间。');
+      return;
+    }
+    playCelebration();
+    setSavedCreations(updated);
     awardStars(2, `保存了原创 3D 积木作品「${item.name}」！`);
     speakZh('太有创意啦！你的原创 3D 积木作品已经保存到展柜里啦！');
     flashBanner(`💾 已保存到我的作品展柜！（+2 星）`);
@@ -649,7 +604,7 @@ export const BrickIsland: React.FC = () => {
 
   // Group parts required for the current Guided step (with real 3D mini brick thumbnails!)
   const currentStepPartsSummary = useMemo(() => {
-    if (!currentStepObj) return [];
+    if (mode !== 'guided' || !currentStepObj) return [];
     const map = new Map<
       string,
       { key: string; shape: BrickShapeId; color: string; count: number; done: number; thumb: string }
@@ -658,7 +613,7 @@ export const BrickIsland: React.FC = () => {
       const k = `${b.shape}|${b.color}`;
       let existing = map.get(k);
       if (!existing) {
-        const thumbs = renderBrickShapeThumbnails(b.color, 0);
+        const thumbs = renderBrickShapeThumbnails(b.color, 0, b.shape);
         existing = {
           key: k,
           shape: b.shape,
@@ -673,7 +628,7 @@ export const BrickIsland: React.FC = () => {
       if (bpFinished || placedInStep.includes(idx)) existing.done += 1;
     });
     return Array.from(map.values());
-  }, [currentStepObj, placedInStep, bpFinished]);
+  }, [mode, currentStepObj, placedInStep, bpFinished]);
 
   const maxLayerY = useMemo(
     () => renderSpecs.reduce((m, s) => Math.max(m, s.y), 0),
@@ -693,6 +648,8 @@ export const BrickIsland: React.FC = () => {
   const activeBoardSizeRef = useRef<BoardSize>(activeBoardSize);
   const activeBoardThemeRef = useRef<BoardThemeId>(activeBoardTheme);
   const selectedBrickIdRef = useRef(selectedBrickId);
+  const wakeRef = useRef<(() => void) | null>(null);
+  useEffect(() => releaseBrickResources, []);
   const autoRotateRef = useRef(autoRotate);
   const explodeRef = useRef(explodeLevel / 100);
   const maxLayerYRef = useRef(maxLayerY);
@@ -723,8 +680,8 @@ export const BrickIsland: React.FC = () => {
   useEffect(() => { brickRotRef.current = brickRot; refreshHoverGhostRef.current?.(); }, [brickRot]);
   useEffect(() => { freeBricksRef.current = freeBricks; }, [freeBricks]);
   useEffect(() => { selectedBrickIdRef.current = selectedBrickId; }, [selectedBrickId]);
-  useEffect(() => { autoRotateRef.current = autoRotate; }, [autoRotate]);
-  useEffect(() => { explodeRef.current = explodeLevel / 100; }, [explodeLevel]);
+  useEffect(() => { autoRotateRef.current = autoRotate; wakeRef.current?.(); }, [autoRotate]);
+  useEffect(() => { explodeRef.current = explodeLevel / 100; wakeRef.current?.(); }, [explodeLevel]);
   useEffect(() => { maxLayerYRef.current = maxLayerY; }, [maxLayerY]);
   useEffect(() => { snapGuidedRef.current = snapGuidedBrick; });
   useEffect(() => { commitFreeBricksRef.current = commitFreeBricks; });
@@ -988,6 +945,7 @@ export const BrickIsland: React.FC = () => {
   useEffect(() => {
     if (mode !== 'free') return;
     const onKeyDown = (e: KeyboardEvent) => {
+      if (isPaused()) return;
       const tag = (e.target as HTMLElement | null)?.tagName;
       if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'z') {
@@ -1041,11 +999,17 @@ export const BrickIsland: React.FC = () => {
     const camera = new THREE.PerspectiveCamera(42, width / height, 0.1, 180);
     camera.position.set(8.8, 8.2, 10.6);
 
-    const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
-    renderer.setSize(width, height);
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+    const profile = deviceProfile();
+    const renderer = new THREE.WebGLRenderer({ antialias: true });
+    function resizeRenderer(w: number, h: number) {
+      const ratio = pixelRatio(w, h, window.devicePixelRatio, profile);
+      renderer.setDrawingBufferSize(w, h, ratio);
+      renderer.domElement.style.width = w + 'px';
+      renderer.domElement.style.height = h + 'px';
+    }
+    resizeRenderer(width, height);
     renderer.shadowMap.enabled = true;
-    renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    renderer.shadowMap.type = THREE.PCFShadowMap;
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
     renderer.toneMappingExposure = 1.08;
     container.innerHTML = '';
@@ -1068,7 +1032,7 @@ export const BrickIsland: React.FC = () => {
     const sun = new THREE.DirectionalLight('#FFF6DC', 1.45);
     sun.position.set(11, 18, 12);
     sun.castShadow = true;
-    sun.shadow.mapSize.set(1024, 1024);
+    sun.shadow.mapSize.set(profile.shadowSize, profile.shadowSize);
     sun.shadow.camera.near = 2;
     sun.shadow.camera.far = 45;
     sun.shadow.camera.left = -10;
@@ -1139,6 +1103,7 @@ export const BrickIsland: React.FC = () => {
     let hiddenBrickId: string | null = null;
     let recentDragDropId: string | null = null;
 
+    const wake = () => wakeRef.current?.();
     const clearSelectionHalo = () => {
       while (selectionHaloContainer.children.length > 0) {
         const ch = selectionHaloContainer.children[0];
@@ -1154,14 +1119,18 @@ export const BrickIsland: React.FC = () => {
 
     const clearHoverGhost = () => {
       if (hoverGhostContainer.children.length === 0) return;
+      wake();
       while (hoverGhostContainer.children.length > 0) {
-        hoverGhostContainer.remove(hoverGhostContainer.children[0]);
+        const ghost = hoverGhostContainer.children[0];
+        ghost.userData.ghostMaterial?.dispose();
+        hoverGhostContainer.remove(ghost);
       }
       hoverGhostKey = '';
     };
     clearHoverGhostRef.current = clearHoverGhost;
 
     const clearDragPreview = () => {
+      wake();
       while (dragPreviewContainer.children.length > 0) {
         dragPreviewContainer.remove(dragPreviewContainer.children[0]);
       }
@@ -1192,6 +1161,7 @@ export const BrickIsland: React.FC = () => {
       lifted.userData.baseHoverY = baseHoverY;
       dragPreviewContainer.add(lifted);
       dragHoverGroup = lifted;
+      wake();
 
       if (valid) {
         const pad = buildDropFootprintGroup(shape, gx, gy, gz, rot);
@@ -1229,6 +1199,7 @@ export const BrickIsland: React.FC = () => {
     };
 
     const syncBricks = (specs: RenderBrickSpec[]) => {
+      wake();
       const nextKeys = new Set(specs.map((s) => s.key));
       const prevBrickIds = new Set<string>();
       activeMap.forEach((entry) => {
@@ -1238,6 +1209,7 @@ export const BrickIsland: React.FC = () => {
       // Remove stale bricks
       for (const [key, entry] of activeMap.entries()) {
         if (!nextKeys.has(key)) {
+          entry.group.userData.ghostMaterial?.dispose();
           bricksContainer.remove(entry.group);
           activeMap.delete(key);
         }
@@ -1321,6 +1293,7 @@ export const BrickIsland: React.FC = () => {
     const sparkGeo = new THREE.OctahedronGeometry(0.13, 0);
     const sparkMat = new THREE.MeshBasicMaterial({ color: '#FACC15' });
     spawnBurstRef.current = (pos: [number, number, number]) => {
+      wake();
       for (let i = 0; i < 10; i++) {
         const m = new THREE.Mesh(sparkGeo, sparkMat);
         m.position.set(pos[0], pos[1], pos[2]);
@@ -1341,6 +1314,7 @@ export const BrickIsland: React.FC = () => {
     });
 
     cameraPresetRef.current = (preset: CameraPreset) => {
+      wake();
       const scale = activeBoardSizeRef.current / 12;
       const target = new THREE.Vector3(0.5, 1.5, 0.5);
       if (preset === 'front') {
@@ -1360,6 +1334,7 @@ export const BrickIsland: React.FC = () => {
       refocusCamera = false
     ) => {
       scene.remove(baseplate.group);
+      wake();
       baseplate.dispose();
       baseplate = buildBrickBaseplate(size, themeId);
       scene.add(baseplate.group);
@@ -1375,6 +1350,7 @@ export const BrickIsland: React.FC = () => {
     };
 
     zoomCameraRef.current = (factor: number) => {
+      wake();
       cameraGoal = null;
       const offset = camera.position.clone().sub(controls.target);
       const len = offset.length();
@@ -1840,6 +1816,7 @@ export const BrickIsland: React.FC = () => {
               ghost: true,
             });
             hoverGhostContainer.add(ghostObj);
+            wake();
           }
           renderer.domElement.style.cursor = 'crosshair';
           return;
@@ -2042,19 +2019,15 @@ export const BrickIsland: React.FC = () => {
       const h = container.clientHeight || 340;
       camera.aspect = w / h;
       camera.updateProjectionMatrix();
-      renderer.setSize(w, h);
+      resizeRenderer(w, h);
+      wake();
     };
     const ro = new ResizeObserver(onResize);
     ro.observe(container);
 
-    // 60fps Animation Loop (spring drops, exploded 3D breakdown, ghost pulse, auto turntable!)
-    const clock = new THREE.Clock();
-    let rafId = 0;
+    // Sleep after the board, camera and particles settle.
 
-    const animate = () => {
-      rafId = requestAnimationFrame(animate);
-      const dt = Math.min(clock.getDelta(), 0.05);
-      const t = clock.getElapsedTime();
+    const animate = (dt: number, t: number) => {
 
       controls.autoRotate = autoRotateRef.current;
       controls.autoRotateSpeed = 2.0;
@@ -2068,18 +2041,21 @@ export const BrickIsland: React.FC = () => {
       }
 
       const exp = explodeRef.current;
+      let animating = !!cameraGoal || controls.autoRotate || sparkles.length > 0 || !!dragHoverGroup;
 
       // Auto-framing for 3D Exploded View so tall 6-layer castles never clip off the top on mobile!
       if (!cameraGoal) {
         const topLayer = maxLayerYRef.current;
         const desiredTargetY = 1.5 + topLayer * exp * 0.44;
+        if (Math.abs(controls.target.y - desiredTargetY) > 0.001) animating = true;
         controls.target.y = THREE.MathUtils.lerp(controls.target.y, desiredTargetY, Math.min(1, dt * 4.5));
         if (exp > 0.04) {
           const offset = camera.position.clone().sub(controls.target);
           const dist = offset.length();
           const boardScale = activeBoardSizeRef.current / 12;
           const minSafeDist = 12.2 * boardScale + topLayer * exp * 1.65;
-          if (dist < minSafeDist) {
+          if (dist < minSafeDist - 0.001) {
+            animating = true;
             offset.setLength(THREE.MathUtils.lerp(dist, minSafeDist, Math.min(1, dt * 4.5)));
             camera.position.copy(controls.target).add(offset);
           }
@@ -2099,6 +2075,9 @@ export const BrickIsland: React.FC = () => {
         const targetY = entry.basePos.y + entry.spec.y * exp * 0.92 + dropOffset;
         const targetZ = entry.basePos.z + entry.basePos.z * exp * 0.48;
 
+        const pos = entry.group.position;
+        if (entry.spec.ghost || p < 1 || Math.abs(pos.x-targetX) + Math.abs(pos.y-targetY) +
+            Math.abs(pos.z-targetZ) > 0.001) animating = true;
         entry.group.position.x = THREE.MathUtils.lerp(entry.group.position.x, targetX, Math.min(1, dt * 12));
         entry.group.position.y =
           p < 1 ? targetY : THREE.MathUtils.lerp(entry.group.position.y, targetY, Math.min(1, dt * 12));
@@ -2117,6 +2096,7 @@ export const BrickIsland: React.FC = () => {
 
       // Slowly rotate 3D compass selection halo around selected brick!
       if (selectionHaloContainer.visible && selectionHaloContainer.children.length > 0) {
+        animating = true;
         const halo = selectionHaloContainer.children[0];
         halo.rotation.y = t * 0.9;
         const sc = 1 + Math.sin(t * 4.2) * 0.03;
@@ -2131,10 +2111,10 @@ export const BrickIsland: React.FC = () => {
       // Update star-burst particles
       for (let i = sparkles.length - 1; i >= 0; i--) {
         const sp = sparkles[i];
-        sp.mesh.position.add(sp.vel);
-        sp.vel.y -= 0.0028;
+        sp.mesh.position.addScaledVector(sp.vel, dt * 60);
+        sp.vel.y -= 0.0028 * dt * 60;
         sp.life -= dt * 1.9;
-        sp.mesh.rotation.y += 0.2;
+        sp.mesh.rotation.y += 12 * dt;
         sp.mesh.scale.setScalar(Math.max(0.01, sp.life));
         if (sp.life <= 0) {
           scene.remove(sp.mesh);
@@ -2142,17 +2122,30 @@ export const BrickIsland: React.FC = () => {
         }
       }
 
-      controls.update();
+      const moving = controls.update(dt);
       renderer.render(scene, camera);
+      return moving || animating;
     };
 
-    animate();
+    const stopScene = runScene(renderer.domElement, animate, onUnavailable, profile.fps);
+    wakeRef.current = stopScene.invalidate;
+    controls.addEventListener('change', wake);
 
     return () => {
-      cancelAnimationFrame(rafId);
+      stopScene();
+      wakeRef.current = null;
+      controls.removeEventListener('change', wake);
+      syncSceneBricksRef.current = null;
+      spawnBurstRef.current = null;
+      cameraPresetRef.current = null;
+      zoomCameraRef.current = null;
+      sun.shadow.dispose();
+      sparkGeo.dispose();
+      sparkMat.dispose();
       cancelPendingHold();
       clearSelectionHalo();
       clearHoverGhost();
+      for (const entry of activeMap.values()) entry.group.userData.ghostMaterial?.dispose();
       ro.disconnect();
       renderer.domElement.removeEventListener('pointerdown', onPointerDown);
       renderer.domElement.removeEventListener('pointermove', onCanvasHoverMove);
@@ -2169,6 +2162,8 @@ export const BrickIsland: React.FC = () => {
       baseplate.dispose();
       controls.dispose();
       renderer.dispose();
+      renderer.forceContextLoss();
+      renderer.domElement.remove();
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
@@ -3125,7 +3120,7 @@ export const BrickIsland: React.FC = () => {
             <div className="grid grid-cols-4 sm:grid-cols-8 gap-2">
               {BRICK_SHAPES.map((sh) => {
                 const active = selectedShape === sh.id && freeTool === 'build';
-                const thumb = shapeThumbs[sh.id];
+                const thumb = shapeThumbs?.[sh.id];
                 return (
                   <button
                     key={sh.id}
@@ -3415,9 +3410,9 @@ export const BrickIsland: React.FC = () => {
           style={{ left: paletteDragCursor.x, top: paletteDragCursor.y }}
         >
           <div className="w-16 h-16 rounded-2xl bg-[#FFFDF7]/95 border-[3px] border-[#E06D14] shadow-2xl flex items-center justify-center ring-4 ring-[#FEF08A]/70">
-            {shapeThumbs[paletteDragCursor.shape] ? (
+            {shapeThumbs?.[paletteDragCursor.shape] ? (
               <img
-                src={shapeThumbs[paletteDragCursor.shape]}
+                src={shapeThumbs?.[paletteDragCursor.shape]}
                 alt=""
                 draggable={false}
                 className="w-14 h-14 object-contain drop-shadow-[0_4px_6px_rgba(15,23,42,0.28)]"

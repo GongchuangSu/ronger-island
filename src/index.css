@@ -1,5 +1,9 @@
 @import "tailwindcss";
 
+@media (max-width: 375px) {
+  main { padding-bottom: 3rem; }
+}
+
 :root {
   --bg-page: #FFFDF7;
   --bg-surface: #FFFFFF;

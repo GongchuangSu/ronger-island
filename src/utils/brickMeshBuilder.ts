@@ -187,6 +187,8 @@ export function buildBrickObject(params: {
   bodyMesh.castShadow = !ghost;
   bodyMesh.receiveShadow = !ghost;
   g.add(bodyMesh);
+  // Only ghost materials are unique to the brick. Studs share the same instance.
+  if (ghost) g.userData.ghostMaterial = mat;
 
   // Add iconic LEGO raised studs on top for flat-topped shapes!
   if (shape !== 'cone' && shape !== 'slope') {
@@ -214,7 +216,7 @@ export function buildBrickObject(params: {
 
   g.position.set(cx * BRICK_UNIT, y * BRICK_HEIGHT, cz * BRICK_UNIT);
   if (userData) {
-    g.userData = { ...userData };
+    g.userData = { ...g.userData, ...userData };
     g.traverse((ch) => {
       ch.userData = { ...ch.userData, ...userData };
     });
@@ -318,6 +320,9 @@ export function buildBrickBaseplate(
   group.add(hitPlane);
 
   const dispose = () => {
+    for (const child of group.children) {
+      if (child instanceof THREE.InstancedMesh) child.dispose();
+    }
     for (const g of disposableGeos) g.dispose();
     for (const m of disposableMats) m.dispose();
   };
@@ -332,7 +337,26 @@ export function buildBrickBaseplate(
  */
 let thumbRenderer: THREE.WebGLRenderer | null = null;
 let thumbShadowTex: THREE.CanvasTexture | null = null;
-const thumbCache = new Map<string, Record<BrickShapeId, string>>();
+type Thumbnails = Partial<Record<BrickShapeId, string>>;
+const thumbCache = new Map<string, Thumbnails>();
+
+// Shared materials and geometry can retain renderer callbacks after the canvas
+// unmounts. Dispose GPU bindings; Three can re-upload the same geometry later.
+export function releaseBrickResources() {
+  for (const geo of [STUD_GEO, BOX_1x1, BOX_2x1, BOX_2x2, BOX_3x1, CYL_GEO, CONE_GEO,
+    SLOPE_GEO, ARCH_GEO, DROP_PAD_GEO, DROP_PAD_EDGES_GEO, HALO_TICK_GEO]) {
+    edgeGeoCache.get(geo)?.dispose();
+    geo.dispose();
+  }
+  for (const mat of [GHOST_EDGE_MAT, HIGHLIGHT_EDGE_MAT, SELECTED_EDGE_MAT, DROP_PAD_MAT,
+    DROP_BORDER_MAT, HALO_RING_MAT, HALO_TICK_MAT, ...matCache.values()]) mat.dispose();
+  matCache.clear();
+  thumbShadowTex?.dispose();
+  thumbShadowTex = null;
+  thumbRenderer?.dispose();
+  thumbRenderer?.forceContextLoss();
+  thumbRenderer = null;
+}
 
 function getSoftShadowTexture(): THREE.CanvasTexture | null {
   if (thumbShadowTex) return thumbShadowTex;
@@ -354,13 +378,18 @@ function getSoftShadowTexture(): THREE.CanvasTexture | null {
 
 export function renderBrickShapeThumbnails(
   color: string,
-  rot: BrickRotation = 0
-): Record<BrickShapeId, string> {
+  rot: BrickRotation = 0,
+  only?: BrickShapeId
+): Thumbnails {
   const cacheKey = `v2|${color.toLowerCase()}|${rot}`;
   const cached = thumbCache.get(cacheKey);
-  if (cached) return cached;
+  if (cached) {
+    thumbCache.delete(cacheKey);
+    thumbCache.set(cacheKey, cached);
+    if (only ? cached[only] : BRICK_SHAPES.every(s => cached[s.id])) return cached;
+  }
 
-  const result = {} as Record<BrickShapeId, string>;
+  const result: Thumbnails = { ...cached };
   try {
     const W = 240;
     const H = 176;
@@ -414,6 +443,7 @@ export function renderBrickShapeThumbnails(
     const camUp = new THREE.Vector3().crossVectors(camDir, camRight).normalize();
 
     for (const meta of BRICK_SHAPES) {
+      if ((only && meta.id !== only) || result[meta.id]) continue;
       const obj = buildBrickObject({
         shape: meta.id,
         x: 0,
@@ -470,7 +500,7 @@ export function renderBrickShapeThumbnails(
     shadowGeo.dispose();
     shadowMat?.dispose();
 
-    if (thumbCache.size > 40) {
+    if (!cached && thumbCache.size >= 8) {
       const firstKey = thumbCache.keys().next().value;
       if (firstKey) thumbCache.delete(firstKey);
     }

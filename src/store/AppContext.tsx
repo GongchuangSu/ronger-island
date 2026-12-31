@@ -1,76 +1,26 @@
-import React, { createContext, useContext, useEffect, useMemo, useState, useCallback } from 'react';
-import type { AppSettings, ArtworkItem, DailyQuestState, PersistedState, StoryBook, TabId } from '../types';
+import { setPaused } from '../utils/activity';
+import { useCareClock } from './useCareClock';
+import { completeLesson, reviewCharacter } from '../utils/hanziProgress';
+import React, { createContext, useContext, useEffect, useMemo, useRef, useState, useCallback } from 'react';
+import type { AppSettings, ArtworkItem, PersistedState, StoryBook, TabId } from '../types';
 import { setSoundEnabled, playCelebration, playStarCollect } from '../utils/sound';
 import { setBgmEnabled, unlockBgmOnGesture } from '../utils/bgm';
-import { setGlobalSpeechRate } from '../utils/speech';
+import { setGlobalSpeechRate, stopSpeaking } from '../utils/speech';
 
-const STORAGE_KEY = 'ronger_island_state_v1';
-
-function todayKey(): string {
-  const d = new Date();
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
-}
-
-function emptyDailyQuest(): DailyQuestState {
-  return {
-    date: todayKey(),
-    hanziDone: false,
-    mathDone: false,
-    storyOrEnglishDone: false,
-    chestClaimed: false,
-  };
-}
-
-const DEFAULT_STATE: PersistedState = {
-  stars: 12,
-  hanziProgress: {},
-  completedStories: [],
-  aiStories: [],
-  learnedPhonics: [],
-  learnedEnglishWords: [],
-  completedSudoku: 0,
-  solvedMathIds: [],
-  bestSchulteSec: {},
-  artworks: [],
-  completedLifeTaskDates: [],
-  learnedEncyclopediaIds: [],
-  completedBlueprints: [],
-  unlockedStickers: [],
-  pet: {
-    xp: 10,
-    level: 1,
-    equippedHat: null,
-    equippedGlasses: null,
-    ownedAccessories: [],
-    fedCount: 0,
-  },
-  settings: {
-    speechRate: 0.9,
-    soundEnabled: true,
-    bgmEnabled: false,
-    showPinyin: true,
-    eyeCareMinutes: 20,
-    childName: '小探险家',
-    ai: {
-      provider: 'openai',
-      baseUrl: 'https://api.openai.com/v1',
-      apiKey: '',
-      model: 'gpt-4o-mini',
-    },
-  },
-  dailyMinutes: {},
-  dailyQuest: emptyDailyQuest(),
-};
+import { attempt, flags, dailySteps } from '../utils/learning';
+import { cardSubjects } from '../data/courseIndex';
+import { normalizeMath, validateMain } from './backup';
+import { keys, persist, readRecord } from './storage';
+import { DEFAULT_STATE, emptyDailyQuest, todayKey } from './defaults';
 
 function loadInitialState(): PersistedState {
-  try {
-    const raw = localStorage.getItem(STORAGE_KEY);
-    if (!raw) return DEFAULT_STATE;
-    const parsed = JSON.parse(raw) as Partial<PersistedState>;
+  return readRecord(keys.main, DEFAULT_STATE, value => {
+    if (!value || typeof value !== 'object' || Array.isArray(value)) throw new Error('Invalid state');
+    const parsed = value as Partial<PersistedState>;
     const savedQuest = parsed.dailyQuest;
     const activeQuest =
       savedQuest && savedQuest.date === todayKey() ? savedQuest : emptyDailyQuest();
-    return {
+    const next = {
       ...DEFAULT_STATE,
       ...parsed,
       dailyQuest: activeQuest,
@@ -78,15 +28,13 @@ function loadInitialState(): PersistedState {
       settings: {
         ...DEFAULT_STATE.settings,
         ...(parsed.settings || {}),
-        ai: {
-          ...DEFAULT_STATE.settings.ai,
-          ...(parsed.settings?.ai || {}),
-        },
+        ai: DEFAULT_STATE.settings.ai,
       },
     };
-  } catch {
-    return DEFAULT_STATE;
-  }
+    validateMain(next);
+    normalizeMath(next);
+    return next;
+  });
 }
 
 function computeUnlockedStickers(state: PersistedState): string[] {
@@ -113,18 +61,23 @@ function computeUnlockedStickers(state: PersistedState): string[] {
 interface AppContextValue {
   state: PersistedState;
   activeTab: TabId;
+  practiceIds: string[];
+  startPractice: (ids: string[]) => void;
+  recordHint: (id: string, assisted?: boolean) => void;
+  recordAnswer: (id: string, correct: boolean, hinted?: boolean) => void;
   setActiveTab: (tab: TabId) => void;
   immersiveMode: boolean;
   setImmersiveMode: (v: boolean) => void;
   confettiSeq: number;
   triggerConfetti: () => void;
-  sessionSeconds: number;
   eyeCareLocked: boolean;
-  unlockEyeCare: (extraMinutes?: number) => void;
+  restUntil: number | null;
+  unlockEyeCare: () => void;
   awardStars: (amount: number, reason?: string) => void;
   claimDailyChest: () => boolean;
   celebrationToast: { message: string; stars: number } | null;
-  recordHanziMastery: (char: string, earnedStars?: number) => void;
+  recordHanziMastery: (char: string) => void;
+  recordReview: (char: string, firstTry: boolean, final: boolean) => void;
   recordStoryComplete: (storyId: string) => void;
   addAiStory: (story: StoryBook) => void;
   recordPhonicsLearned: (letter: string) => void;
@@ -132,7 +85,7 @@ interface AppContextValue {
   recordSudokuComplete: (puzzleLabel: string) => void;
   recordMathSolved: (problemId: string, starsEarned?: number) => void;
   recordSchulteComplete: (modeKey: string, seconds: number) => boolean;
-  saveArtwork: (sentence: string, imageDataUrl: string) => void;
+  saveArtwork: (sentence: string, imageDataUrl: string) => boolean;
   deleteArtwork: (id: string) => void;
   completeTodayLifeTask: () => boolean;
   recordEncyclopediaLearned: (entryId: string, title?: string) => void;
@@ -140,8 +93,7 @@ interface AppContextValue {
   feedPet: (cost: number, xpGain: number) => boolean;
   buyOrToggleAccessory: (id: string, slot: 'hat' | 'glasses', cost: number) => 'equipped' | 'unequipped' | 'insufficient';
   updateSettings: (partial: Partial<AppSettings>) => void;
-  importStateJson: (jsonStr: string) => boolean;
-  resetAllProgress: () => void;
+  applyRestoredState: (state: PersistedState, keepClock?: boolean) => void;
 }
 
 const AppContext = createContext<AppContextValue | null>(null);
@@ -149,71 +101,101 @@ const AppContext = createContext<AppContextValue | null>(null);
 export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const [state, setState] = useState<PersistedState>(loadInitialState);
   const [activeTab, setActiveTab] = useState<TabId>('home');
+  const [practiceIds, setPracticeIds] = useState<string[]>([]);
+  const startPractice = useCallback((ids:string[]) => {
+    setPracticeIds(ids);
+    setActiveTab('practice');
+    window.scrollTo(0,0);
+  }, []);
+  const recordHint = useCallback((id:string, assisted=false) => {
+    if (!cardSubjects.has(id)) return;
+    setState(prev=>{
+      const q = prev.dailyQuest.date === todayKey() ? prev.dailyQuest : emptyDailyQuest();
+      const field = assisted ? 'assisted' : 'hints';
+      if (q[field]?.includes(id)) return prev;
+      return {...prev,dailyQuest:{...q,[field]:[...(q[field] ?? []),id]}};
+    });
+  }, []);
+  const recordAnswer = useCallback((id:string, correct:boolean, hinted=false) => {
+    const date = todayKey();
+    const subject = cardSubjects.get(id);
+    if (!subject) return;
+    setState(prev => {
+      const q = prev.dailyQuest.date === date ? prev.dailyQuest : emptyDailyQuest();
+      const credit = correct && (id.startsWith('word:') || (id.startsWith('theme:') &&
+        dailySteps({...prev,dailyQuest:q}).some(step=>step.id===id)));
+      return {...prev, learning:attempt(prev.learning,date,id,correct,hinted || !!q.hints?.includes(id), q.assisted?.includes(id)),
+        dailyQuest:credit ? {...q,[flags[subject]]:true} : q};
+    });
+  }, []);
+
+  useEffect(() => {
+    const refresh = () => {
+      if (state.dailyQuest.date === todayKey()) return;
+      setState(prev=>prev.dailyQuest.date===todayKey()?prev:{...prev,dailyQuest:emptyDailyQuest()});
+      setActiveTab(tab=>tab==='practice'?'home':tab);
+    };
+    const midnight = new Date();
+    midnight.setHours(24,0,0,0);
+    const timer = window.setTimeout(refresh,midnight.getTime()-Date.now()+50);
+    document.addEventListener('visibilitychange',refresh);
+    return () => {
+      window.clearTimeout(timer);
+      document.removeEventListener('visibilitychange',refresh);
+    };
+  }, [state.dailyQuest.date]);
   const [immersiveMode, setImmersiveMode] = useState(false);
   const [confettiSeq, setConfettiSeq] = useState(0);
-  const [sessionSeconds, setSessionSeconds] = useState(0);
-  const [eyeCareLimitSec, setEyeCareLimitSec] = useState<number>(() => state.settings.eyeCareMinutes * 60);
-  const [eyeCareLocked, setEyeCareLocked] = useState(false);
+  const { eyeCareLocked, restUntil, unlockEyeCare } = useCareClock(state.settings, setState);
   const [celebrationToast, setCelebrationToast] = useState<{ message: string; stars: number } | null>(null);
 
   const triggerConfetti = useCallback(() => {
     setConfettiSeq((n) => n + 1);
   }, []);
 
-  // Persist to localStorage
+  // Migrate older saves once. Never persist an API key to the learning record.
+  const lastStored = useRef(state);
   useEffect(() => {
-    try {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
-    } catch {
-      // Ignore quota errors
+    const saved = readRecord(keys.main, null, raw => (raw as PersistedState)?.settings?.ai);
+    if (saved?.apiKey) persist(keys.main, lastStored.current);
+  }, []);
+  useEffect(() => {
+    if (state !== lastStored.current) {
+      persist(keys.main, state);
+      lastStored.current = state;
     }
   }, [state]);
 
-  // Sync audio, BGM & speech settings
-  useEffect(() => {
-    setSoundEnabled(state.settings.soundEnabled);
+  React.useLayoutEffect(() => {
     setGlobalSpeechRate(state.settings.speechRate);
-    setBgmEnabled(state.settings.bgmEnabled);
-  }, [state.settings.soundEnabled, state.settings.speechRate, state.settings.bgmEnabled]);
+    function sync(hidden = document.hidden) {
+      const paused = hidden || eyeCareLocked;
+      setPaused(paused);
+      setSoundEnabled(!paused && state.settings.soundEnabled);
+      setBgmEnabled(!paused && state.settings.bgmEnabled);
+      if (paused) {
+        stopSpeaking();
+        document.querySelectorAll('audio').forEach(audio => audio.pause());
+      }
+    }
+    const change = () => sync();
+    const hide = () => sync(true);
+    sync();
+    document.addEventListener('visibilitychange',change);
+    window.addEventListener('pagehide',hide);
+    window.addEventListener('pageshow',change);
+    return () => {
+      document.removeEventListener('visibilitychange',change);
+      window.removeEventListener('pagehide',hide);
+      window.removeEventListener('pageshow',change);
+    };
+  }, [eyeCareLocked, state.settings.soundEnabled, state.settings.speechRate, state.settings.bgmEnabled]);
 
   useEffect(() => {
     const onPointer = () => unlockBgmOnGesture();
     window.addEventListener('pointerdown', onPointer, { passive: true });
     return () => window.removeEventListener('pointerdown', onPointer);
   }, []);
-
-  // Sync eyeCareMinutes setting changes
-  useEffect(() => {
-    setEyeCareLimitSec(state.settings.eyeCareMinutes * 60);
-    if (state.settings.eyeCareMinutes === 0) {
-      setEyeCareLocked(false);
-    }
-  }, [state.settings.eyeCareMinutes]);
-
-  // Active usage & eye-care timer (ticks every second when visible)
-  useEffect(() => {
-    const timer = window.setInterval(() => {
-      if (document.visibilityState !== 'visible' || eyeCareLocked) return;
-      setSessionSeconds((prev) => {
-        const next = prev + 1;
-        if (next % 60 === 0) {
-          const key = todayKey();
-          setState((s) => ({
-            ...s,
-            dailyMinutes: {
-              ...s.dailyMinutes,
-              [key]: (s.dailyMinutes[key] || 0) + 1,
-            },
-          }));
-        }
-        if (eyeCareLimitSec > 0 && next >= eyeCareLimitSec) {
-          setEyeCareLocked(true);
-        }
-        return next;
-      });
-    }, 1000);
-    return () => window.clearInterval(timer);
-  }, [eyeCareLimitSec, eyeCareLocked]);
 
   const showToast = useCallback((message: string, stars: number) => {
     setCelebrationToast({ message, stars });
@@ -238,37 +220,34 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   );
 
   const claimDailyChest = useCallback((): boolean => {
-    let claimed = false;
+    const current = state.dailyQuest;
+    if (current.date !== todayKey() || current.chestClaimed || !current.hanziDone ||
+        !current.mathDone || !current.storyOrEnglishDone) return false;
     setState((prev) => {
       const q = prev.dailyQuest.date === todayKey() ? prev.dailyQuest : emptyDailyQuest();
       if (!q.hanziDone || !q.mathDone || !q.storyOrEnglishDone || q.chestClaimed) {
         return prev;
       }
-      claimed = true;
       return {
         ...prev,
         stars: prev.stars + 10,
         dailyQuest: { ...q, chestClaimed: true },
       };
     });
-    if (claimed) {
-      playCelebration();
-      triggerConfetti();
-      showToast('打开今日神秘大宝箱！', 10);
-    }
-    return claimed;
-  }, [showToast, triggerConfetti]);
+    playCelebration();
+    triggerConfetti();
+    showToast('打开今日神秘大宝箱！', 10);
+    return true;
+  }, [state.dailyQuest, showToast, triggerConfetti]);
 
   const recordHanziMastery = useCallback(
-    (char: string, earnedStars = 3) => {
+    (char: string) => {
+      const earnedStars = 3;
       playStarCollect();
       triggerConfetti();
       const now = Date.now();
       setState((prev) => {
         const existing = prev.hanziProgress[char];
-        const practiceCount = (existing?.practiceCount || 0) + 1;
-        // Spaced repetition intervals: 1 day, 3 days, 7 days, 14 days
-        const days = practiceCount === 1 ? 1 : practiceCount === 2 ? 3 : practiceCount === 3 ? 7 : 14;
         const q = prev.dailyQuest.date === todayKey() ? prev.dailyQuest : emptyDailyQuest();
         const nextState: PersistedState = {
           ...prev,
@@ -276,14 +255,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           dailyQuest: { ...q, hanziDone: true },
           hanziProgress: {
             ...prev.hanziProgress,
-            [char]: {
-              char,
-              mastered: true,
-              stars: Math.max(existing?.stars || 0, 3),
-              practiceCount,
-              lastPracticedAt: now,
-              nextReviewAt: now + days * 24 * 60 * 60 * 1000,
-            },
+            [char]: completeLesson(char, existing, now),
           },
         };
         nextState.unlockedStickers = computeUnlockedStickers(nextState);
@@ -293,6 +265,25 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     },
     [showToast, triggerConfetti]
   );
+
+  const recordReview = useCallback((char: string, firstTry: boolean, final: boolean) => {
+    const now = Date.now();
+    setState((prev) => {
+      const current = prev.hanziProgress[char];
+      if (!current) return prev;
+      const updated = reviewCharacter(current, firstTry, now);
+      if (updated === current) return prev;
+      return {
+        ...prev,
+        hanziProgress: { ...prev.hanziProgress, [char]: updated },
+        stars: prev.stars + (final ? 4 : 0),
+      };
+    });
+    if (final) {
+      triggerConfetti();
+      showToast('完成全部到期复习！', 4);
+    }
+  }, [showToast, triggerConfetti]);
 
   const recordStoryComplete = useCallback(
     (storyId: string) => {
@@ -327,12 +318,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const recordPhonicsLearned = useCallback((letter: string) => {
     setState((prev) => {
       if (prev.learnedPhonics.includes(letter)) return prev;
-      const q = prev.dailyQuest.date === todayKey() ? prev.dailyQuest : emptyDailyQuest();
       const nextState: PersistedState = {
         ...prev,
         stars: prev.stars + 1,
         learnedPhonics: [...prev.learnedPhonics, letter],
-        dailyQuest: { ...q, storyOrEnglishDone: true },
       };
       nextState.unlockedStickers = computeUnlockedStickers(nextState);
       return nextState;
@@ -342,12 +331,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const recordEnglishWordLearned = useCallback((wordId: string) => {
     setState((prev) => {
       if (prev.learnedEnglishWords.includes(wordId)) return prev;
-      const q = prev.dailyQuest.date === todayKey() ? prev.dailyQuest : emptyDailyQuest();
       const nextState: PersistedState = {
         ...prev,
         stars: prev.stars + 1,
         learnedEnglishWords: [...prev.learnedEnglishWords, wordId],
-        dailyQuest: { ...q, storyOrEnglishDone: true },
       };
       nextState.unlockedStickers = computeUnlockedStickers(nextState);
       return nextState;
@@ -379,7 +366,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       playStarCollect();
       triggerConfetti();
       setState((prev) => {
-        const solved = prev.solvedMathIds.includes(problemId)
+        const solved = !cardSubjects.has('math:' + problemId) || prev.solvedMathIds.includes(problemId)
           ? prev.solvedMathIds
           : [...prev.solvedMathIds, problemId];
         const q = prev.dailyQuest.date === todayKey() ? prev.dailyQuest : emptyDailyQuest();
@@ -426,28 +413,26 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   const saveArtwork = useCallback(
     (sentence: string, imageDataUrl: string) => {
-      playStarCollect();
-      triggerConfetti();
       const item: ArtworkItem = {
         id: `art-${Date.now()}`,
         sentence: sentence.trim() || '我的奇幻岛小画作',
         imageDataUrl,
         createdAt: Date.now(),
       };
-      setState((prev) => {
-        const q = prev.dailyQuest.date === todayKey() ? prev.dailyQuest : emptyDailyQuest();
-        const nextState: PersistedState = {
-          ...prev,
-          stars: prev.stars + 4,
-          dailyQuest: { ...q, storyOrEnglishDone: true },
-          artworks: [item, ...(prev.artworks || [])].slice(0, 12),
-        };
-        nextState.unlockedStickers = computeUnlockedStickers(nextState);
-        return nextState;
-      });
+      const next = {
+        ...state, stars: state.stars + 4,
+        artworks: [item, ...state.artworks].slice(0, 12),
+      };
+      next.unlockedStickers = computeUnlockedStickers(next);
+      if (!persist(keys.main, next, false)) return false;
+      lastStored.current = next;
+      setState(next);
+      playStarCollect();
+      triggerConfetti();
       showToast('原创绘本作品已保存！', 4);
+      return true;
     },
-    [showToast, triggerConfetti]
+    [showToast, triggerConfetti, state]
   );
 
   const deleteArtwork = useCallback((id: string) => {
@@ -487,12 +472,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         const list = prev.learnedEncyclopediaIds || [];
         const isNew = !list.includes(entryId);
         const nextList = isNew ? [...list, entryId] : list;
-        const q = prev.dailyQuest.date === todayKey() ? prev.dailyQuest : emptyDailyQuest();
         const nextState: PersistedState = {
           ...prev,
           stars: prev.stars + (isNew ? 3 : 1),
           learnedEncyclopediaIds: nextList,
-          dailyQuest: { ...q, storyOrEnglishDone: true },
         };
         nextState.unlockedStickers = computeUnlockedStickers(nextState);
         return nextState;
@@ -581,107 +564,36 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       settings: {
         ...prev.settings,
         ...partial,
-        ai: partial.ai ? { ...prev.settings.ai, ...partial.ai } : prev.settings.ai,
+        ai: DEFAULT_STATE.settings.ai,
       },
     }));
   }, []);
 
-  const unlockEyeCare = useCallback((extraMinutes = 15) => {
-    setEyeCareLocked(false);
-    setSessionSeconds(0);
-    setEyeCareLimitSec(extraMinutes * 60);
-  }, []);
-
-  const importStateJson = useCallback((jsonStr: string): boolean => {
-    try {
-      const parsed = JSON.parse(jsonStr) as Partial<PersistedState>;
-      if (!parsed || typeof parsed !== 'object' || typeof parsed.stars !== 'number' || !Number.isFinite(parsed.stars)) {
-        return false;
-      }
-      const safeStringArr = (val: unknown) =>
-        Array.isArray(val) ? val.filter((x): x is string => typeof x === 'string') : [];
-      const safeArtworks = Array.isArray(parsed.artworks)
-        ? parsed.artworks
-            .filter(
-              (a): a is ArtworkItem =>
-                Boolean(a) &&
-                typeof a.id === 'string' &&
-                typeof a.sentence === 'string' &&
-                typeof a.imageDataUrl === 'string' &&
-                /^data:image\/(jpeg|png);base64,[A-Za-z0-9+/=]+$/.test(a.imageDataUrl) &&
-                typeof a.createdAt === 'number'
-            )
-            .slice(0, 12)
-        : [];
-      setState({
-        ...DEFAULT_STATE,
-        stars: Math.max(0, Math.floor(parsed.stars)),
-        hanziProgress:
-          parsed.hanziProgress && typeof parsed.hanziProgress === 'object' ? parsed.hanziProgress : {},
-        completedStories: safeStringArr(parsed.completedStories),
-        aiStories: Array.isArray(parsed.aiStories) ? parsed.aiStories.slice(0, 12) : [],
-        learnedPhonics: safeStringArr(parsed.learnedPhonics),
-        learnedEnglishWords: safeStringArr(parsed.learnedEnglishWords),
-        completedSudoku:
-          typeof parsed.completedSudoku === 'number' && Number.isFinite(parsed.completedSudoku)
-            ? Math.max(0, Math.floor(parsed.completedSudoku))
-            : 0,
-        solvedMathIds: safeStringArr(parsed.solvedMathIds),
-        bestSchulteSec:
-          parsed.bestSchulteSec && typeof parsed.bestSchulteSec === 'object' ? parsed.bestSchulteSec : {},
-        artworks: safeArtworks,
-        completedLifeTaskDates: safeStringArr(parsed.completedLifeTaskDates),
-        learnedEncyclopediaIds: safeStringArr(parsed.learnedEncyclopediaIds),
-        completedBlueprints: safeStringArr(parsed.completedBlueprints),
-        unlockedStickers: safeStringArr(parsed.unlockedStickers),
-        dailyMinutes:
-          parsed.dailyMinutes && typeof parsed.dailyMinutes === 'object' ? parsed.dailyMinutes : {},
-        dailyQuest:
-          parsed.dailyQuest && parsed.dailyQuest.date === todayKey()
-            ? { ...emptyDailyQuest(), ...parsed.dailyQuest }
-            : emptyDailyQuest(),
-        pet: { ...DEFAULT_STATE.pet, ...(parsed.pet || {}) },
-        settings: {
-          ...DEFAULT_STATE.settings,
-          ...(parsed.settings || {}),
-          childName:
-            typeof parsed.settings?.childName === 'string'
-              ? parsed.settings.childName.slice(0, 24)
-              : DEFAULT_STATE.settings.childName,
-          ai: {
-            ...DEFAULT_STATE.settings.ai,
-            ...(parsed.settings?.ai || {}),
-            apiKey: '', // Never blindly overwrite/import API keys from external JSON
-          },
-        },
-      });
-      return true;
-    } catch {
-      return false;
-    }
-  }, []);
-
-  const resetAllProgress = useCallback(() => {
-    setState(DEFAULT_STATE);
-    localStorage.removeItem(STORAGE_KEY);
-  }, []);
+  const applyRestoredState = useCallback((next: PersistedState, keepClock = false) => {
+    lastStored.current = next;
+    setState(next);
+    setCelebrationToast(null);
+    if (!keepClock) unlockEyeCare();
+  }, [unlockEyeCare]);
 
   const value = useMemo<AppContextValue>(
     () => ({
       state,
       activeTab,
+      practiceIds, startPractice, recordAnswer, recordHint,
       setActiveTab,
       immersiveMode,
       setImmersiveMode,
       confettiSeq,
       triggerConfetti,
-      sessionSeconds,
       eyeCareLocked,
+      restUntil,
       unlockEyeCare,
       awardStars,
       claimDailyChest,
       celebrationToast,
       recordHanziMastery,
+      recordReview,
       recordStoryComplete,
       addAiStory,
       recordPhonicsLearned,
@@ -697,22 +609,23 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       feedPet,
       buyOrToggleAccessory,
       updateSettings,
-      importStateJson,
-      resetAllProgress,
+      applyRestoredState,
     }),
     [
       state,
       activeTab,
+      practiceIds, startPractice, recordAnswer, recordHint,
       immersiveMode,
       confettiSeq,
       triggerConfetti,
-      sessionSeconds,
       eyeCareLocked,
+      restUntil,
       unlockEyeCare,
       awardStars,
       claimDailyChest,
       celebrationToast,
       recordHanziMastery,
+      recordReview,
       recordStoryComplete,
       addAiStory,
       recordPhonicsLearned,
@@ -728,8 +641,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       feedPet,
       buyOrToggleAccessory,
       updateSettings,
-      importStateJson,
-      resetAllProgress,
+      applyRestoredState,
     ]
   );
 

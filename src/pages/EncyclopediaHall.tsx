@@ -172,7 +172,7 @@ export const EncyclopediaHall: React.FC = () => {
             {/* Parent-Child Discussion Prompt */}
             <div className="rounded-2xl bg-[#FFF4E6] border border-[#F3D7B6] p-4 flex items-start gap-3">
               <img
-                src={assetUrl('/images/family-duo.jpg')}
+                src={assetUrl('/images/family-duo.webp')}
                 alt="父子亲子互动"
                 className="w-12 h-12 rounded-xl object-cover border-2 border-white shrink-0 shadow-xs"
               />

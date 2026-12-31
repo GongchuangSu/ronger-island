@@ -188,7 +188,10 @@ export const CreativeStudio: React.FC = () => {
     const canvas = canvasRef.current;
     if (!canvas) return;
     const dataUrl = canvas.toDataURL('image/jpeg', 0.72);
-    saveArtwork(sentence, dataUrl);
+    if (!saveArtwork(sentence, dataUrl)) {
+      window.alert('作品未保存。请先下载图片，再检查浏览器存储空间。');
+      return;
+    }
     playSuccess();
     speakZh(`太有创意了！你的原创绘本已经保存到作品墙啦！${sentence}`);
   };

@@ -1,0 +1,240 @@
+import { test, beforeEach, afterEach } from 'node:test';
+import assert from 'node:assert/strict';
+import { exportBackup, parseBackup, restoreBackup, resetRecords } from '../src/store/backup.ts';
+import { DEFAULT_STATE } from '../src/store/defaults.ts';
+import { keys, persist, readRaw, retryStorage, hasUnsaved } from '../src/store/storage.ts';
+
+const original = Object.getOwnPropertyDescriptor(globalThis, 'localStorage');
+const main = structuredClone(DEFAULT_STATE);
+main.settings.ai.apiKey = 'private-value';
+main.settings.ai.baseUrl = 'https://custom.invalid/';
+const piece = { id: 'p', shape:'arch', rot:90, x:-1,y:0,z:2,color:'#ff9900' };
+const data = {
+  main,
+  draft:[piece],
+  creations:[{id:'castle',name:'城堡',emoji:'🏰',createdAt:1,bricks:[piece]}],
+  board:{size:20,theme:'beach'},
+  builder:{blocks:[{id:'b',type:'flower',x:1.25,y:0,z:-2}],stock:7},
+  speaking:{abc:[{method:'self',at:'2026-01-01T00:00:00.000Z'}]},
+};
+let records;
+beforeEach(() => {
+  records = new Map([['unrelated','not ours']]);
+  Object.defineProperty(globalThis, 'localStorage', { configurable:true, value:{
+    getItem: k => records.get(k) ?? null,
+    setItem: (k,v) => records.set(k,v),
+    removeItem: k => records.delete(k),
+  }});
+  for (const [id,v] of Object.entries(data)) persist(keys[id], v);
+});
+afterEach(() => {
+  if (original) Object.defineProperty(globalThis,'localStorage',original);
+  else delete globalThis.localStorage;
+});
+
+test('完整备份跨存储恢复且排除接口凭证及语音原文', () => {
+  const file = exportBackup(main);
+  assert.doesNotMatch(file,/private-value|custom.invalid|apiKey|transcript|audioUrl/);
+  resetRecords();
+  assert.deepEqual([...records], [['unrelated','not ours']]);
+  restoreBackup(parseBackup(file));
+  for (const id of Object.keys(data)) {
+    const actual = JSON.parse(readRaw(keys[id]));
+    assert.deepEqual(actual, id === 'main' ? DEFAULT_STATE : data[id]);
+  }
+});
+
+test('旧版备份只更新主记录，清除密钥，跨天任务重建', () => {
+  const plan = parseBackup(JSON.stringify({...main,stars:40,
+    dailyQuest:{...main.dailyQuest,date:'2000-01-01',chestClaimed:true}}));
+  restoreBackup(plan);
+  assert.equal(plan.legacy,true);
+  assert.equal(plan.main.dailyQuest.chestClaimed,false);
+  assert.equal(plan.main.settings.ai.apiKey,'');
+  assert.deepEqual(JSON.parse(readRaw(keys.creations)),data.creations);
+  assert.equal(JSON.parse(readRaw(keys.main)).stars,40);
+});
+
+test('拒绝未知版本、超限或损坏的嵌套内容，不覆盖原记录', () => {
+  const before = new Map(records);
+  for (const breakData of [
+    b => b.version = 99,
+    b => delete b.extras.draft,
+    b => b.extras.draft[0].shape = 'invalid',
+    b => b.extras.speaking.abc[0].transcript = 'private',
+    b => b.main.hanziProgress.日 = null,
+    b => b.main.pet.ownedAccessories = {},
+    b => b.main.aiStories.push({pages:[null]}),
+    b => b.main.artworks.push({imageDataUrl:'invalid'}),
+    b => b.main.settings.eyeCareMinutes = -2,
+  ]) {
+    const b = JSON.parse(exportBackup(main));
+    breakData(b);
+    assert.throws(() => restoreBackup(parseBackup(JSON.stringify(b))));
+  }
+  assert.throws(() => parseBackup(' '.repeat(16*1024*1024+1) + JSON.stringify(main)));
+  assert.deepEqual(records,before);
+});
+
+test('批量写入中途失败，已更新的主记录和作品回滚', () => {
+  const before = new Map(records);
+  const plan = parseBackup(exportBackup(main));
+  plan.main.stars = 77;
+  plan.records.draft = [];
+  plan.records.creations[0].name = 'larger'.repeat(400);
+  const write = localStorage.setItem;
+  let calls = 0;
+  localStorage.setItem = (k,v) => {
+    calls++;
+    if (k === keys.creations) throw new Error('quota');
+    write(k,v);
+  };
+  assert.throws(() => restoreBackup(plan), /写入失败/);
+  assert.ok(calls > 2);
+  assert.deepEqual(records,before);
+});
+
+test('自动保存失败可导出、可重试，显式保存失败不冒充成功', () => {
+  const write = localStorage.setItem;
+  localStorage.setItem = () => {throw new Error('quota');};
+  assert.equal(persist(keys.draft,[]),false);
+  assert.equal(hasUnsaved(),true);
+  assert.equal(persist(keys.creations,[],false),false);
+  const {records: pending} = parseBackup(exportBackup(main));
+  assert.deepEqual(pending.draft,[]);
+  assert.deepEqual(pending.creations,data.creations);
+  localStorage.setItem = write;
+  retryStorage();
+  assert.equal(hasUnsaved(),false);
+  assert.equal(records.get(keys.draft),'[]');
+});
+
+test('离屏暂停帧循环、恢复后不跳帧、绘制异常启动降级并释放监听', async t => {
+  const warn = t.mock.method(console, 'warn', () => {});
+  const { runScene } = await import('../src/utils/sceneLoop.ts');
+  const globals = ['document','requestAnimationFrame','cancelAnimationFrame','IntersectionObserver'];
+  const saved = globals.map(key => Object.getOwnPropertyDescriptor(globalThis,key));
+  let frame, observe, failed = 0, stopped = false;
+  try {
+    globalThis.document = new EventTarget();
+    globalThis.requestAnimationFrame = fn => { frame = fn; return 1; };
+    globalThis.cancelAnimationFrame = () => { frame = null; };
+    globalThis.IntersectionObserver = class {
+      constructor(fn) { observe = visible => fn([{isIntersecting:visible}]); }
+      observe() {}
+      disconnect() { stopped = true; }
+    };
+    const canvas = new EventTarget();
+    const deltas = [];
+    const stop = runScene(canvas, dt => {
+      deltas.push(dt);
+      if (deltas.length === 4) throw new Error('GPU unavailable');
+    }, () => failed++);
+    frame(100);
+    frame(120);
+    observe(false);
+    assert.equal(frame,null);
+    observe(true);
+    frame(10000);
+    assert.deepEqual(deltas,[0,0.02,0]);
+    frame(10020);
+    assert.equal(failed,1);
+    assert.equal(warn.mock.callCount(),1);
+    stop();
+    assert.ok(stopped);
+    canvas.dispatchEvent(new Event('webglcontextlost'));
+    assert.equal(failed,1);
+  } finally {
+    globals.forEach((key,i) => {
+      if (saved[i]) Object.defineProperty(globalThis,key,saved[i]);
+      else delete globalThis[key];
+    });
+  }
+});
+
+test('分龄与待复习记录可恢复，旧随机数学题不计固定关卡，异常日志不覆盖原数据',()=>{
+  const s = structuredClone(main);
+  s.solvedMathIds=['bal-rand-123','bal-1','bal-1','pat-rand-123'];
+  s.settings.age=7;
+  s.settings.adaptive=false;
+  s.learning={history:[],pending:{'word:fish':'2026-12-31'}};
+  const result = parseBackup(exportBackup(s)).main;
+  assert.deepEqual(result.solvedMathIds,['bal-1']);
+  assert.deepEqual(result.learning,s.learning);
+  assert.equal(result.settings.age,7);
+  assert.equal(result.settings.adaptive,false);
+  const before = new Map(records);
+  s.settings.age=8;
+  assert.throws(()=>exportBackup(s));
+  s.settings.age=5;
+  s.learning.pending.bad='2027-01-01';
+  assert.throws(()=>exportBackup(s));
+  assert.deepEqual(before,records);
+});
+
+import { advanceClock, freshClock, parseClock } from '../src/utils/careClock.ts';
+import { categoryBytes, clearCategory } from '../src/store/cleanup.ts';
+
+test('迁移旧计时并隔离损坏数据，已有本机记录优先', () => {
+  assert.equal(parseClock(null,'899').usedMs,899000);
+  for (const raw of ['bad','null','{"usedMs":-1,"restUntil":0}']) {
+    assert.deepEqual(parseClock(raw,'899'),freshClock());
+  }
+  const locked = {usedMs:900000,restUntil:0};
+  assert.deepEqual(parseClock(JSON.stringify(locked),'10'),locked);
+});
+
+test('延迟触发只记至上限，手动锁不会自行解除，关闭限制仍记完整分钟', () => {
+  const result = advanceClock(freshClock(),1800000,100,15);
+  assert.deepEqual(result,{clock:{usedMs:900000,restUntil:0},minutes:15});
+  assert.deepEqual(advanceClock(result.clock,90000,86400000,15),{clock:result.clock,minutes:0});
+  assert.deepEqual(advanceClock(result.clock,0,101,0).clock,freshClock());
+  assert.deepEqual(advanceClock(freshClock(),123400,101,0),{clock:{usedMs:3400,restUntil:null},minutes:2});
+});
+
+test('自动休息按绝对截止时间结束，期间不重复计时', () => {
+  const {clock,minutes} = advanceClock(parseClock(null,'899'),1000,10000,15,10);
+  assert.equal(minutes,1);
+  assert.equal(clock.restUntil,610000);
+  assert.deepEqual(advanceClock(clock,599999,609999,15,10),{clock,minutes:0});
+  assert.deepEqual(advanceClock(clock,600000,610000,15,10),{clock:freshClock(),minutes:0});
+});
+
+test('备份保留轻量模式和休息设置，拒绝无效选项', () => {
+  const sample = structuredClone(main);
+  Object.assign(sample.settings,{flatMode:true,restMinutes:5});
+  const raw = exportBackup(sample);
+  const {settings} = parseBackup(raw).main;
+  assert.equal(settings.flatMode,true);
+  assert.equal(settings.restMinutes,5);
+  for (const invalid of [{flatMode:1},{restMinutes:1},{restMinutes:'5'}]) {
+    const backup = JSON.parse(raw);
+    Object.assign(backup.main.settings,invalid);
+    assert.throws(()=>parseBackup(JSON.stringify(backup)));
+  }
+});
+
+test('清理自创绘本仅移除对应阅读记录，画作可独立清除', () => {
+  const sample = {...main,aiStories:[{id:'custom'}],completedStories:['builtin','custom'],artworks:[{id:'art'}]};
+  assert.ok(categoryBytes('stories',sample)>0);
+  const next = clearCategory('stories',sample);
+  assert.deepEqual(next,{...sample,aiStories:[],completedStories:['builtin']});
+  assert.equal(categoryBytes('stories',next),0);
+  assert.deepEqual(clearCategory('drawings',next),{...next,artworks:[]});
+  assert.deepEqual(JSON.parse(readRaw(keys.main)),{...next,artworks:[]});
+});
+
+test('批量删除中途失败会回滚，重试不影响其他类别', () => {
+  const before = new Map(records);
+  const remove = localStorage.removeItem;
+  let calls = 0;
+  localStorage.removeItem = key => {
+    if (++calls === 2) throw Error('blocked');
+    remove(key);
+  };
+  assert.throws(()=>clearCategory('bricks',main),/写入失败/);
+  assert.deepEqual(records,before);
+  clearCategory('bricks',main);
+  for (const key of [keys.creations,keys.draft,keys.board]) before.delete(key);
+  assert.deepEqual(records,before);
+});

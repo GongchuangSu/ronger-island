@@ -105,7 +105,7 @@ export const TopBar: React.FC = () => {
               alt="绒耳奇幻岛"
               className="w-8 h-8 xl:w-9 xl:h-9 rounded-xl shadow-xs shrink-0"
             />
-            <span className="text-lg xl:text-xl font-extrabold tracking-tight text-[#1F2D3A] whitespace-nowrap">
+            <span className="max-[375px]:hidden text-lg xl:text-xl font-extrabold tracking-tight text-[#1F2D3A] whitespace-nowrap">
               绒耳奇幻岛
             </span>
           </button>
@@ -219,7 +219,7 @@ export const TopBar: React.FC = () => {
           aria-label="移动端导航"
           className="lg:hidden fixed bottom-0 left-0 right-0 z-40 bg-[#FFFDF7]/95 backdrop-blur-md border-t border-[#E6DFD1] px-1 pt-1.5 pb-[max(0.5rem,env(safe-area-inset-bottom))]"
         >
-          <div className="grid grid-cols-8 gap-0.5 max-w-lg mx-auto">
+          <div className="grid grid-cols-8 gap-0.5 max-w-lg mx-auto max-[375px]:grid-cols-4">
             {NAV_ITEMS.map((item) => {
               const active = activeTab === item.id;
               return (
@@ -227,7 +227,7 @@ export const TopBar: React.FC = () => {
                   key={item.id}
                   type="button"
                   onClick={() => handleNav(item.id)}
-                  className={`flex flex-col items-center justify-center py-1.5 px-0.5 rounded-xl text-[10px] font-bold cursor-pointer transition-colors duration-150 ${
+                  className={`flex min-h-11 flex-col items-center justify-center py-1.5 px-0.5 rounded-xl text-[10px] font-bold cursor-pointer transition-colors duration-150 ${
                     active ? 'bg-[#ECF9F2] text-[#248F5F]' : 'text-[#526475]'
                   }`}
                 >

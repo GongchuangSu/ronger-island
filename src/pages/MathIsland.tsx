@@ -108,7 +108,7 @@ function getConflicts(puzzle: GeneratedSudoku, board: number[][]): Set<string> {
 }
 
 export const MathIsland: React.FC = () => {
-  const { state, recordSudokuComplete, recordMathSolved, awardStars } = useApp();
+  const { state, recordAnswer, recordHint, recordSudokuComplete, recordMathSolved, awardStars } = useApp();
   const [subTab, setSubTab] = useState<MathSubTab>('sudoku');
 
   // --- INFINITE SUDOKU STATE (4x4 / 6x6 / 9x9 + Pencil Notes) ---
@@ -324,6 +324,7 @@ export const MathIsland: React.FC = () => {
 
   const handleBalancePick = (val: number) => {
     if (balSolved) return;
+    if (!customBal) recordAnswer('math:' + balProblem.id, val === balProblem.answer, balHintOpen);
     if (val === balProblem.answer) {
       playSuccess();
       setBalSolved(true);
@@ -367,6 +368,7 @@ export const MathIsland: React.FC = () => {
 
   const handlePatternPick = (opt: string) => {
     if (patSolved) return;
+    if (!customPat) recordAnswer('math:' + patProblem.id, opt === patProblem.answer, patHintOpen);
     if (opt === patProblem.answer) {
       playSuccess();
       setPatSolved(true);
@@ -424,6 +426,7 @@ export const MathIsland: React.FC = () => {
 
   const handleLogicPick = (val: number) => {
     if (logSolved) return;
+    recordAnswer('math:' + logProblem.id, val === logProblem.answer, logHintOpen);
     if (val === logProblem.answer) {
       playSuccess();
       setLogSolved(true);
@@ -992,6 +995,7 @@ export const MathIsland: React.FC = () => {
                 type="button"
                 onClick={() => {
                   playTap();
+                  if (!customBal) recordHint('math:' + balProblem.id);
                   setBalHintOpen(true);
                   speakZh(balProblem.hint);
                 }}
@@ -1078,6 +1082,7 @@ export const MathIsland: React.FC = () => {
                 type="button"
                 onClick={() => {
                   playTap();
+                  if (!customPat) recordHint('math:' + patProblem.id);
                   setPatHintOpen(true);
                   speakZh(patProblem.hint);
                 }}
@@ -1392,6 +1397,7 @@ export const MathIsland: React.FC = () => {
                   type="button"
                   onClick={() => {
                     playTap();
+                    recordHint('math:' + logProblem.id);
                     setLogHintOpen(true);
                     speakZh(logProblem.hint);
                   }}

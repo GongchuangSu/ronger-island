@@ -30,10 +30,16 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
+      - name: Test learning rules
+        run: npm test
+
       - name: Build production site
         env:
           GITHUB_ACTIONS: 'true'
         run: npm run build
+
+      - name: Test production flows in Chrome
+        run: npm run test:e2e
 
       - name: Setup Pages
         uses: actions/configure-pages@v5

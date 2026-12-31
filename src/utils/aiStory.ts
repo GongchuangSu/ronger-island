@@ -1,3 +1,4 @@
+import { validStory } from './storyValidation.ts';
 import type { AiConfig, StoryBook } from '../types';
 
 interface GeneratedStoryPayload {
@@ -23,16 +24,32 @@ const COVER_POOL = [
   '/images/story-starboat.jpg',
 ];
 
+export function storyEndpoint(config: AiConfig) {
+  const base = new URL(config.baseUrl.trim());
+  const local = base.protocol === 'http:' && ['localhost','127.0.0.1'].includes(base.hostname);
+  if ((!local && base.protocol !== 'https:') || base.username || base.password || base.search || base.hash) {
+    throw new Error('请使用不带登录信息、查询参数或片段的 HTTPS 地址或本机地址');
+  }
+  const model = config.model.trim();
+  if (!/^[a-zA-Z0-9][a-zA-Z0-9._:/-]{0,119}$/.test(model)) throw new Error('请检查模型名称');
+  const path = config.provider === 'gemini'
+    ? '/v1beta/models/' + encodeURIComponent(model) + ':generateContent'
+    : '/chat/completions';
+  base.pathname = base.pathname.replace(/\/+$/, '') + path;
+  return base.href;
+}
+
 export async function generateAiStory(
   config: AiConfig,
-  params: { childName: string; theme: string; targetChars: string[] }
+  params: { theme: string; targetChars: string[] },
+  signal?: AbortSignal
 ): Promise<StoryBook> {
   if (!config.apiKey.trim()) {
     throw new Error('请先在家长中心填写 AI API Key');
   }
 
   const charsStr = params.targetChars.length > 0 ? params.targetChars.join('、') : '日、月、水、火、山、花';
-  const prompt = `你是一位温柔的儿童绘本作家，正在为即将上小学（5-7岁）的宝宝“${params.childName || '小探险家'}”创作一篇有声互动故事。
+  const prompt = `你是一位温柔的儿童绘本作家，正在为即将上小学（5-7岁）的孩子创作一篇有声互动故事。
 主角是可爱的小兔子绒绒。
 故事主题：${params.theme}
 请尽量在故事正文里自然融入这些汉字：${charsStr}。
@@ -69,31 +86,11 @@ export async function generateAiStory(
 }`;
 
   let rawText = '';
-
-  const validateBaseUrl = (rawUrl: string, fallback: string) => {
-    const candidate = (rawUrl.trim() || fallback).replace(/\/$/, '');
-    let parsedUrl: URL;
-    try {
-      parsedUrl = new URL(candidate);
-    } catch {
-      throw new Error('接口地址格式不正确，请填写合法的 https:// 地址');
-    }
-    const isHttps = parsedUrl.protocol === 'https:';
-    const isLocalHttp =
-      parsedUrl.protocol === 'http:' &&
-      (parsedUrl.hostname === 'localhost' || parsedUrl.hostname === '127.0.0.1');
-    if (!isHttps && !isLocalHttp) {
-      throw new Error('为保护安全，自定义 AI 接口仅支持 https://（或本机 localhost）');
-    }
-    return candidate;
-  };
-
+  const url = storyEndpoint(config);
+  const request = { signal, redirect: 'error' as const, credentials: 'omit' as const, referrerPolicy: 'no-referrer' as const };
   if (config.provider === 'gemini') {
-    const model = config.model.trim() || 'gemini-2.0-flash';
-    const base = validateBaseUrl(config.baseUrl, 'https://generativelanguage.googleapis.com');
-    const url = `${base}/v1beta/models/${encodeURIComponent(model)}:generateContent`;
     const res = await fetch(url, {
-      method: 'POST',
+      ...request, method: 'POST',
       headers: {
         'Content-Type': 'application/json',
         'x-goog-api-key': config.apiKey.trim(),
@@ -109,10 +106,9 @@ export async function generateAiStory(
     const data = await res.json();
     rawText = data?.candidates?.[0]?.content?.parts?.[0]?.text || '';
   } else {
-    const base = validateBaseUrl(config.baseUrl, 'https://api.openai.com/v1');
     const model = config.model.trim() || 'gpt-4o-mini';
-    const res = await fetch(`${base}/chat/completions`, {
-      method: 'POST',
+    const res = await fetch(url, {
+      ...request, method: 'POST',
       headers: {
         'Content-Type': 'application/json',
         Authorization: `Bearer ${config.apiKey.trim()}`,
@@ -133,6 +129,7 @@ export async function generateAiStory(
     rawText = data?.choices?.[0]?.message?.content || '';
   }
 
+  if (typeof rawText !== 'string' || rawText.length > 64000) throw new Error('无效的故事响应');
   const cleaned = rawText
     .replace(/^```json\s*/i, '')
     .replace(/^```\s*/i, '')
@@ -142,17 +139,23 @@ export async function generateAiStory(
   const parsed = JSON.parse(cleaned) as GeneratedStoryPayload;
   const cover = COVER_POOL[Math.floor(Math.random() * COVER_POOL.length)];
 
-  return {
+  const book: StoryBook = {
     id: `ai-story-${Date.now()}`,
-    title: parsed.title || '绒绒的魔法新故事',
-    subtitle: parsed.subtitle || `专属主题：${params.theme}`,
+    title: parsed.title,
+    subtitle: parsed.subtitle,
     coverImage: cover,
     targetChars: params.targetChars.slice(0, 8),
     isAiGenerated: true,
     pages: parsed.pages.map((p, idx) => ({
-      ...p,
+      id: p.id, text: p.text, nextPageId: p.nextPageId,
+      choices: p.choices === undefined ? undefined : p.choices.map(({label, emoji, nextPageId, feedback}) =>
+        ({label, emoji, nextPageId, feedback})),
       illustration: COVER_POOL[idx % COVER_POOL.length],
     })),
-    quiz: parsed.quiz || [],
+    quiz: parsed.quiz.map(({question, options, encouragement}) => ({
+      question, encouragement, options: options.map(({label, emoji, isCorrect}) => ({label, emoji, isCorrect})),
+    })),
   };
+  if (!validStory(book)) throw new Error('故事的页面或题目不完整，请重新生成。');
+  return book;
 }

@@ -1,13 +1,8 @@
+import { totals } from '../data/courseIndex';
 import React, { useMemo, useState } from 'react';
 import { ArrowRight, Compass, Sparkles, Volume2 } from 'lucide-react';
 import type { TabId } from '../types';
 import { useApp } from '../store/AppContext';
-import { HANZI_LIST } from '../data/hanziData';
-import { BUILTIN_STORIES } from '../data/storyData';
-import { ENGLISH_WORDS } from '../data/englishData';
-import { ENCYCLOPEDIA_ENTRIES } from '../data/encyclopediaData';
-import { BRICK_BLUEPRINTS } from '../data/brickBlueprintsData';
-import { BALANCE_PROBLEMS, LOGIC_PROBLEMS, PATTERN_PROBLEMS } from '../data/mathData';
 import { assetUrl } from '../utils/asset';
 import { playTap } from '../utils/sound';
 import { speakZh } from '../utils/speech';
@@ -28,15 +23,16 @@ interface MapLandmark {
 }
 
 interface InteractiveIslandMapProps {
+  onExplore?: () => void;
   onEnterIsland: (tab: TabId) => void;
 }
 
-export const InteractiveIslandMap: React.FC<InteractiveIslandMapProps> = ({ onEnterIsland }) => {
+export const InteractiveIslandMap: React.FC<InteractiveIslandMapProps> = ({ onEnterIsland, onExplore }) => {
   const { state } = useApp();
 
   const masteredHanzi = Object.values(state.hanziProgress).filter((h) => h.mastered).length;
-  const totalStories = BUILTIN_STORIES.length + state.aiStories.length;
-  const totalMath = BALANCE_PROBLEMS.length + PATTERN_PROBLEMS.length + LOGIC_PROBLEMS.length;
+  const totalStories = totals.stories + state.aiStories.length;
+  const totalMath = totals.math;
   const quest = state.dailyQuest;
 
   const landmarks: MapLandmark[] = useMemo(
@@ -52,7 +48,7 @@ export const InteractiveIslandMap: React.FC<InteractiveIslandMapProps> = ({ onEn
         bg: '#FFF4E6',
         desc: '96 个部编高频字象形趣认、魔法泡泡、笔顺描红与组词连连看。',
         speech: '欢迎来到趣味汉字岛！竹林亭子里藏着好多会变魔术的汉字宝宝！',
-        progressText: `${masteredHanzi}/${HANZI_LIST.length} 字`,
+        progressText: `${masteredHanzi}/${totals.hanzi} 字`,
         isQuestTarget: !quest.hanziDone,
       },
       {
@@ -66,7 +62,7 @@ export const InteractiveIslandMap: React.FC<InteractiveIslandMapProps> = ({ onEn
         bg: '#EEF4FF',
         desc: '参考中国与世界百科全书，含八大行星、月相滑块、磁铁实验与恐龙大熊猫！',
         speech: '欢迎来到奇幻百科馆！用望远镜看看宇宙行星，还能亲手做科学小实验！',
-        progressText: `${(state.learnedEncyclopediaIds || []).length}/${ENCYCLOPEDIA_ENTRIES.length} 词条`,
+        progressText: `${(state.learnedEncyclopediaIds || []).length}/${totals.encyclopedia} 词条`,
         isQuestTarget: false,
       },
       {
@@ -122,7 +118,7 @@ export const InteractiveIslandMap: React.FC<InteractiveIslandMapProps> = ({ onEn
         bg: '#EBF6FF',
         desc: '彩虹热气球港口！26 字母自然拼读、76 个生活词、CVC 拼词与翻牌消消乐。',
         speech: '欢迎来到快乐英语角！坐上热气球一起玩自然拼读和英语小游戏吧！',
-        progressText: `${state.learnedEnglishWords.length}/${ENGLISH_WORDS.length} 词`,
+        progressText: `${state.learnedEnglishWords.length}/${totals.english} 词`,
         isQuestTarget: false,
       },
       {
@@ -136,7 +132,7 @@ export const InteractiveIslandMap: React.FC<InteractiveIslandMapProps> = ({ onEn
         bg: '#FFF7ED',
         desc: '3D 乐高式创意积木工坊！支持 360° 旋转、步骤拆解、动态示例与爆炸透视！',
         speech: '欢迎来到积木工坊岛！在这里可以 360 度旋转，跟着步骤搭火箭、小黄鸭和童话城堡！',
-        progressText: `${(state.completedBlueprints || []).length}/${BRICK_BLUEPRINTS.length} 模型`,
+        progressText: `${(state.completedBlueprints || []).length}/${totals.blueprints} 模型`,
         isQuestTarget: false,
       },
     ],
@@ -188,39 +184,43 @@ export const InteractiveIslandMap: React.FC<InteractiveIslandMapProps> = ({ onEn
 
   return (
     <div className="rounded-[2rem] overflow-hidden shadow-xl border-2 border-white/90 bg-[#EBF6FF]">
+      <div className="flex items-center justify-between gap-2 px-3 py-2 bg-white">
+        <button type="button" onClick={greetIsland}
+          className="btn-tactile inline-flex items-center gap-2 px-2 py-2 text-sm font-bold">
+          <Compass className="w-4 h-4 text-[#248F5F]" />
+          点小岛探险
+          <Volume2 className="w-4 h-4 text-[#E06D14]" />
+        </button>
+        {state.settings.flatMode ? <span className="text-sm text-[#176E4A] font-semibold">轻量平面模式</span> : onExplore ? (
+          <button className="rounded-full bg-[#1C754D] px-4 py-2.5 text-sm font-bold text-white"
+            onClick={onExplore}>开启 3D 漫游</button>
+        ) : <span role="status" className="text-sm">正在准备 3D 场景…</span>}
+      </div>
       {/* Interactive Panoramic Map Stage */}
       <div className="relative w-full aspect-[16/10] sm:aspect-[16/9] select-none overflow-hidden bg-[#CFEAFF]">
-        <img
-          src={assetUrl('/images/island-map-full.jpg')}
-          alt="绒耳奇幻岛全景互动地图"
-          className="w-full h-full object-cover block"
-          draggable={false}
-        />
+        <picture>
+          <source media="(max-width: 560px)" srcSet={assetUrl('/images/island-map-800.webp')} />
+          <img
+            src={assetUrl('/images/island-map-full.webp')}
+            fetchPriority="high"
+            alt="绒耳奇幻岛全景互动地图"
+            className="w-full h-full object-cover block"
+            draggable={false}
+          />
+        </picture>
 
         {/* Soft subtle vignette at top/bottom for crisp pin contrast */}
         <div className="pointer-events-none absolute inset-0 bg-gradient-to-b from-black/8 via-transparent to-black/12" />
 
-        {/* Top-left floating badge: Full Island Voice Tour */}
-        <button
-          type="button"
-          onClick={greetIsland}
-          className="btn-tactile absolute top-2.5 left-2.5 sm:top-4 sm:left-4 z-20 inline-flex items-center gap-1.5 px-3 py-1.5 sm:px-3.5 sm:py-2 rounded-full bg-[#FFFDF7]/92 backdrop-blur-sm border border-[#E6DFD1] text-[#1F2D3A] text-[11px] sm:text-xs font-extrabold shadow-sm cursor-pointer"
-        >
-          <Compass className="w-3.5 h-3.5 text-[#248F5F]" />
-          <span className="hidden xs:inline">奇幻岛全景图 · </span>
-          <span>点小岛探险</span>
-          <Volume2 className="w-3.5 h-3.5 text-[#E06D14]" />
-        </button>
-
         {/* Gliding Father-Son & Rongrong Explorer Avatar Token */}
         <div
-          className="pointer-events-none absolute z-20 -translate-x-1/2 -translate-y-[128%] transition-all duration-500 ease-out"
+          className={`pointer-events-none absolute z-20 -translate-x-1/2 -translate-y-[128%] transition-all duration-500 ease-out ${activeLandmark.id === 'blocks' ? 'hidden sm:block' : ''}`}
           style={{ left: `${activeLandmark.x}%`, top: `${activeLandmark.y}%` }}
         >
           <div className="relative flex flex-col items-center">
             <div className="w-10 h-10 sm:w-13 sm:h-13 rounded-full overflow-hidden border-[2.5px] border-white shadow-lg ring-2 ring-[#E06D14] bg-[#FFF4E4]">
               <img
-                src={assetUrl('/images/family-duo.jpg')}
+                src={assetUrl('/images/family-duo.webp')}
                 alt="父子探险团当前位置"
                 className="w-full h-full object-cover"
               />
@@ -229,7 +229,7 @@ export const InteractiveIslandMap: React.FC<InteractiveIslandMapProps> = ({ onEn
           </div>
         </div>
 
-        {/* 6 Interactive Landmark Pins */}
+        {/* Interactive landmark pins */}
         {landmarks.map((lm) => {
           const isSelected = lm.id === selectedId;
           return (

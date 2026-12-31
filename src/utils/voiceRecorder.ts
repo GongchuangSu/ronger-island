@@ -1,11 +1,13 @@
+import { loadExtra } from '../store/backup.ts';
+import { keys, persist } from '../store/storage.ts';
 /**
  * Privacy-first local-only voice recorder & in-memory session playback store.
- * - Recordings NEVER leave the device / never upload to any server.
+ * - Separate browser speech recognition may use remote processing.
  * - Blob URLs live only in current page memory and are revoked on clear / refresh.
  * - Dual-track completion counts (voice vs picture card) persist safely in localStorage.
  */
 
-export type SpeakingCompletionMethod = 'voice' | 'picture';
+export type SpeakingCompletionMethod = 'voice' | 'picture' | 'self';
 
 export interface SpeakingStepCompletion {
   method: SpeakingCompletionMethod;
@@ -26,8 +28,7 @@ export interface SessionSpeakingRecord {
   createdAt: string;
 }
 
-const PROGRESS_STORAGE_KEY = 'ronger_speaking_theater_v1';
-const CONSENT_SESSION_KEY = 'ronger_speaking_mic_consent_v1';
+
 
 // In-memory session-only recordings (cleared automatically on page refresh!)
 let sessionRecords: SessionSpeakingRecord[] = [];
@@ -73,43 +74,29 @@ export function clearSessionSpeakingRecords(): void {
 }
 
 export function loadSpeakingProgress(): SpeakingProgressMap {
-  try {
-    const raw = localStorage.getItem(PROGRESS_STORAGE_KEY);
-    if (!raw) return {};
-    const parsed = JSON.parse(raw);
-    if (!parsed || typeof parsed !== 'object') return {};
-    return parsed as SpeakingProgressMap;
-  } catch {
-    return {};
-  }
+  return loadExtra('speaking', {});
 }
 
 export function saveSpeakingProgress(progress: SpeakingProgressMap): void {
-  try {
-    localStorage.setItem(PROGRESS_STORAGE_KEY, JSON.stringify(progress));
-  } catch {
-    // ignore storage quota errors
-  }
+  persist(keys.speaking, progress);
   notify();
 }
 
 export function clearSpeakingProgress(): void {
-  try {
-    localStorage.removeItem(PROGRESS_STORAGE_KEY);
-  } catch {
-    // ignore
-  }
+  persist(keys.speaking, null);
   clearSessionSpeakingRecords();
 }
 
 export function getSpeakingStats(progress?: SpeakingProgressMap): {
   voiceSteps: number;
+  selfSteps: number;
   pictureSteps: number;
   completedRounds: number;
   totalSteps: number;
 } {
   const map = progress ?? loadSpeakingProgress();
   let voiceSteps = 0;
+  let selfSteps = 0;
   let pictureSteps = 0;
   let completedRounds = 0;
   for (const steps of Object.values(map)) {
@@ -117,31 +104,25 @@ export function getSpeakingStats(progress?: SpeakingProgressMap): {
     if (steps.length >= 3) completedRounds += 1;
     for (const s of steps) {
       if (s.method === 'voice') voiceSteps += 1;
+      else if (s.method === 'self') selfSteps += 1;
       else pictureSteps += 1;
     }
   }
   return {
     voiceSteps,
+    selfSteps,
     pictureSteps,
     completedRounds,
-    totalSteps: voiceSteps + pictureSteps,
+    totalSteps: voiceSteps + pictureSteps + selfSteps,
   };
 }
 
-export function hasMicConsent(): boolean {
-  try {
-    return sessionStorage.getItem(CONSENT_SESSION_KEY) === 'yes';
-  } catch {
-    return false;
-  }
-}
-
-export function setMicConsentGranted(): void {
-  try {
-    sessionStorage.setItem(CONSENT_SESSION_KEY, 'yes');
-  } catch {
-    // ignore
-  }
+export function speechRecognizer() {
+  const w = window as Window & {
+    SpeechRecognition?: new () => SpeechRecognition;
+    webkitSpeechRecognition?: new () => SpeechRecognition;
+  };
+  return w.SpeechRecognition || w.webkitSpeechRecognition;
 }
 
 export interface LocalVoiceCapture {
@@ -186,7 +167,7 @@ function encodeMonoWav(input: Float32Array, sampleRate: number): Blob {
  * Start local microphone capture (up to 8s) for child self-replay & parent playback.
  * Uses pure browser Web Audio WAV encoding so playback works across iOS Safari, Android Chrome & Desktop!
  */
-export async function startLocalVoiceCapture(): Promise<LocalVoiceCapture> {
+export async function startLocalVoiceCapture(signal: AbortSignal): Promise<LocalVoiceCapture> {
   if (typeof navigator === 'undefined' || !navigator.mediaDevices?.getUserMedia) {
     throw new Error('当前浏览器不支持麦克风录音');
   }
@@ -195,22 +176,29 @@ export async function startLocalVoiceCapture(): Promise<LocalVoiceCapture> {
     video: false,
   });
 
-  const AudioCtx =
-    window.AudioContext ||
-    (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
-  if (!AudioCtx) {
-    stream.getTracks().forEach((t) => t.stop());
-    throw new Error('当前浏览器不支持音频编码');
-  }
-
-  const ctx = new AudioCtx();
+  const stopTracks = () => stream.getTracks().forEach((track) => track.stop());
+  let context: AudioContext | undefined;
+  const release = () => {
+    signal.removeEventListener('abort', release);
+    stopTracks();
+    void context?.close().catch(() => {});
+  };
   try {
-    await ctx.resume();
+    signal.throwIfAborted();
+    signal.addEventListener('abort', release, { once: true });
+    const AudioCtx = window.AudioContext ||
+      (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+    context = new AudioCtx();
+    await context.resume();
+    signal.throwIfAborted();
+    return createCapture(context, stream, release);
   } catch (err) {
-    stream.getTracks().forEach((t) => t.stop());
+    release();
     throw err;
   }
+}
 
+function createCapture(ctx: AudioContext, stream: MediaStream, release: () => void): LocalVoiceCapture {
   const source = ctx.createMediaStreamSource(stream);
   const processor = ctx.createScriptProcessor(4096, 1, 1);
   const mute = ctx.createGain();
@@ -240,8 +228,7 @@ export async function startLocalVoiceCapture(): Promise<LocalVoiceCapture> {
     } catch {
       // ignore
     }
-    stream.getTracks().forEach((t) => t.stop());
-    void ctx.close().catch(() => {});
+    release();
   };
 
   return {

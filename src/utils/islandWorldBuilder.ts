@@ -90,7 +90,8 @@ export interface IslandWorldHandle {
 export function buildArchipelagoWorld(
   scene: THREE.Scene,
   initialOpenedChests: boolean[],
-  initialBlocks: PlacedBlock[]
+  initialBlocks: PlacedBlock[],
+  shadowSize = 1024
 ): IslandWorldHandle {
   const daySky = new THREE.Color('#BFE6FF');
   const nightSky = new THREE.Color('#0B152F');
@@ -104,7 +105,7 @@ export function buildArchipelagoWorld(
   const sunLight = new THREE.DirectionalLight('#FFF4D4', 1.6);
   sunLight.position.set(22, 34, 20);
   sunLight.castShadow = true;
-  sunLight.shadow.mapSize.set(1024, 1024);
+  sunLight.shadow.mapSize.set(shadowSize, shadowSize);
   sunLight.shadow.camera.near = 4;
   sunLight.shadow.camera.far = 110;
   sunLight.shadow.camera.left = -34;
@@ -1542,14 +1543,14 @@ export function buildArchipelagoWorld(
     // Update particles (star bursts, footstep dust, expanding boat wake rings)
     for (let i = particles.length - 1; i >= 0; i--) {
       const p = particles[i];
-      p.mesh.position.add(p.vel);
-      p.vel.y -= p.gravity;
+      p.mesh.position.addScaledVector(p.vel, dt * 60);
+      p.vel.y -= p.gravity * dt * 60;
       p.life -= dt * 1.25;
       if (p.expand) {
         const s = 1 + (0.85 - p.life) * 2.8;
         p.mesh.scale.setScalar(Math.max(0.1, s));
       } else {
-        p.mesh.rotation.y += 0.15;
+        p.mesh.rotation.y += dt * 9;
         p.mesh.scale.setScalar(Math.max(0.01, p.life));
       }
       if (p.life <= 0) {
@@ -1560,6 +1561,7 @@ export function buildArchipelagoWorld(
   };
 
   const dispose = () => {
+    sunLight.shadow.dispose();
     grassTex.dispose();
     woodTex.dispose();
   };

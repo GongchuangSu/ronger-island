@@ -358,6 +358,15 @@ export const BALANCE_PROBLEMS: BalanceProblem[] = [
   },
 ];
 
+// Shuffle once per generated problem so a render never moves the choices.
+function shuffled<T>(options: T[]): T[] {
+  for (let i = options.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [options[i], options[j]] = [options[j], options[i]];
+  }
+  return options;
+}
+
 // Dynamic random balance equation generator for infinite practice
 export function generateRandomBalance(): BalanceProblem {
   const icons = ['🍎', '🍓', '🥕', '🍌', '🍊', '🍉', '⭐', '🌙', '🍪', '🍰'];
@@ -368,8 +377,7 @@ export function generateRandomBalance(): BalanceProblem {
   const aVal = Math.floor(Math.random() * 6) + 3; // 3..8
   const bVal = Math.floor(Math.random() * 6) + 2; // 2..7
   const sum = aVal + bVal;
-  const distractors = [bVal + 1, Math.max(1, bVal - 1), bVal + 2].filter((v) => v !== bVal);
-  const opts = [bVal, distractors[0], distractors[1]].sort((x, y) => x - y);
+  const opts = shuffled([bVal - 1, bVal, bVal + 1]);
 
   return {
     id: `bal-rand-${Date.now()}`,
@@ -552,11 +560,7 @@ export function generateRandomPattern(): PatternProblem {
     const missIdx = 3 + Math.floor(Math.random() * 2); // 3 or 4
     const ans = nums[missIdx];
     const seq = nums.map((n, i) => (i === missIdx ? null : String(n)));
-    const opts = [ans, ans + step - 1, Math.max(1, ans - 2)]
-      .filter((v, i, a) => a.indexOf(v) === i)
-      .sort((a, b) => a - b)
-      .map(String);
-    if (opts.length < 3) opts.push(String(ans + 3));
+    const opts = shuffled([ans, ans + step - 1, ans - 2]).map(String);
     return {
       id: `pat-rand-${Date.now()}`,
       level: '🎲 无限随机数列挑战',
@@ -570,12 +574,12 @@ export function generateRandomPattern(): PatternProblem {
   } else if (mode === 1) {
     // Descending
     const step = Math.floor(Math.random() * 3) + 2; // 2..4
-    const start = 14 + Math.floor(Math.random() * 10);
+    const start = 4 * step + Math.floor(Math.random() * 10);
     const nums = Array.from({ length: 5 }, (_, i) => start - i * step);
     const missIdx = 3;
     const ans = nums[missIdx];
     const seq = nums.map((n, i) => (i === missIdx ? null : String(n)));
-    const opts = [ans, ans + 1, ans - 1].sort((a, b) => a - b).map(String);
+    const opts = shuffled([ans, ans + 1, ans - 1]).map(String);
     return {
       id: `pat-rand-${Date.now()}`,
       level: '🎲 无限倒数规律挑战',
@@ -592,7 +596,7 @@ export function generateRandomPattern(): PatternProblem {
     const nums = [start, start + 1, start + 3, start + 6, start + 10];
     const ans = nums[4];
     const seq = [String(nums[0]), String(nums[1]), String(nums[2]), String(nums[3]), null];
-    const opts = [ans - 1, ans, ans + 2].map(String);
+    const opts = shuffled([ans - 1, ans, ans + 2]).map(String);
     return {
       id: `pat-rand-${Date.now()}`,
       level: '🎲 无限阶梯奥数挑战',
@@ -1447,7 +1451,7 @@ export function generateCalcProblem(tier: CalcTier): CalcProblem {
       const a = 6 + Math.floor(Math.random() * 4); // 6..9
       const b = 11 - a + Math.floor(Math.random() * 5); // ensures crossing 10
       const ans = a + b;
-      const opts = [ans - 2, ans - 1, ans, ans + 1].sort(() => Math.random() - 0.5);
+      const opts = shuffled([ans - 2, ans - 1, ans, ans + 1]);
       return {
         id: `calc-${Date.now()}`,
         tier,
@@ -1458,10 +1462,11 @@ export function generateCalcProblem(tier: CalcTier): CalcProblem {
         explanation: `${a} + ${10 - a} = 10，10 + ${b - (10 - a)} = ${ans}！`,
       };
     } else {
-      const ans = 4 + Math.floor(Math.random() * 6); // 4..9
       const b = 5 + Math.floor(Math.random() * 5); // 5..9
+      const minAnswer = Math.max(4, 11 - b);
+      const ans = minAnswer + Math.floor(Math.random() * (10 - minAnswer));
       const a = ans + b; // 11..18
-      const opts = [ans - 1, ans, ans + 1, ans + 2].sort(() => Math.random() - 0.5);
+      const opts = shuffled([ans - 1, ans, ans + 1, ans + 2]);
       return {
         id: `calc-${Date.now()}`,
         tier,
@@ -1478,7 +1483,7 @@ export function generateCalcProblem(tier: CalcTier): CalcProblem {
     const partner = 10 - a;
     const mid = 3 + Math.floor(Math.random() * 9); // 3..11
     const ans = 10 + mid;
-    const opts = [ans - 2, ans, ans + 1, ans + 2].sort(() => Math.random() - 0.5);
+    const opts = shuffled([ans - 2, ans, ans + 1, ans + 2]);
     return {
       id: `calc-${Date.now()}`,
       tier,
@@ -1502,7 +1507,8 @@ export function generateCalcProblem(tier: CalcTier): CalcProblem {
     const validCombos = combos.filter((cb) => {
       const r1 = cb.s1 === '+' ? a + b : a - b;
       const r2 = cb.s2 === '+' ? r1 + c : r1 - c;
-      return r1 >= 0 && r2 >= 0;
+      // When b equals c, both mixed signs yield a. Keep only single-solution targets.
+      return r1 >= 0 && r2 >= 0 && (b !== c || cb.s1 === cb.s2);
     });
     const pick = validCombos[Math.floor(Math.random() * validCombos.length)];
     const target = (pick.s1 === '+' ? a + b : a - b) + (pick.s2 === '+' ? c : -c);

@@ -1,4 +1,7 @@
-import React, { useMemo, useState } from 'react';
+import { useOnPause } from '../utils/useOnPause';
+import { VoiceConsent } from '../components/VoiceConsent';
+import { speechRecognizer } from '../utils/voiceRecorder';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { ArrowRight, CheckCircle2, Gamepad2, Mic, RefreshCw, RotateCcw, Sparkles, Volume2 } from 'lucide-react';
 import { CVC_SPELLING_LIST, ENGLISH_CATEGORIES, ENGLISH_WORDS, PHONICS_LIST } from '../data/englishData';
 import { judgeSingleEnglishWord } from '../data/speakingTheaterData';
@@ -6,7 +9,7 @@ import { SpeakingTheater } from '../components/SpeakingTheater';
 import { useApp } from '../store/AppContext';
 import type { EnglishWord, PhonicsItem } from '../types';
 import { playCelebration, playSuccess, playTap, playTryAgain } from '../utils/sound';
-import { speakEn, speakEnZhEn } from '../utils/speech';
+import { speakEn, speakEnZhEn, stopSpeaking } from '../utils/speech';
 
 type EnglishSubTab = 'theater' | 'phonics' | 'words' | 'spell' | 'listen-game' | 'memory-game';
 
@@ -28,7 +31,7 @@ interface MemoryCard {
 }
 
 export const EnglishCorner: React.FC = () => {
-  const { state, recordPhonicsLearned, recordEnglishWordLearned, awardStars } = useApp();
+  const { state, recordAnswer, recordPhonicsLearned, recordEnglishWordLearned, awardStars } = useApp();
   const [subTab, setSubTab] = useState<EnglishSubTab>('theater');
 
   // Phonics active item
@@ -121,8 +124,27 @@ export const EnglishCorner: React.FC = () => {
     }
   };
 
+  const [consentOpen, setConsentOpen] = useState(false);
+  const recognition = useRef<SpeechRecognition | null>(null);
+  const stopPractice = () => {
+    const rec = recognition.current;
+    if (!rec) return;
+    recognition.current = null;
+    rec.onresult = rec.onerror = rec.onend = null;
+    try { rec.stop(); } catch { /* Already ended or failed to start. */ }
+  };
+  useEffect(() => stopPractice, []);
+  useOnPause(() => {
+    setConsentOpen(false);
+    if (recognition.current) {
+      stopPractice();
+      setSpeakResult('跟读已暂停。如需再试，请重新选择跟读方式。');
+    }
+  });
+
   const switchSubTab = (tab: EnglishSubTab) => {
     playTap();
+    stopPractice();
     setSubTab(tab);
     setSpeakResult('');
     if (tab === 'listen-game') {
@@ -141,53 +163,55 @@ export const EnglishCorner: React.FC = () => {
 
   const handlePhonicsSelect = (item: PhonicsItem) => {
     playTap();
+    stopPractice();
     setActivePhonics(item);
     setSpeakResult('');
     recordPhonicsLearned(item.letter);
     speakEn(`${item.letter}. ${item.soundCue}.`);
   };
 
-  const handleSpeakPractice = (expectedWord: string) => {
-    playTap();
-    const SpeechRec =
-      (window as unknown as { SpeechRecognition?: new () => SpeechRecognition; webkitSpeechRecognition?: new () => SpeechRecognition }).SpeechRecognition ||
-      (window as unknown as { webkitSpeechRecognition?: new () => SpeechRecognition }).webkitSpeechRecognition;
+  const practiceAlone = () => {
+    setConsentOpen(false);
+    setSpeakResult(`听一听，跟着读 “${activePhonics.word}”。这次不开麦，不自动评分。`);
+    speakEn(activePhonics.word);
+  };
 
-    if (!SpeechRec) {
-      // Friendly zero-friction fallback when browser doesn't support SpeechRecognition
-      playSuccess();
-      setSpeakResult(`Great job! 你大声读出了 "${expectedWord}"！`);
-      awardStars(1, `勇敢开口读英语 "${expectedWord}"！`);
-      return;
-    }
-
+  const handleSpeakPractice = () => {
+    setConsentOpen(false);
+    const Recognizer = speechRecognizer();
+    if (!Recognizer) return practiceAlone();
+    stopSpeaking();
+    const expectedWord = activePhonics.word;
     try {
-      const rec = new SpeechRec();
+      const rec = new Recognizer();
+      recognition.current = rec;
       rec.lang = 'en-US';
       rec.interimResults = false;
       rec.maxAlternatives = 3;
       setSpeakResult('正在认真听你读英语...');
-      rec.onresult = (e: SpeechRecognitionEvent) => {
+      rec.onresult = (e) => {
+        if (recognition.current !== rec) return;
+        stopPractice();
         const heard = e.results?.[0]?.[0]?.transcript || '';
         const judged = judgeSingleEnglishWord(expectedWord, heard);
+        setSpeakResult(judged.feedbackZh);
         if (judged.passed) {
           playSuccess();
-          setSpeakResult(judged.feedbackZh);
           awardStars(1, `准确开口读英语 "${expectedWord}"！`);
         } else {
           playTryAgain();
-          setSpeakResult(judged.feedbackZh);
           speakEn(expectedWord);
         }
       };
-      rec.onerror = () => {
-        playSuccess();
-        setSpeakResult(`没关系，大声跟着再念一遍 "${expectedWord}" 就很棒啦！`);
+      rec.onend = rec.onerror = () => {
+        if (recognition.current !== rec) return;
+        stopPractice();
+        setSpeakResult('这次没有识别到声音，可以自己跟读哦！');
       };
       rec.start();
     } catch {
-      playSuccess();
-      setSpeakResult(`太棒啦！大声读出 "${expectedWord}"！`);
+      stopPractice();
+      practiceAlone();
     }
   };
 
@@ -203,7 +227,15 @@ export const EnglishCorner: React.FC = () => {
     speakEn(w.word);
   };
 
+  const nextRound = useRef<number | null>(null);
+  useEffect(() => () => {
+    if (nextRound.current !== null) window.clearTimeout(nextRound.current);
+    nextRound.current = null;
+  }, [subTab]);
+
   const handleListenPick = (picked: EnglishWord) => {
+    if (nextRound.current !== null) return;
+    recordAnswer('word:' + quizTarget.id, picked.id === quizTarget.id);
     if (picked.id === quizTarget.id) {
       playSuccess();
       recordEnglishWordLearned(picked.id);
@@ -214,9 +246,13 @@ export const EnglishCorner: React.FC = () => {
       if (nextScore % 3 === 0) {
         awardStars(3, '英语听音寻宝连对 3 题！');
       }
-      window.setTimeout(() => startNextListenRound(true), 1150);
+      nextRound.current = window.setTimeout(() => {
+        nextRound.current = null;
+        startNextListenRound(true);
+      }, 1150);
     } else {
       playTryAgain();
+      setQuizScore(0);
       setQuizFeedback(`这是 ${picked.word} (${picked.zh})，再听一遍找找看哦！`);
       speakEn(`${picked.word}. Try again! ${quizTarget.word}.`);
     }
@@ -339,7 +375,11 @@ export const EnglishCorner: React.FC = () => {
 
               <button
                 type="button"
-                onClick={() => handleSpeakPractice(activePhonics.word)}
+                onClick={() => {
+                  stopPractice();
+                  if (speechRecognizer()) setConsentOpen(true);
+                  else practiceAlone();
+                }}
                 className="btn-tactile inline-flex items-center gap-2 px-5 py-3 rounded-full bg-[#ECF9F2] text-[#1C754D] font-extrabold text-sm border border-[#BFE6D0] cursor-pointer"
               >
                 <Mic className="w-4 h-4" />
@@ -347,6 +387,7 @@ export const EnglishCorner: React.FC = () => {
               </button>
             </div>
 
+            {consentOpen && <VoiceConsent onCancel={practiceAlone} onRecognize={handleSpeakPractice} />}
             {speakResult && (
               <p className="mt-4 text-sm font-extrabold text-[#248F5F] animate-pop-in">{speakResult}</p>
             )}

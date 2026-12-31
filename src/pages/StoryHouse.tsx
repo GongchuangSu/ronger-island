@@ -1,3 +1,4 @@
+import { useOnPause } from '../utils/useOnPause';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowLeft,
@@ -6,7 +7,6 @@ import {
   CheckCircle2,
   PauseCircle,
   PlayCircle,
-  Sparkles,
   Star,
   Volume2,
   Wand2,
@@ -18,15 +18,15 @@ import { useApp } from '../store/AppContext';
 import type { HanziItem, StoryBook, StoryChoice } from '../types';
 import { getPinyinTokens, PinyinText } from '../components/PinyinText';
 import { CreativeStudio } from '../components/CreativeStudio';
-import { generateAiStory } from '../utils/aiStory';
+import { validStory } from '../utils/storyValidation';
 import { assetUrl } from '../utils/asset';
 import { playCelebration, playPageFlip, playSuccess, playTap, playTryAgain } from '../utils/sound';
 import { isWeChatBrowser, speakZh, stopSpeaking } from '../utils/speech';
 
 export const StoryHouse: React.FC = () => {
-  const { state, recordStoryComplete, addAiStory, setActiveTab, setImmersiveMode } = useApp();
+  const { state, recordStoryComplete, setActiveTab, setImmersiveMode } = useApp();
 
-  const allStories = useMemo(() => [...state.aiStories, ...BUILTIN_STORIES], [state.aiStories]);
+  const allStories = useMemo(() => [...state.aiStories.filter(validStory), ...BUILTIN_STORIES], [state.aiStories]);
 
   const [activeStory, setActiveStory] = useState<StoryBook | null>(null);
   const [houseTab, setHouseTab] = useState<'books' | 'studio'>('books');
@@ -36,6 +36,22 @@ export const StoryHouse: React.FC = () => {
   const [autoPlay, setAutoPlay] = useState(false);
   const autoPlayRef = useRef(false);
   const autoTimerRef = useRef<number | null>(null);
+  const choiceTimer = useRef<number | null>(null);
+  const quizTimer = useRef<number | null>(null);
+  function cancelTimers() {
+    for (const timer of [autoTimerRef, choiceTimer, quizTimer]) {
+      if (timer.current !== null) window.clearTimeout(timer.current);
+      timer.current = null;
+    }
+  }
+  useOnPause(() => {
+    cancelTimers();
+    autoPlayRef.current = false;
+    setAutoPlay(false);
+    setIsReading(false);
+    setChoiceFeedback(null);
+    setQuizFeedback(null);
+  });
   const [inspectedChar, setInspectedChar] = useState<HanziItem | null>(null);
 
   useEffect(() => {
@@ -47,7 +63,7 @@ export const StoryHouse: React.FC = () => {
     setImmersiveMode(Boolean(activeStory));
     return () => {
       setImmersiveMode(false);
-      if (autoTimerRef.current) window.clearTimeout(autoTimerRef.current);
+      cancelTimers();
     };
   }, [activeStory, setImmersiveMode]);
 
@@ -56,12 +72,6 @@ export const StoryHouse: React.FC = () => {
   const [quizIdx, setQuizIdx] = useState(0);
   const [quizFeedback, setQuizFeedback] = useState<{ text: string; ok: boolean } | null>(null);
   const [storyFinished, setStoryFinished] = useState(false);
-
-  // AI Magic Story Modal
-  const [showAiModal, setShowAiModal] = useState(false);
-  const [aiTheme, setAiTheme] = useState('小兔子绒绒和小熊猫去彩虹公园野餐');
-  const [aiLoading, setAiLoading] = useState(false);
-  const [aiError, setAiError] = useState('');
 
   const scheduleAutoFlip = (page: StoryBook['pages'][number]) => {
     if (autoTimerRef.current) window.clearTimeout(autoTimerRef.current);
@@ -176,18 +186,21 @@ export const StoryHouse: React.FC = () => {
 
   const handleChoice = (choice: StoryChoice) => {
     playSuccess();
+    if (choiceTimer.current !== null) return;
     setChoiceFeedback(choice.feedback);
     let moved = false;
     const advance = () => {
       if (moved) return;
       moved = true;
+      choiceTimer.current = null;
       goNextPage(choice.nextPageId);
     };
-    const fallback = window.setTimeout(advance, 4200);
+    choiceTimer.current = window.setTimeout(advance, 4200);
     speakZh(choice.feedback, {
       onEnd: () => {
-        window.clearTimeout(fallback);
-        window.setTimeout(advance, 350);
+        if (choiceTimer.current === null) return;
+        window.clearTimeout(choiceTimer.current);
+        choiceTimer.current = window.setTimeout(advance, 350);
       },
     });
   };
@@ -204,12 +217,13 @@ export const StoryHouse: React.FC = () => {
   };
 
   const handleQuizPick = (isCorrect: boolean, encouragement: string) => {
-    if (!activeStory) return;
+    if (!activeStory || quizTimer.current !== null) return;
     if (isCorrect) {
       playSuccess();
       setQuizFeedback({ text: encouragement, ok: true });
       speakZh(encouragement);
-      window.setTimeout(() => {
+      quizTimer.current = window.setTimeout(() => {
+        quizTimer.current = null;
         if (quizIdx + 1 < activeStory.quiz.length) {
           const next = quizIdx + 1;
           setQuizIdx(next);
@@ -226,28 +240,6 @@ export const StoryHouse: React.FC = () => {
       playTryAgain();
       setQuizFeedback({ text: '再想一想刚才的故事，再选一次看看！', ok: false });
       speakZh('差一点点哦，再想一想刚才的故事吧！');
-    }
-  };
-
-  const handleCreateAiStory = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setAiError('');
-    setAiLoading(true);
-    try {
-      const learnedChars = Object.keys(state.hanziProgress).filter((k) => state.hanziProgress[k].mastered);
-      const targetChars = learnedChars.length >= 4 ? learnedChars.slice(-6) : ['日', '月', '水', '山', '花', '爱'];
-      const generated = await generateAiStory(state.settings.ai, {
-        childName: state.settings.childName,
-        theme: aiTheme.trim() || '小兔子绒绒的奇妙探险',
-        targetChars,
-      });
-      addAiStory(generated);
-      setShowAiModal(false);
-      openStory(generated);
-    } catch (err) {
-      setAiError(err instanceof Error ? err.message : '生成故事失败，请稍后重试');
-    } finally {
-      setAiLoading(false);
     }
   };
 
@@ -296,7 +288,7 @@ export const StoryHouse: React.FC = () => {
         {storyFinished ? (
           <div className="bg-white rounded-[2rem] p-8 sm:p-10 border border-[#E6DFD1] shadow-sm text-center animate-pop-in">
             <div className="w-24 h-24 mx-auto rounded-full overflow-hidden border-4 border-[#BFE6D0] bg-[#ECF9F2] mb-4">
-              <img src={assetUrl('/images/mascot-bunny.jpg')} alt="绒绒祝贺" className="w-full h-full object-cover" />
+              <img src={assetUrl('/images/mascot-bunny.webp')} alt="绒绒祝贺" className="w-full h-full object-cover" />
             </div>
             <h2 className="text-3xl font-extrabold text-[#1F2D3A]">
               故事大王！读完《{activeStory.title}》啦
@@ -565,13 +557,13 @@ export const StoryHouse: React.FC = () => {
               type="button"
               onClick={() => {
                 playTap();
-                setAiError('');
-                setShowAiModal(true);
+                setActiveTab('parent');
+                window.scrollTo(0,0);
               }}
               className="btn-tactile inline-flex items-center gap-2 px-4 py-2.5 rounded-full bg-[#1F2D3A] hover:bg-[#334656] text-white font-bold text-sm cursor-pointer shrink-0"
             >
               <Wand2 className="w-4 h-4 text-[#FDE68A]" />
-              <span>AI 魔法故事机</span>
+              <span>家长创作绘本</span>
             </button>
           )}
         </div>
@@ -624,87 +616,6 @@ export const StoryHouse: React.FC = () => {
         </div>
       )}
 
-      {/* Optional AI Story Maker Modal */}
-      {showAiModal && (
-        <div className="fixed inset-0 z-50 bg-[#1F2D3A]/60 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="max-w-lg w-full bg-[#FFFDF7] rounded-3xl p-6 sm:p-8 shadow-2xl border border-[#E6DFD1] animate-pop-in">
-            <div className="flex items-center justify-between mb-4">
-              <div className="flex items-center gap-2">
-                <Sparkles className="w-5 h-5 text-[#E06D14]" />
-                <h2 className="text-2xl font-extrabold text-[#1F2D3A]">AI 魔法故事机</h2>
-              </div>
-              <button
-                type="button"
-                onClick={() => setShowAiModal(false)}
-                className="p-2 rounded-full hover:bg-[#F3EFE6] text-[#526475] cursor-pointer"
-              >
-                <X className="w-5 h-5" />
-              </button>
-            </div>
-
-            {!state.settings.ai.apiKey ? (
-              <div className="space-y-4">
-                <p className="text-[17px] text-[#526475]">
-                  内置的 4 本互动绘本无需联网即可畅听。如果想根据宝宝刚学的汉字实时创作无限新故事，家长可在「家长中心」填写 OpenAI 兼容或 Gemini API Key。
-                </p>
-                <div className="flex justify-end gap-3 pt-2">
-                  <button
-                    type="button"
-                    onClick={() => setShowAiModal(false)}
-                    className="btn-tactile px-5 py-2.5 rounded-full bg-[#F3EFE6] text-[#334656] font-bold text-sm cursor-pointer"
-                  >
-                    先听内置故事
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setShowAiModal(false);
-                      setActiveTab('parent');
-                    }}
-                    className="btn-tactile px-5 py-2.5 rounded-full bg-[#248F5F] text-white font-bold text-sm cursor-pointer"
-                  >
-                    去家长中心配置
-                  </button>
-                </div>
-              </div>
-            ) : (
-              <form onSubmit={handleCreateAiStory} className="space-y-4">
-                <p className="text-[17px] text-[#526475]">
-                  输入宝宝今天想听的主题，AI 会自动把宝宝在汉字岛学过的字融入全新分支绘本里！
-                </p>
-                <div>
-                  <label className="block text-sm font-bold text-[#1F2D3A] mb-1.5">故事主题</label>
-                  <input
-                    type="text"
-                    value={aiTheme}
-                    onChange={(e) => setAiTheme(e.target.value)}
-                    placeholder="例如：小兔子绒绒坐着火车去拜访恐龙朋友"
-                    className="w-full px-4 py-3 rounded-2xl bg-white border border-[#D8CFC0] text-[17px] text-[#1F2D3A] focus:outline-none focus:border-[#248F5F]"
-                  />
-                </div>
-                {aiError && <p className="text-sm font-bold text-[#C94440]">{aiError}</p>}
-                <div className="flex justify-end gap-3 pt-2">
-                  <button
-                    type="button"
-                    onClick={() => setShowAiModal(false)}
-                    className="btn-tactile px-5 py-2.5 rounded-full bg-[#F3EFE6] text-[#334656] font-bold text-sm cursor-pointer"
-                  >
-                    取消
-                  </button>
-                  <button
-                    type="submit"
-                    disabled={aiLoading}
-                    className="btn-tactile inline-flex items-center gap-2 px-6 py-2.5 rounded-full bg-[#248F5F] text-white font-extrabold text-sm cursor-pointer disabled:opacity-60"
-                  >
-                    <Star className="w-4 h-4 fill-current" />
-                    <span>{aiLoading ? '魔法创作中...' : '生成专属绘本'}</span>
-                  </button>
-                </div>
-              </form>
-            )}
-          </div>
-        </div>
-      )}
     </div>
   );
 };

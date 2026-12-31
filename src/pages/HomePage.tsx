@@ -1,3 +1,7 @@
+import { lazyCourse } from '../utils/lazyCourse';
+import { totals } from '../data/courseIndex';
+import { planFor } from '../utils/learning';
+import { labels, skillName } from '../data/themes';
 import React from 'react';
 import {
   ArrowRight,
@@ -13,21 +17,38 @@ import {
   Volume2,
 } from 'lucide-react';
 import { useApp } from '../store/AppContext';
-import { HANZI_LIST } from '../data/hanziData';
-import { BUILTIN_STORIES } from '../data/storyData';
-import { ENGLISH_WORDS } from '../data/englishData';
-import { BALANCE_PROBLEMS, LOGIC_PROBLEMS, PATTERN_PROBLEMS } from '../data/mathData';
 import { getTodayLifeTask } from '../data/lifeTasksData';
-import { ENCYCLOPEDIA_ENTRIES } from '../data/encyclopediaData';
-import { BRICK_BLUEPRINTS } from '../data/brickBlueprintsData';
 import { playTap } from '../utils/sound';
 import { speakZh } from '../utils/speech';
 import { assetUrl } from '../utils/asset';
-import { IslandMap3D } from '../components/IslandMap3D';
+import { SceneBoundary, supports3D } from '../components/SceneBoundary';
+import { InteractiveIslandMap } from '../components/InteractiveIslandMap';
 import type { TabId } from '../types';
 
+const IslandMap3D = lazyCourse(() => import('../components/IslandMap3D').then(m => ({ default: m.IslandMap3D })));
+
+function IslandMap({ go }: { go: (tab: TabId) => void }) {
+  const [mode, setMode] = React.useState<'2d' | '3d' | 'failed'>('2d');
+  const open = () => setMode(supports3D() ? '3d' : 'failed');
+  const flatMap = <InteractiveIslandMap onEnterIsland={go} onExplore={open} />;
+  const fallback = (
+    <>
+      <p role="status" className="mb-2 text-sm text-center">3D 暂不可用，已切换到平面地图</p>
+      {flatMap}
+    </>
+  );
+  if (mode !== '3d') return mode === 'failed' ? fallback : flatMap;
+  return (
+    <SceneBoundary fallback={fallback} onFailure={() => setMode('failed')}>
+      <React.Suspense fallback={<InteractiveIslandMap onEnterIsland={go} />}>
+        <IslandMap3D onEnterIsland={go} onExit={failed => setMode(failed ? 'failed' : '2d')} />
+      </React.Suspense>
+    </SceneBoundary>
+  );
+}
+
 export const HomePage: React.FC = () => {
-  const { state, setActiveTab, claimDailyChest, completeTodayLifeTask } = useApp();
+  const { state, startPractice, setActiveTab, claimDailyChest, completeTodayLifeTask } = useApp();
 
   const todayLifeTask = getTodayLifeTask();
   const todayStr = (() => {
@@ -37,18 +58,18 @@ export const HomePage: React.FC = () => {
   const lifeTaskDone = (state.completedLifeTaskDates || []).includes(todayStr);
 
   const masteredHanzi = Object.values(state.hanziProgress).filter((h) => h.mastered).length;
-  const totalHanzi = HANZI_LIST.length;
+  const totalHanzi = totals.hanzi;
   const completedStories = state.completedStories.length;
-  const totalStories = BUILTIN_STORIES.length + state.aiStories.length;
+  const totalStories = totals.stories + state.aiStories.length;
   const learnedEnglish = state.learnedEnglishWords.length;
-  const totalMathCount =
-    BALANCE_PROBLEMS.length + PATTERN_PROBLEMS.length + LOGIC_PROBLEMS.length;
+  const totalMathCount = totals.math;
 
   const dueReviewCount = Object.values(state.hanziProgress).filter(
     (h) => h.mastered && h.nextReviewAt <= Date.now()
   ).length;
 
   const quest = state.dailyQuest;
+  const plan = planFor(state);
   const questDoneCount =
     (quest.hanziDone ? 1 : 0) + (quest.mathDone ? 1 : 0) + (quest.storyOrEnglishDone ? 1 : 0);
   const allQuestsReady = questDoneCount === 3 && !quest.chestClaimed;
@@ -59,10 +80,16 @@ export const HomePage: React.FC = () => {
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
+  const nextStation = plan.steps.find(step => !step.done);
+  function adventureLabel() {
+    if (plan.reviews.length) return '先复习 ' + plan.reviews.length + ' 题';
+    if (!nextStation) return allQuestsReady ? '领取今日宝箱' : '去萌宠小屋奖励绒绒';
+    return questDoneCount ? '继续练习 · ' + labels[nextStation.subject] : '开启今天的岛屿探险';
+  }
+
   const startNextAdventure = () => {
-    if (!quest.hanziDone) go('hanzi');
-    else if (!quest.mathDone) go('math');
-    else if (!quest.storyOrEnglishDone) go('story');
+    if (plan.ids.length) startPractice(plan.ids);
+    else if (allQuestsReady) handleOpenChest();
     else go('pet');
   };
 
@@ -91,7 +118,8 @@ export const HomePage: React.FC = () => {
               <span className="inline-block">边玩边学上小学</span>
             </h1>
             <p className="mt-4 text-[17px] sm:text-lg text-[#3D5266] max-w-2xl mx-auto text-balance">
-              认汉字、听互动绘本、玩自然拼读、奥数数独与 3D 积木搭建，每天十几分钟，快乐点亮幼小衔接新本领。
+              今天一起探索「{plan.theme.word}」！{plan.reviews.length>0 && '先温习，再出发。'}
+              {plan.steps.map(s=>skillName(s.subject,s.level,plan.theme.id)).join(' · ')}
             </p>
             <div className="mt-6 flex justify-center">
               <button
@@ -101,7 +129,7 @@ export const HomePage: React.FC = () => {
               >
                 <Sparkles className="w-5 h-5" />
                 <span>
-                  {questDoneCount < 3 ? '开启今天的岛屿探险' : '去萌宠小屋奖励绒绒'}
+                  {adventureLabel()}
                 </span>
                 <ArrowRight className="w-5 h-5" />
               </button>
@@ -109,7 +137,7 @@ export const HomePage: React.FC = () => {
           </div>
 
           {/* Interactive 3D Floating Fantasy Island Diorama (with 2D fallback) */}
-          <IslandMap3D onEnterIsland={go} />
+          <IslandMap go={go} />
         </div>
       </section>
 
@@ -120,7 +148,7 @@ export const HomePage: React.FC = () => {
             <div>
               <h2 className="text-2xl font-extrabold text-[#1F2D3A]">今日奇幻大冒险</h2>
               <p className="text-sm sm:text-base text-[#526475] mt-0.5">
-                跟着绒绒完成 3 个小关卡，点亮神秘星星大宝箱！（今日进度 {questDoneCount} / 3）
+                跟着主题完成三站，也可以在各岛认写汉字、玩数学、听完故事或答对英语听力题。（今日进度 {questDoneCount} / 3）
               </p>
             </div>
 
@@ -141,34 +169,27 @@ export const HomePage: React.FC = () => {
             ) : null}
           </div>
 
+          {plan.pending.length > 0 && (
+            <div className="flex flex-wrap items-center gap-3 mb-4">
+              <button
+                className="rounded-full bg-amber-100 text-amber-950 font-bold px-4 py-3"
+                onClick={() => startPractice(plan.pending)}
+              >
+                错题再练 · {plan.pending.length} 题
+              </button>
+              <span>今天可订正，隔天独立答对后移出清单。已到期 {plan.due.length} 题。</span>
+            </div>
+          )}
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-3.5">
-            {[
-              {
-                done: quest.hanziDone,
-                emoji: '✏️',
-                title: '第 1 站 · 认写 1 个汉字',
-                desc: '去汉字岛点亮一个字宝宝',
-                tab: 'hanzi' as TabId,
-              },
-              {
-                done: quest.mathDone,
-                emoji: '🧩',
-                title: '第 2 站 · 玩 1 关数独或奥数',
-                desc: '开动小脑筋解开趣味谜题',
-                tab: 'math' as TabId,
-              },
-              {
-                done: quest.storyOrEnglishDone,
-                emoji: '📖',
-                title: '第 3 站 · 听故事或玩英语',
-                desc: '听一本有声绘本或点亮英语词',
-                tab: 'story' as TabId,
-              },
-            ].map((step) => (
+            {plan.steps.map(({id,subject,level,done},i) => ({
+              id, done, emoji: {hanzi:'✏️',math:'🧩',english:'📖'}[subject],
+              title: '第 ' + (i+1) + ' 站 · ' + labels[subject],
+              desc: skillName(subject,level,plan.theme.id),
+            })).map((step) => (
               <button
                 key={step.title}
                 type="button"
-                onClick={() => go(step.tab)}
+                onClick={() => startPractice([step.id])}
                 className={`btn-tactile p-4 rounded-2xl border-2 text-left flex items-center gap-3.5 cursor-pointer ${
                   step.done
                     ? 'bg-[#ECF9F2] border-[#248F5F]'
@@ -199,7 +220,7 @@ export const HomePage: React.FC = () => {
           <div className="flex items-start gap-3.5">
             <div className="relative w-14 h-14 rounded-2xl bg-white border-2 border-[#F5D3A0] overflow-hidden shrink-0 shadow-xs">
               <img
-                src={assetUrl('/images/family-duo.jpg')}
+                src={assetUrl('/images/family-duo.webp')}
                 alt="父子生活小侦探"
                 className="w-full h-full object-cover"
               />
@@ -272,7 +293,7 @@ export const HomePage: React.FC = () => {
                   <Sparkles className="w-6 h-6" />
                 </span>
                 <span className="text-sm font-bold text-[#B85408] tabular-nums">
-                  已学会 {masteredHanzi} / {totalHanzi} 字
+                  已通关 {masteredHanzi} / {totalHanzi} 字
                 </span>
               </div>
               <h3 className="mt-5 text-2xl font-extrabold text-[#1F2D3A]">趣味汉字岛</h3>
@@ -324,7 +345,7 @@ export const HomePage: React.FC = () => {
                   <Blocks className="w-6 h-6" />
                 </span>
                 <span className="text-sm font-bold text-[#C2410C] tabular-nums">
-                  已搭 {(state.completedBlueprints || []).length} / {BRICK_BLUEPRINTS.length} 款模型
+                  已搭 {(state.completedBlueprints || []).length} / {totals.blueprints} 款模型
                 </span>
               </div>
               <h3 className="mt-5 text-2xl font-extrabold text-[#1F2D3A]">积木工坊岛</h3>
@@ -350,7 +371,7 @@ export const HomePage: React.FC = () => {
                   <Compass className="w-6 h-6" />
                 </span>
                 <span className="text-sm font-bold text-[#1E40AF] tabular-nums">
-                  {(state.learnedEncyclopediaIds || []).length} / {ENCYCLOPEDIA_ENTRIES.length} 词条
+                  {(state.learnedEncyclopediaIds || []).length} / {totals.encyclopedia} 词条
                 </span>
               </div>
               <h3 className="mt-5 text-2xl font-extrabold text-[#1F2D3A]">奇幻百科馆</h3>
@@ -402,7 +423,7 @@ export const HomePage: React.FC = () => {
                   <Globe className="w-6 h-6" />
                 </span>
                 <span className="text-sm font-bold text-[#1D5B99] tabular-nums">
-                  {learnedEnglish} / {ENGLISH_WORDS.length} 词
+                  已接触 {learnedEnglish} / {totals.english} 词
                 </span>
               </div>
               <h3 className="mt-5 text-2xl font-extrabold text-[#1F2D3A]">快乐英语角</h3>

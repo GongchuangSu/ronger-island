@@ -39,7 +39,7 @@ export const RongrongGuide: React.FC<RongrongGuideProps> = ({
         }`}
       >
         <img
-          src={assetUrl('/images/mascot-bunny.jpg')}
+          src={assetUrl('/images/mascot-bunny.webp')}
           alt="小兔子绒绒"
           className="w-full h-full object-cover"
         />

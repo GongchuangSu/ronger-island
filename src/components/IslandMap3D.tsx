@@ -1,3 +1,9 @@
+import { isPaused } from '../utils/activity';
+import { useOnPause } from '../utils/useOnPause';
+import { totals } from '../data/courseIndex';
+import { loadExtra } from '../store/backup';
+import { keys, persist } from '../store/storage';
+import { deviceProfile, pixelRatio, runScene } from '../utils/sceneLoop';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
@@ -26,12 +32,6 @@ import {
 } from 'lucide-react';
 import type { TabId } from '../types';
 import { useApp } from '../store/AppContext';
-import { HANZI_LIST } from '../data/hanziData';
-import { BUILTIN_STORIES } from '../data/storyData';
-import { ENGLISH_WORDS } from '../data/englishData';
-import { ENCYCLOPEDIA_ENTRIES } from '../data/encyclopediaData';
-import { BRICK_BLUEPRINTS } from '../data/brickBlueprintsData';
-import { BALANCE_PROBLEMS, LOGIC_PROBLEMS, PATTERN_PROBLEMS } from '../data/mathData';
 import {
   ARCHIPELAGO_ISLANDS,
   BLOCK_GRID,
@@ -52,7 +52,6 @@ import { buildArchipelagoWorld } from '../utils/islandWorldBuilder';
 import { assetUrl } from '../utils/asset';
 import { playCelebration, playSuccess, playTap, playTryAgain } from '../utils/sound';
 import { speakEn, speakZh } from '../utils/speech';
-import { InteractiveIslandMap } from './InteractiveIslandMap';
 
 interface LandmarkDef {
   id: TabId;
@@ -71,40 +70,13 @@ interface LandmarkDef {
 }
 
 interface IslandMap3DProps {
+  onExit: (failed: boolean) => void;
   onEnterIsland: (tab: TabId) => void;
 }
 
-const BUILDER_STORAGE_KEY = 'ronger_island_builder_v1';
 
-function isWebGLAvailable(): boolean {
-  try {
-    const canvas = document.createElement('canvas');
-    return Boolean(
-      window.WebGLRenderingContext && (canvas.getContext('webgl2') || canvas.getContext('webgl'))
-    );
-  } catch {
-    return false;
-  }
-}
-
-function loadBuilderData(): { blocks: PlacedBlock[]; stock: number } {
-  try {
-    const raw = localStorage.getItem(BUILDER_STORAGE_KEY);
-    if (!raw) return { blocks: [], stock: 8 };
-    const parsed = JSON.parse(raw) as { blocks?: PlacedBlock[]; stock?: number };
-    const blocks = Array.isArray(parsed.blocks) ? parsed.blocks.slice(0, 120) : [];
-    const stock =
-      typeof parsed.stock === 'number' && Number.isFinite(parsed.stock) ? Math.max(0, parsed.stock) : 8;
-    return { blocks, stock };
-  } catch {
-    return { blocks: [], stock: 8 };
-  }
-}
-
-export const IslandMap3D: React.FC<IslandMap3DProps> = ({ onEnterIsland }) => {
+export const IslandMap3D: React.FC<IslandMap3DProps> = ({ onEnterIsland, onExit }) => {
   const { state, awardStars, setImmersiveMode } = useApp();
-  const [webglOk] = useState<boolean>(() => isWebGLAvailable());
-  const [viewMode, setViewMode] = useState<'3d' | '2d'>('3d');
   const [walkMode, setWalkMode] = useState(false);
   const [sprintMode, setSprintMode] = useState(false);
   const [nearbyLandmarkId, setNearbyLandmarkId] = useState<TabId | null>(null);
@@ -124,8 +96,9 @@ export const IslandMap3D: React.FC<IslandMap3DProps> = ({ onEnterIsland }) => {
   // WildBlocks-inspired Learning-to-Build State
   const [buildMode, setBuildMode] = useState(false);
   const [selectedBlockType, setSelectedBlockType] = useState<BlockTypeId>('wood');
-  const [placedBlocks, setPlacedBlocks] = useState<PlacedBlock[]>(() => loadBuilderData().blocks);
-  const [blockStock, setBlockStock] = useState<number>(() => loadBuilderData().stock);
+  const [initialBuild] = useState(() => loadExtra('builder', { blocks: [], stock: 8 }));
+  const [placedBlocks, setPlacedBlocks] = useState<PlacedBlock[]>(initialBuild.blocks);
+  const [blockStock, setBlockStock] = useState(initialBuild.stock);
   const [openedChestFlags, setOpenedChestFlags] = useState<boolean[]>(() =>
     CHEST_COORDS.map(() => false)
   );
@@ -140,29 +113,22 @@ export const IslandMap3D: React.FC<IslandMap3DProps> = ({ onEnterIsland }) => {
   const openedChestCount = openedChestFlags.filter(Boolean).length;
 
   useEffect(() => {
-    try {
-      localStorage.setItem(
-        BUILDER_STORAGE_KEY,
-        JSON.stringify({ blocks: placedBlocks, stock: blockStock })
-      );
-    } catch {
-      // ignore quota errors
-    }
+    persist(keys.builder, { blocks: placedBlocks, stock: blockStock });
   }, [placedBlocks, blockStock]);
 
   const masteredHanzi = Object.values(state.hanziProgress).filter((h) => h.mastered).length;
-  const totalStories = BUILTIN_STORIES.length + state.aiStories.length;
-  const totalMath = BALANCE_PROBLEMS.length + PATTERN_PROBLEMS.length + LOGIC_PROBLEMS.length;
+  const totalStories = totals.stories + state.aiStories.length;
+  const totalMath = totals.math;
   const quest = state.dailyQuest;
 
   const landmarks: LandmarkDef[] = useMemo(() => {
     const progressByTab: Record<TabId, { progressText: string; isQuestTarget: boolean }> = {
       hanzi: {
-        progressText: `${masteredHanzi}/${HANZI_LIST.length} 字`,
+        progressText: `${masteredHanzi}/${totals.hanzi} 字`,
         isQuestTarget: !quest.hanziDone,
       },
       encyclopedia: {
-        progressText: `${(state.learnedEncyclopediaIds || []).length}/${ENCYCLOPEDIA_ENTRIES.length} 词条`,
+        progressText: `${(state.learnedEncyclopediaIds || []).length}/${totals.encyclopedia} 词条`,
         isQuestTarget: false,
       },
       story: {
@@ -178,14 +144,15 @@ export const IslandMap3D: React.FC<IslandMap3DProps> = ({ onEnterIsland }) => {
         isQuestTarget: false,
       },
       english: {
-        progressText: `${state.learnedEnglishWords.length}/${ENGLISH_WORDS.length} 词`,
+        progressText: `${state.learnedEnglishWords.length}/${totals.english} 词`,
         isQuestTarget: false,
       },
       blocks: {
-        progressText: `${(state.completedBlueprints || []).length}/${BRICK_BLUEPRINTS.length} 模型`,
+        progressText: `${(state.completedBlueprints || []).length}/${totals.blueprints} 模型`,
         isQuestTarget: false,
       },
       home: { progressText: '', isQuestTarget: false },
+      practice: { progressText: '', isQuestTarget: false },
       parent: { progressText: '', isQuestTarget: false },
     };
 
@@ -247,6 +214,13 @@ export const IslandMap3D: React.FC<IslandMap3DProps> = ({ onEnterIsland }) => {
   const selectedIdRef = useRef(selectedId);
   const nearbyIdRef = useRef<TabId | null>(null);
   const joyVecRef = useRef<{ x: number; y: number }>({ x: 0, y: 0 });
+  useOnPause(() => {
+    keysRef.current.clear();
+    joyCenterRef.current = null;
+    joyVecRef.current = {x:0,y:0};
+    setJoyKnob({x:0,y:0});
+    setIsFlying(false);
+  });
   const keysRef = useRef<Set<string>>(new Set());
   const walkTargetRef = useRef<THREE.Vector3 | null>(null);
   const walkWaypointsRef = useRef<THREE.Vector3[]>([]);
@@ -364,6 +338,7 @@ export const IslandMap3D: React.FC<IslandMap3DProps> = ({ onEnterIsland }) => {
   // Keyboard controls (WASD / Arrows / Space / Shift)
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
+      if (isPaused()) return;
       if (!walkModeRef.current) return;
       const k = e.key.toLowerCase();
       if (['w', 'a', 's', 'd', 'arrowup', 'arrowdown', 'arrowleft', 'arrowright', ' '].includes(k)) {
@@ -675,7 +650,6 @@ export const IslandMap3D: React.FC<IslandMap3DProps> = ({ onEnterIsland }) => {
 
   // --- Three.js Scene Lifecycle ---
   useEffect(() => {
-    if (!webglOk || viewMode !== '3d') return;
     const container = mountRef.current;
     if (!container) return;
 
@@ -692,11 +666,20 @@ export const IslandMap3D: React.FC<IslandMap3DProps> = ({ onEnterIsland }) => {
       camera.position.set(0, 41, 52);
     }
 
-    const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
-    renderer.setSize(width, height);
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+    const profile = deviceProfile();
+    const renderer = new THREE.WebGLRenderer({ antialias: true });
+    let cw = width, ch = height;
+    function resizeRenderer(w: number, h: number) {
+      cw = w;
+      ch = h;
+      const ratio = pixelRatio(w, h, window.devicePixelRatio, profile);
+      renderer.setDrawingBufferSize(w, h, ratio);
+      renderer.domElement.style.width = w + 'px';
+      renderer.domElement.style.height = h + 'px';
+    }
+    resizeRenderer(width, height);
     renderer.shadowMap.enabled = true;
-    renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    renderer.shadowMap.type = THREE.PCFShadowMap;
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
     renderer.toneMappingExposure = 1.1;
     container.innerHTML = '';
@@ -719,7 +702,7 @@ export const IslandMap3D: React.FC<IslandMap3DProps> = ({ onEnterIsland }) => {
     controls.addEventListener('start', onControlStart);
 
     // Build the 6-Island 3D Archipelago with Cross-Sea Bridges & Amphibious Sailboat!
-    const world = buildArchipelagoWorld(scene, openedChestFlagsRef.current, placedBlocksRef.current);
+    const world = buildArchipelagoWorld(scene, openedChestFlagsRef.current, placedBlocksRef.current, profile.shadowSize);
     spawnBurstRef.current = world.spawnBurst;
     syncBlocksMeshRef.current = world.rebuildPlacedBlocks;
 
@@ -979,21 +962,18 @@ export const IslandMap3D: React.FC<IslandMap3DProps> = ({ onEnterIsland }) => {
       camera.aspect = asp;
       camera.fov = asp < 0.85 ? 58 : 44;
       camera.updateProjectionMatrix();
-      renderer.setSize(w, h);
+      resizeRenderer(w, h);
     };
     const resizeObs = new ResizeObserver(onResize);
     resizeObs.observe(container);
 
-    // --- 60fps Animation Loop ---
-    const clock = new THREE.Clock();
+    // Animation loop
     const projVec = new THREE.Vector3();
+    const followCamPos = new THREE.Vector3();
+    const followTarget = new THREE.Vector3();
     let dustTimer = 0;
-    let rafId = 0;
 
-    const animate = () => {
-      rafId = requestAnimationFrame(animate);
-      const dt = Math.min(clock.getDelta(), 0.05);
-      const t = clock.getElapsedTime();
+    const animate = (dt: number, t: number) => {
 
       boostWindmillRef.current = Math.max(0, boostWindmillRef.current - dt * 0.45);
       boostBalloonRef.current = Math.max(0, boostBalloonRef.current - dt * 0.5);
@@ -1232,12 +1212,12 @@ export const IslandMap3D: React.FC<IslandMap3DProps> = ({ onEnterIsland }) => {
 
         // Smooth Third-Person Follow Camera (slightly elevated when sailing for panoramic sea views!)
         const zFactor = walkZoomRef.current * (sailingNow ? 1.12 : 1.0);
-        const followCamPos = new THREE.Vector3(
+        followCamPos.set(
           world.playerGroup.position.x,
           world.playerGroup.position.y + 5.1 * zFactor,
           world.playerGroup.position.z + 6.2 * zFactor
         );
-        const followTarget = new THREE.Vector3(
+        followTarget.set(
           world.playerGroup.position.x,
           world.playerGroup.position.y + 0.65,
           world.playerGroup.position.z - 1.35
@@ -1247,10 +1227,10 @@ export const IslandMap3D: React.FC<IslandMap3DProps> = ({ onEnterIsland }) => {
       } else if (isFlyingRef.current) {
         const angle = t * 0.28;
         camera.position.lerp(
-          new THREE.Vector3(Math.sin(angle) * 38, 22 + Math.sin(t * 0.6) * 2.5, Math.cos(angle) * 38 - 3.5),
+          followCamPos.set(Math.sin(angle) * 38, 22 + Math.sin(t * 0.6) * 2.5, Math.cos(angle) * 38 - 3.5),
           dt * 2.2
         );
-        controls.target.lerp(new THREE.Vector3(0, 0.5, -3.5), dt * 3);
+        controls.target.lerp(followTarget.set(0, 0.5, -3.5), dt * 3);
       } else if (cameraGoalRef.current) {
         camera.position.lerp(cameraGoalRef.current.pos, dt * 3.8);
         controls.target.lerp(cameraGoalRef.current.target, dt * 4.2);
@@ -1274,12 +1254,10 @@ export const IslandMap3D: React.FC<IslandMap3DProps> = ({ onEnterIsland }) => {
         cheerSpin: cheerSpinRef.current,
       });
 
-      controls.update();
+      controls.update(dt);
       renderer.render(scene, camera);
 
       // Project 3D Landmark Labels (clipped away from HUD & 6-Island Archipelago Mini-Map Radar)
-      const cw = renderer.domElement.clientWidth;
-      const ch = renderer.domElement.clientHeight;
       const minTopY = inWalk ? 78 : 54;
       landmarks.forEach((lm) => {
         const el = labelRefs.current[lm.id];
@@ -1316,10 +1294,10 @@ export const IslandMap3D: React.FC<IslandMap3DProps> = ({ onEnterIsland }) => {
       }
     };
 
-    animate();
+    const stopScene = runScene(renderer.domElement, animate, () => onExit(true), profile.fps);
 
     return () => {
-      cancelAnimationFrame(rafId);
+      stopScene();
       resizeObs.disconnect();
       controls.removeEventListener('start', onControlStart);
       renderer.domElement.removeEventListener('pointerdown', onPointerDown);
@@ -1329,35 +1307,18 @@ export const IslandMap3D: React.FC<IslandMap3DProps> = ({ onEnterIsland }) => {
       renderer.domElement.removeEventListener('touchend', onTouchEnd);
       renderer.domElement.removeEventListener('touchcancel', onTouchEnd);
       renderer.domElement.removeEventListener('wheel', onWheel);
+      spawnBurstRef.current = null;
+      setTargetRingRef.current = null;
+      syncBlocksMeshRef.current = null;
+      openChestVisualRef.current = null;
       world.dispose();
       controls.dispose();
       renderer.dispose();
+      renderer.forceContextLoss();
+      renderer.domElement.remove();
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [webglOk, viewMode]);
-
-  if (!webglOk || viewMode === '2d') {
-    return (
-      <div className="space-y-2">
-        {webglOk && (
-          <div className="flex justify-end">
-            <button
-              type="button"
-              onClick={() => {
-                playTap();
-                setViewMode('3d');
-              }}
-              className="btn-tactile inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full bg-[#248F5F] text-white text-xs font-extrabold shadow-xs cursor-pointer"
-            >
-              <Compass className="w-3.5 h-3.5" />
-              切换回 3D 立体奇幻岛
-            </button>
-          </div>
-        )}
-        <InteractiveIslandMap onEnterIsland={onEnterIsland} />
-      </div>
-    );
-  }
+  }, []);
 
   const nearbyLandmark = nearbyLandmarkId
     ? landmarks.find((l) => l.id === nearbyLandmarkId) || null
@@ -1447,7 +1408,7 @@ export const IslandMap3D: React.FC<IslandMap3DProps> = ({ onEnterIsland }) => {
                 type="button"
                 onClick={() => {
                   playTap();
-                  setViewMode('2d');
+                  onExit(false);
                 }}
                 title="切换 2D 手绘地图"
                 className="btn-tactile inline-flex items-center gap-1 px-2.5 py-1.5 rounded-full bg-[#FFFDF7]/92 text-[#526475] border border-[#E6DFD1] text-[11px] font-extrabold shadow-sm cursor-pointer"
@@ -1955,7 +1916,7 @@ export const IslandMap3D: React.FC<IslandMap3DProps> = ({ onEnterIsland }) => {
         >
           <div className="w-10 h-10 sm:w-12 sm:h-12 rounded-full overflow-hidden border-[2.5px] border-white shadow-lg ring-2 ring-[#E06D14] bg-[#FFF4E4]">
             <img
-              src={assetUrl('/images/mascot-bunny.jpg')}
+              src={assetUrl('/images/mascot-bunny.webp')}
               alt="小兔子绒绒位置"
               className="w-full h-full object-cover"
             />

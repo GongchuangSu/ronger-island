@@ -1,5 +1,6 @@
 export type TabId =
   | 'home'
+  | 'practice'
   | 'hanzi'
   | 'story'
   | 'english'
@@ -36,6 +37,7 @@ export interface HanziProgress {
   mastered: boolean;
   stars: number; // 1-3
   practiceCount: number;
+  reviewStage?: number;
   lastPracticedAt: number;
   nextReviewAt: number; // Spaced repetition timestamp
 }
@@ -135,16 +137,22 @@ export interface AiConfig {
 }
 
 export interface AppSettings {
+  age?: 5 | 6 | 7;
+  adaptive?: boolean;
   speechRate: number; // 0.75 (slow) | 0.92 (normal)
   soundEnabled: boolean;
   bgmEnabled: boolean;
   showPinyin: boolean;
+  restMinutes?: 0 | 5 | 10;
+  flatMode?: boolean;
   eyeCareMinutes: number; // 0 (off) | 15 | 20 | 30
   childName: string;
   ai: AiConfig;
 }
 
 export interface DailyQuestState {
+  hints?: string[];
+  assisted?: string[];
   date: string; // YYYY-MM-DD
   hanziDone: boolean;
   mathDone: boolean;
@@ -169,6 +177,7 @@ export interface PetState {
 }
 
 export interface PersistedState {
+  learning?: import('./utils/learning').LearningLog;
   stars: number;
   hanziProgress: Record<string, HanziProgress>;
   completedStories: string[];

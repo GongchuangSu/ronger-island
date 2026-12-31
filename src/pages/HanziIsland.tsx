@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { ArrowLeft, ArrowRight, CheckCircle2, RefreshCw, Sparkles, Star, Volume2 } from 'lucide-react';
 import { HANZI_ISLANDS, HANZI_LIST } from '../data/hanziData';
 import { useApp } from '../store/AppContext';
@@ -60,7 +60,7 @@ function buildWordConnectRound(): WordTile[] {
 }
 
 export const HanziIsland: React.FC = () => {
-  const { state, recordHanziMastery, awardStars, setImmersiveMode, triggerConfetti } = useApp();
+  const { state, recordAnswer, recordHanziMastery, recordReview, awardStars, setImmersiveMode, triggerConfetti } = useApp();
   const [selectedIslandId, setSelectedIslandId] = useState<string>(HANZI_ISLANDS[0].id);
   const [activeChar, setActiveChar] = useState<HanziItem | null>(null);
   const [step, setStep] = useState<LessonStep>('explore');
@@ -104,23 +104,37 @@ export const HanziIsland: React.FC = () => {
     [selectedIslandId]
   );
 
-  const reviewQueue = useMemo(() => {
-    const mastered = HANZI_LIST.filter((c) => state.hanziProgress[c.char]?.mastered);
-    const due = mastered.filter((c) => (state.hanziProgress[c.char]?.nextReviewAt || 0) <= Date.now());
-    return due.length > 0 ? due : mastered.slice(0, 6);
-  }, [state.hanziProgress]);
+  const mastered = HANZI_LIST.filter((c) => state.hanziProgress[c.char]?.mastered);
+  const now = Date.now();
+  const due = mastered.filter((c) => (state.hanziProgress[c.char].nextReviewAt ?? 0) <= now);
+  const [round, setRound] = useState<{ queue: HanziItem[]; scheduled: boolean }>({ queue: [], scheduled: false });
+  const firstTry = useRef(true);
+  const [reviewSolved, setReviewSolved] = useState(false);
+  const reviewTimer = useRef<number | null>(null);
+  useEffect(() => () => {
+    if (reviewTimer.current !== null) window.clearTimeout(reviewTimer.current);
+  }, []);
 
+  const exitReview = () => {
+    if (reviewTimer.current !== null) window.clearTimeout(reviewTimer.current);
+    reviewTimer.current = null;
+    setReviewMode(false);
+  };
+
+  const [attempt, setAttempt] = useState(0);
   const listenOptions = useMemo(() => {
     if (!activeChar) return [];
     const others = shuffle(HANZI_LIST.filter((c) => c.char !== activeChar.char)).slice(0, 3);
     return shuffle([activeChar, ...others]);
-  }, [activeChar, step]);
+  }, [activeChar, step, attempt]);
 
   const matchOptions = useMemo(() => {
     if (!activeChar) return [];
-    const others = shuffle(HANZI_LIST.filter((c) => c.char !== activeChar.char)).slice(0, 2);
+    const others = shuffle(HANZI_LIST.filter(c => c.char !== activeChar.char &&
+      c.visualEmoji !== activeChar.visualEmoji && !c.meaning.includes(activeChar.char) &&
+      !c.words[0].includes(activeChar.char))).slice(0, 2);
     return shuffle([activeChar, ...others]);
-  }, [activeChar, step]);
+  }, [activeChar, step, attempt]);
 
   const openLesson = (item: HanziItem) => {
     playTap();
@@ -135,6 +149,7 @@ export const HanziIsland: React.FC = () => {
   };
 
   const goToStep = (next: LessonStep) => {
+    if (next === step) setAttempt((n) => n + 1);
     playTap();
     setStep(next);
     if (!activeChar) return;
@@ -147,18 +162,17 @@ export const HanziIsland: React.FC = () => {
       setWrongMatch(null);
       speakZh(`帮「${activeChar.char}」字找到它的好朋友图片吧！`);
     } else if (next === 'write') {
-      setWriteDone(false);
       speakZh(`现在来写一写「${activeChar.char}」字，先看绒绒写一遍哦。`);
     }
   };
 
   const handleListenPick = (picked: HanziItem) => {
     if (!activeChar || listenSolved) return;
+    recordAnswer('listen:' + activeChar.char, picked.char === activeChar.char);
     if (picked.char === activeChar.char) {
       playSuccess();
       triggerConfetti();
       setListenSolved(true);
-      setWrongChoice(null);
       speakZh(`啵！答对啦！这就是「${activeChar.char}」，${activeChar.words[0]}！`);
     } else {
       playTryAgain();
@@ -169,10 +183,10 @@ export const HanziIsland: React.FC = () => {
 
   const handleMatchPick = (picked: HanziItem) => {
     if (!activeChar || matchSolved) return;
+    recordAnswer('match:' + activeChar.char, picked.char === activeChar.char);
     if (picked.char === activeChar.char) {
       playSuccess();
       setMatchSolved(true);
-      setWrongMatch(null);
       speakZh(`太棒了！「${activeChar.char}」就是${activeChar.meaning}！`);
     } else {
       playTryAgain();
@@ -181,24 +195,33 @@ export const HanziIsland: React.FC = () => {
     }
   };
 
+  const needsListen = !listenSolved || !!wrongChoice;
+  const needsMatch = !matchSolved || !!wrongMatch;
   const finishLesson = () => {
-    if (!activeChar) return;
-    recordHanziMastery(activeChar.char, 3);
+    if (!activeChar || step !== 'write') return;
+    if (needsListen) return goToStep('listen');
+    if (needsMatch) return goToStep('match');
+    if (!writeDone) return;
+    recordHanziMastery(activeChar.char);
     playCelebration();
     setStep('done');
   };
 
   const startReviewGame = () => {
-    if (reviewQueue.length === 0) return;
+    const queue = due.length ? due : shuffle(mastered).slice(0, 6);
+    if (!queue.length) return;
+    firstTry.current = true;
+    setRound({ queue, scheduled: due.length > 0 });
+    setReviewSolved(false);
     playTap();
     setReviewMode(true);
     setReviewIndex(0);
     setReviewFeedback('');
-    const first = reviewQueue[0];
+    const first = queue[0];
     speakZh(`复习泡泡来啦！找一找「${first.char}」在哪里，${first.words[0]}的${first.char}。`);
   };
 
-  const currentReviewTarget = reviewQueue[reviewIndex];
+  const currentReviewTarget = round.queue[reviewIndex];
   const reviewOptions = useMemo(() => {
     if (!currentReviewTarget) return [];
     const others = shuffle(HANZI_LIST.filter((c) => c.char !== currentReviewTarget.char)).slice(0, 3);
@@ -206,25 +229,32 @@ export const HanziIsland: React.FC = () => {
   }, [currentReviewTarget, reviewIndex]);
 
   const handleReviewPick = (picked: HanziItem) => {
-    if (!currentReviewTarget) return;
+    if (!currentReviewTarget || reviewTimer.current !== null) return;
+    recordAnswer('listen:' + currentReviewTarget.char, picked.char === currentReviewTarget.char);
     if (picked.char === currentReviewTarget.char) {
       playSuccess();
-      setReviewFeedback(`太厉害了！你一眼就认出了「${picked.char}」！`);
+      setReviewSolved(true);
+      const final = reviewIndex + 1 === round.queue.length;
+      if (round.scheduled) recordReview(picked.char, firstTry.current, final);
+      setReviewFeedback(final && !round.scheduled ? '自由练习完成啦！' : `答对啦！就是「${picked.char}」！`);
       speakZh(`答对啦！就是${picked.char}！`);
-      window.setTimeout(() => {
-        if (reviewIndex + 1 < reviewQueue.length) {
+      reviewTimer.current = window.setTimeout(() => {
+        reviewTimer.current = null;
+        setReviewSolved(false);
+        if (reviewIndex + 1 < round.queue.length) {
           const nextIdx = reviewIndex + 1;
+          firstTry.current = true;
           setReviewIndex(nextIdx);
           setReviewFeedback('');
-          const nextChar = reviewQueue[nextIdx];
+          const nextChar = round.queue[nextIdx];
           speakZh(`下一个，找一找「${nextChar.char}」，${nextChar.words[0]}的${nextChar.char}。`);
         } else {
-          awardStars(4, '完成全部复习泡泡挑战！');
           setReviewMode(false);
         }
       }, 950);
     } else {
       playTryAgain();
+      firstTry.current = false;
       setReviewFeedback(`这是「${picked.char}」哦，再听听语音找「${currentReviewTarget.char}」吧！`);
       speakZh(`这是${picked.char}，再找找${currentReviewTarget.char}`);
     }
@@ -349,7 +379,7 @@ export const HanziIsland: React.FC = () => {
       <div className="max-w-3xl mx-auto px-4 sm:px-6 pt-6 pb-28">
         <button
           type="button"
-          onClick={() => setReviewMode(false)}
+          onClick={exitReview}
           className="btn-tactile inline-flex items-center gap-2 text-sm font-bold text-[#526475] hover:text-[#1F2D3A] cursor-pointer mb-5"
         >
           <ArrowLeft className="w-4 h-4" />
@@ -358,7 +388,7 @@ export const HanziIsland: React.FC = () => {
 
         <div className="bg-white rounded-[2rem] p-6 sm:p-8 border border-[#E6DFD1] shadow-sm text-center">
           <p className="text-sm font-bold text-[#248F5F] tabular-nums">
-            复习进度 {reviewIndex + 1} / {reviewQueue.length}
+            {round.scheduled ? '复习进度' : '自由练习'} {reviewIndex + 1} / {round.queue.length}
           </p>
           <h2 className="mt-2 text-2xl font-extrabold text-[#1F2D3A]">听声音，点出正确的汉字泡泡</h2>
 
@@ -378,6 +408,7 @@ export const HanziIsland: React.FC = () => {
               <button
                 key={opt.char}
                 type="button"
+                disabled={reviewSolved}
                 onClick={() => handleReviewPick(opt)}
                 className="btn-tactile py-8 rounded-3xl bg-[#FFFDF7] hover:bg-[#ECF9F2] border-2 border-[#E6DFD1] hover:border-[#248F5F] font-hanzi text-6xl font-bold text-[#1F2D3A] cursor-pointer"
               >
@@ -537,7 +568,7 @@ export const HanziIsland: React.FC = () => {
                       ? `啵！戳破魔法泡泡啦！这就是「${activeChar.char}」！`
                       : wrongChoice
                         ? `没关系，点我再听一遍读音，找到「${activeChar.words[0]}」的那个字！`
-                        : `听绒绒读音，戳破藏着「${activeChar.words[0]}」字宝宝的魔法泡泡！`
+                        : `听绒绒读音，点出你听到的字！`
                   }
                   speakText={`${activeChar.char}，${activeChar.words[0]}的${activeChar.char}`}
                 />
@@ -576,10 +607,10 @@ export const HanziIsland: React.FC = () => {
                 {listenSolved && (
                   <button
                     type="button"
-                    onClick={() => goToStep('match')}
+                    onClick={() => goToStep(wrongChoice ? 'listen' : 'match')}
                     className="btn-tactile inline-flex items-center gap-2 px-8 py-3.5 rounded-full bg-[#248F5F] text-white font-extrabold text-[17px] cursor-pointer animate-pop-in"
                   >
-                    <span>太棒了！下一关配对</span>
+                    <span>{wrongChoice ? '再听一次，独立找出汉字' : '太棒了！下一关配对'}</span>
                     <ArrowRight className="w-5 h-5" />
                   </button>
                 )}
@@ -614,10 +645,10 @@ export const HanziIsland: React.FC = () => {
                     >
                       <span className="text-6xl">{opt.visualEmoji}</span>
                       <span className="text-[17px] font-extrabold text-[#1F2D3A]">
-                        <PinyinText text={opt.meaning} />
+                        <PinyinText text={opt.meaning.replaceAll(opt.char,'□')} />
                       </span>
                       <span className="text-sm font-semibold text-[#526475]">
-                        <PinyinText text={opt.words[0]} />
+                        <PinyinText text={opt.words[0].replaceAll(opt.char,'□')} />
                       </span>
                     </button>
                   );
@@ -628,10 +659,10 @@ export const HanziIsland: React.FC = () => {
                 {matchSolved ? (
                   <button
                     type="button"
-                    onClick={() => goToStep('write')}
+                    onClick={() => goToStep(wrongMatch ? 'match' : 'write')}
                     className="btn-tactile inline-flex items-center gap-2 px-8 py-3.5 rounded-full bg-[#248F5F] text-white font-extrabold text-[17px] cursor-pointer animate-pop-in"
                   >
-                    <span>真厉害！去米字格描红</span>
+                    <span>{wrongMatch ? '再试一次，独立配对' : '真厉害！去米字格描红'}</span>
                     <ArrowRight className="w-5 h-5" />
                   </button>
                 ) : (
@@ -658,15 +689,16 @@ export const HanziIsland: React.FC = () => {
               <div className="mt-7 flex justify-center">
                 <button
                   type="button"
+                  disabled={!needsListen && !needsMatch && !writeDone}
                   onClick={finishLesson}
                   className={`btn-tactile inline-flex items-center gap-2 px-8 py-3.5 rounded-full font-extrabold text-[17px] cursor-pointer ${
-                    writeDone
+                    writeDone && !needsListen && !needsMatch
                       ? 'bg-[#248F5F] text-white shadow-lg shadow-[#248F5F]/20'
                       : 'bg-[#FFF4E4] text-[#B85408] border border-[#F5D3A0]'
                   }`}
                 >
                   <Star className="w-5 h-5 fill-current" />
-                  <span>{writeDone ? '领取 3 颗小星星！' : '我已经练好啦，领取星星'}</span>
+                  <span>{needsListen ? '去完成趣听' : needsMatch ? '去完成趣配' : writeDone ? '领取 3 颗小星星！' : '描完这个字就能领星星啦'}</span>
                 </button>
               </div>
             </div>
@@ -676,7 +708,7 @@ export const HanziIsland: React.FC = () => {
           {step === 'done' && (
             <div className="text-center py-6 animate-pop-in">
               <div className="w-24 h-24 mx-auto rounded-full overflow-hidden border-4 border-[#F5D3A0] bg-[#FFF4E4] mb-4">
-                <img src={assetUrl('/images/mascot-bunny.jpg')} alt="绒绒为你鼓掌" className="w-full h-full object-cover" />
+                <img src={assetUrl('/images/mascot-bunny.webp')} alt="绒绒为你鼓掌" className="w-full h-full object-cover" />
               </div>
               <h2 className="text-3xl font-extrabold text-[#1F2D3A]">
                 太厉害啦！学会了「<span className="font-hanzi text-[#E06D14]">{activeChar.char}</span>」
@@ -734,14 +766,14 @@ export const HanziIsland: React.FC = () => {
             <span>高阶：组词连连看</span>
           </button>
 
-          {reviewQueue.length > 0 && (
+          {mastered.length > 0 && (
             <button
               type="button"
               onClick={startReviewGame}
               className="btn-tactile inline-flex items-center gap-2 px-5 py-2.5 rounded-full bg-[#FFF4E4] hover:bg-[#FDE8C8] text-[#B85408] font-extrabold text-sm border border-[#F5D3A0] cursor-pointer shrink-0"
             >
               <RefreshCw className="w-4 h-4" />
-              <span>复习泡泡（{reviewQueue.length}）</span>
+              <span>{due.length ? `复习泡泡（${due.length}）` : '自由练习（不计星）'}</span>
             </button>
           )}
         </div>

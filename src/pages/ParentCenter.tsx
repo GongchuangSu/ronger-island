@@ -1,3 +1,11 @@
+import { StorageManager } from '../components/StorageManager';
+import { clearCategory } from '../store/cleanup';
+import { validStory } from '../utils/storyValidation';
+import { StoryWorkshop } from '../components/StoryWorkshop';
+import { LearningReport } from '../components/LearningReport';
+import { OfflineCourses } from '../components/OfflineCourses';
+import { exportBackup, parseBackup, restoreBackup, resetRecords, maxBackupBytes } from '../store/backup';
+import { DEFAULT_STATE, emptyDailyQuest } from '../store/defaults';
 import React, { useEffect, useMemo, useState } from 'react';
 import { Download, Headphones, Lock, Mic, Printer, RotateCcw, ShieldCheck, Upload, Volume2 } from 'lucide-react';
 import { useApp } from '../store/AppContext';
@@ -9,19 +17,20 @@ import { speakEn, speakZh } from '../utils/speech';
 import { printFlashcards, printHanziWorksheet, printSudokuSheet } from '../utils/printableSheets';
 import { assetUrl } from '../utils/asset';
 import {
-  clearSpeakingProgress,
+  clearSessionSpeakingRecords,
   getSessionSpeakingRecords,
   getSpeakingStats,
   subscribeSessionSpeakingRecords,
 } from '../utils/voiceRecorder';
 
 export const ParentCenter: React.FC = () => {
-  const { state, sessionSeconds, updateSettings, importStateJson, resetAllProgress } = useApp();
+  const { state, updateSettings, applyRestoredState } = useApp();
 
   // Math parent gate
   const [unlocked, setUnlocked] = useState(false);
   const [answer, setAnswer] = useState('');
   const [gateError, setGateError] = useState(false);
+  const [workshopId, resetWorkshop] = useState(0);
   const [importMsg, setImportMsg] = useState('');
   const [speakingTick, setSpeakingTick] = useState(0);
 
@@ -68,30 +77,27 @@ export const ParentCenter: React.FC = () => {
     [state.hanziProgress]
   );
 
-  const dueReviewList = useMemo(
-    () => masteredList.filter((h) => (state.hanziProgress[h.char]?.nextReviewAt || 0) <= Date.now()),
-    [masteredList, state.hanziProgress]
+  const dueReviewList = masteredList.filter(
+    (h) => (state.hanziProgress[h.char]?.nextReviewAt || 0) <= Date.now()
   );
 
   const totalTodayMinutes = useMemo(() => {
     const d = new Date();
     const key = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
-    return state.dailyMinutes[key] || Math.floor(sessionSeconds / 60);
-  }, [state.dailyMinutes, sessionSeconds]);
+    return state.dailyMinutes[key] || 0;
+  }, [state.dailyMinutes]);
 
+  const readableStories = state.aiStories.filter(validStory);
+  const unavailable = state.aiStories.length - readableStories.length;
   const handleExport = () => {
-    // Strip sensitive API key before exporting backup JSON
-    const sanitizedState = {
-      ...state,
-      settings: {
-        ...state.settings,
-        ai: {
-          ...state.settings.ai,
-          apiKey: '',
-        },
-      },
-    };
-    const blob = new Blob([JSON.stringify(sanitizedState, null, 2)], { type: 'application/json' });
+    if (unavailable && !window.confirm('有 ' + unavailable + ' 本旧绘本未通过校验。本机原件将保留，是否仅导出其余绘本和学习记录？')) return;
+    let blob: Blob;
+    try {
+      blob = new Blob([exportBackup({...state, aiStories:readableStories})], { type: 'application/json' });
+    } catch {
+      setImportMsg('无法导出，请检查浏览器存储权限与学习记录格式。');
+      return;
+    }
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
@@ -100,15 +106,37 @@ export const ParentCenter: React.FC = () => {
     URL.revokeObjectURL(url);
   };
 
-  const handleImportFile = (e: React.ChangeEvent<HTMLInputElement>) => {
+  const handleImportFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
+    e.target.value = '';
     if (!file) return;
-    const reader = new FileReader();
-    reader.onload = () => {
-      const ok = importStateJson(String(reader.result || ''));
-      setImportMsg(ok ? '已成功恢复学习进度备份！' : '备份文件格式不正确，请检查后再试。');
-    };
-    reader.readAsText(file);
+    try {
+      if (file.size > maxBackupBytes) throw new Error('备份文件不能超过 16 MB。');
+      const plan = parseBackup(await file.text());
+      const { main } = plan;
+      const scope = plan.legacy ? '旧版备份将保留本机积木、地图与口语进度。' : '积木、地图与口语进度也会替换。';
+      if (!window.confirm(`恢复 ${main.stars} 颗星、${Object.keys(main.hanziProgress).length} 个汉字记录、${main.artworks.length} 幅画？\n${scope}当前学习记录会被覆盖，AI 接口和密钥会清空，本次录音将移除。`)) return;
+      restoreBackup(plan);
+      resetWorkshop(id => id + 1);
+      applyRestoredState(main);
+      clearSessionSpeakingRecords();
+      setImportMsg('已成功恢复学习进度备份！');
+    } catch (err) {
+      setImportMsg(err instanceof SyntaxError ? '备份文件不是有效的 JSON。' :
+        err instanceof Error ? err.message : '恢复失败，请检查文件和浏览器存储权限。');
+    }
+  };
+
+  const resetAllProgress = () => {
+    try {
+      resetRecords();
+      resetWorkshop(id => id + 1);
+      applyRestoredState({ ...DEFAULT_STATE, dailyQuest: emptyDailyQuest() });
+      clearSessionSpeakingRecords();
+      setImportMsg('已清空学习记录、作品、地图、口语记录及设置。');
+    } catch {
+      setImportMsg('清空失败，请检查存储权限。');
+    }
   };
 
   if (!unlocked) {
@@ -117,7 +145,7 @@ export const ParentCenter: React.FC = () => {
         <div className="bg-white rounded-[2rem] p-8 border border-[#E6DFD1] shadow-sm text-center animate-pop-in">
           <div className="relative w-24 h-24 mx-auto mb-4">
             <img
-              src={assetUrl('/images/family-duo.jpg')}
+              src={assetUrl('/images/family-duo.webp')}
               alt="父子专属头像"
               className="w-full h-full rounded-3xl object-cover border-3 border-[#F5D3A0] shadow-xs"
             />
@@ -163,7 +191,7 @@ export const ParentCenter: React.FC = () => {
       <div className="flex items-center justify-between gap-4">
         <div className="flex items-center gap-3.5">
           <img
-            src={assetUrl('/images/family-duo.jpg')}
+            src={assetUrl('/images/family-duo.webp')}
             alt="父子专属头像"
             className="w-14 h-14 sm:w-16 sm:h-16 rounded-2xl object-cover border-2 border-[#F5D3A0] shadow-xs shrink-0"
           />
@@ -179,10 +207,12 @@ export const ParentCenter: React.FC = () => {
         </div>
       </div>
 
+      <a href="#story-workshop" className="inline-block px-4 py-3 rounded-full bg-[#ECF9F2] font-bold text-[#176E4A]">前往家长创作绘本 ↓</a>
+      <LearningReport />
       {/* Learning Report Overview */}
       <section className="grid grid-cols-2 lg:grid-cols-5 gap-4">
         <div className="bg-white rounded-3xl p-5 border border-[#E6DFD1]">
-          <p className="text-sm font-bold text-[#526475]">已掌握汉字</p>
+          <p className="text-sm font-bold text-[#526475]">已通关汉字</p>
           <p className="mt-2 text-3xl font-extrabold text-[#E06D14] tabular-nums">
             {masteredList.length} <span className="text-base font-bold text-[#526475]">/ {HANZI_LIST.length}</span>
           </p>
@@ -199,12 +229,12 @@ export const ParentCenter: React.FC = () => {
           <p className="mt-2 text-3xl font-extrabold text-[#248F5F] tabular-nums">
             {state.completedStories.length}{' '}
             <span className="text-base font-bold text-[#526475]">
-              / {BUILTIN_STORIES.length + state.aiStories.length}
+              / {BUILTIN_STORIES.length + readableStories.length}
             </span>
           </p>
         </div>
         <div className="bg-white rounded-3xl p-5 border border-[#E6DFD1]">
-          <p className="text-sm font-bold text-[#526475]">英语词汇 / 拼读</p>
+          <p className="text-sm font-bold text-[#526475]">已接触英语词卡</p>
           <p className="mt-2 text-3xl font-extrabold text-[#2B72B8] tabular-nums">
             {state.learnedEnglishWords.length}
             <span className="text-base font-bold text-[#526475]"> / {ENGLISH_WORDS.length} 词</span>
@@ -223,7 +253,7 @@ export const ParentCenter: React.FC = () => {
         <h2 className="text-xl font-extrabold text-[#1F2D3A]">识字与复习清单</h2>
         <div>
           <p className="text-sm font-bold text-[#526475] mb-2">
-            已掌握的汉字（{masteredList.length} 字）：
+            已通关的汉字（{masteredList.length} 字）：
           </p>
           {masteredList.length > 0 ? (
             <div className="flex flex-wrap gap-2">
@@ -244,7 +274,7 @@ export const ParentCenter: React.FC = () => {
         {dueReviewList.length > 0 && (
           <div className="pt-3 border-t border-[#EFEAE0]">
             <p className="text-sm font-bold text-[#B85408]">
-              艾宾浩斯待复习建议：{dueReviewList.map((h) => h.char).join('、')}
+              到期复习建议：{dueReviewList.map((h) => h.char).join('、')}
             </p>
           </div>
         )}
@@ -260,7 +290,7 @@ export const ParentCenter: React.FC = () => {
             <div>
               <h2 className="text-xl font-extrabold text-[#1F2D3A]">英语情景开口与原声回听</h2>
               <p className="text-sm text-[#526475]">
-                语音过关与图卡过关分开统计；录音仅暂存当前页面内存，绝不上传服务器，刷新自动清除。
+                剧场录音与识别文字在应用中仅暂存于当前页面，刷新或清除记录后移除。选择浏览器识别时，语音可能发往浏览器服务商处理。仅本机录音可回听自评。
               </p>
             </div>
           </div>
@@ -278,7 +308,11 @@ export const ParentCenter: React.FC = () => {
               type="button"
               onClick={() => {
                 playTap();
-                clearSpeakingProgress();
+                if (!window.confirm('确定清除口语学习进度和本次录音吗？')) return;
+                try {
+                  clearCategory('speaking',state);
+                  clearSessionSpeakingRecords();
+                } catch { window.alert('清除失败，请检查存储权限。'); }
               }}
               disabled={speakingStats.totalSteps === 0 && sessionSpeakRecords.length === 0}
               className="btn-tactile inline-flex items-center gap-1.5 px-3.5 py-2 rounded-full bg-[#FEF2F2] border border-[#FECACA] text-[#DC2626] text-xs font-extrabold disabled:opacity-45 cursor-pointer"
@@ -294,6 +328,7 @@ export const ParentCenter: React.FC = () => {
             <p className="text-xs font-bold text-[#1C754D]">🎙️ 语音开口完成</p>
             <p className="mt-1 text-2xl font-black text-[#1C754D] tabular-nums">
               {speakingStats.voiceSteps} <span className="text-xs font-bold">步</span>
+              <span className="block text-xs">另有自评 {speakingStats.selfSteps} 步</span>
             </p>
           </div>
           <div className="rounded-2xl bg-[#EBF6FF] border border-[#C3E0FA] p-3.5 text-center">
@@ -336,7 +371,7 @@ export const ParentCenter: React.FC = () => {
                       >
                         {rec.method === 'picture'
                           ? '图卡完成'
-                          : rec.verdict === 'complete'
+                          : rec.method === 'self' ? '跟读自评' : rec.verdict === 'complete'
                             ? '语音达标'
                             : '继续鼓励'}
                       </span>
@@ -386,7 +421,7 @@ export const ParentCenter: React.FC = () => {
           >
             <div className="text-base font-extrabold text-[#1F2D3A]">✍️ 汉字田字格描红纸</div>
             <p className="text-xs text-[#526475]">
-              自动选取{masteredList.length >= 4 ? '宝宝最近掌握的 8 个汉字' : '前 8 个启蒙汉字'}，含拼音、词组与范字描红格。
+              自动选取{masteredList.length >= 4 ? '已通关的汉字（最多 8 个）' : '前 8 个启蒙汉字'}，含拼音、词组与范字描红格。
             </p>
           </button>
 
@@ -446,6 +481,7 @@ export const ParentCenter: React.FC = () => {
           <div>
             <label className="block text-sm font-bold text-[#1F2D3A] mb-1.5">单次护眼休息提醒</label>
             <select
+              aria-label="单次护眼休息提醒"
               value={state.settings.eyeCareMinutes}
               onChange={(e) => updateSettings({ eyeCareMinutes: Number(e.target.value) })}
               className="w-full px-4 py-2.5 rounded-xl bg-[#FFFDF7] border border-[#D8CFC0] text-[17px] font-semibold text-[#1F2D3A]"
@@ -456,6 +492,17 @@ export const ParentCenter: React.FC = () => {
               <option value={0}>暂不开启定时锁</option>
             </select>
           </div>
+          <label className="font-bold text-sm">休息结束方式
+            <select className="mt-2 w-full rounded-xl border border-stone-300 p-3 bg-[#FFFDF7]"
+              disabled={!state.settings.eyeCareMinutes}
+              value={state.settings.restMinutes ?? 0}
+              onChange={e=>updateSettings({restMinutes:Number(e.target.value) as 0|5|10})}>
+              <option value={0}>由家长解锁</option>
+              <option value={5}>休息 5 分钟后自动恢复</option>
+              <option value={10}>休息 10 分钟后自动恢复</option>
+            </select>
+          </label>
+          <p className="text-sm text-[#526475] self-center">只累计前台使用时间。计时保存在本机，离开或刷新后继续。休息时停止录音和朗读，家长可提前解锁。</p>
         </div>
 
         <div className="flex flex-wrap items-center justify-between gap-4 pt-3 border-t border-[#EFEAE0]">
@@ -535,80 +582,24 @@ export const ParentCenter: React.FC = () => {
         </div>
       </section>
 
-      {/* Optional AI Story Maker Configuration */}
-      <section className="bg-white rounded-[2rem] p-6 sm:p-7 border border-[#E6DFD1] space-y-4">
-        <div>
-          <h2 className="text-xl font-extrabold text-[#1F2D3A]">可选：AI 魔法故事机配置</h2>
-          <p className="text-sm text-[#526475] mt-1">
-            所有密钥仅保存在您当前浏览器的本地存储（LocalStorage）中，不会上传到任何第三方中转服务器。不填写也可完整使用全部内置课程与绘本。
-          </p>
-        </div>
+      {unavailable>0 && <p role="alert">有 {unavailable} 本旧绘本结构不完整，已从故事屋隐藏。本机原件仍保留。</p>}
+      <StoryWorkshop key={workshopId} />
 
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-          <div>
-            <label className="block text-sm font-bold text-[#1F2D3A] mb-1">接口协议</label>
-            <select
-              value={state.settings.ai.provider}
-              onChange={(e) => {
-                const provider = e.target.value as 'openai' | 'gemini';
-                updateSettings({
-                  ai: {
-                    ...state.settings.ai,
-                    provider,
-                    baseUrl:
-                      provider === 'gemini'
-                        ? 'https://generativelanguage.googleapis.com'
-                        : 'https://api.openai.com/v1',
-                    model: provider === 'gemini' ? 'gemini-2.0-flash' : 'gpt-4o-mini',
-                  },
-                });
-              }}
-              className="w-full px-3.5 py-2.5 rounded-xl bg-[#FFFDF7] border border-[#D8CFC0] text-sm font-semibold text-[#1F2D3A]"
-            >
-              <option value="openai">OpenAI 兼容接口（DeepSeek / 通义 / 豆包 / OpenAI）</option>
-              <option value="gemini">Google Gemini API</option>
-            </select>
-          </div>
-
-          <div>
-            <label className="block text-sm font-bold text-[#1F2D3A] mb-1">模型名称</label>
-            <input
-              type="text"
-              value={state.settings.ai.model}
-              onChange={(e) => updateSettings({ ai: { ...state.settings.ai, model: e.target.value } })}
-              placeholder="例如 gpt-4o-mini 或 gemini-2.0-flash"
-              className="w-full px-3.5 py-2.5 rounded-xl bg-[#FFFDF7] border border-[#D8CFC0] text-sm font-semibold text-[#1F2D3A]"
-            />
-          </div>
-
-          <div>
-            <label className="block text-sm font-bold text-[#1F2D3A] mb-1">接口地址 Base URL</label>
-            <input
-              type="text"
-              value={state.settings.ai.baseUrl}
-              onChange={(e) => updateSettings({ ai: { ...state.settings.ai, baseUrl: e.target.value } })}
-              className="w-full px-3.5 py-2.5 rounded-xl bg-[#FFFDF7] border border-[#D8CFC0] text-sm font-semibold text-[#1F2D3A]"
-            />
-          </div>
-
-          <div>
-            <label className="block text-sm font-bold text-[#1F2D3A] mb-1">API Key</label>
-            <input
-              type="password"
-              value={state.settings.ai.apiKey}
-              onChange={(e) => updateSettings({ ai: { ...state.settings.ai, apiKey: e.target.value } })}
-              placeholder="输入您的 API Key（留空则仅用内置课程）"
-              className="w-full px-3.5 py-2.5 rounded-xl bg-[#FFFDF7] border border-[#D8CFC0] text-sm font-semibold text-[#1F2D3A]"
-            />
-          </div>
-        </div>
+      <section className="rounded-3xl bg-white border border-stone-200 p-5">
+        <label className="flex gap-3 items-center font-bold text-lg">
+          <input type="checkbox" className="size-5" checked={!!state.settings.flatMode}
+            onChange={e=>updateSettings({flatMode:e.target.checked})}/>轻量平面模式
+        </label>
+        <p className="mt-2 text-sm text-[#526475]">仅显示平面地图和分步积木图纸，跳过 3D 引擎。可随时关闭，不会删除已有作品。</p>
       </section>
+      <OfflineCourses />
 
       {/* Data Backup & Reset */}
       <section className="bg-white rounded-[2rem] p-6 sm:p-7 border border-[#E6DFD1] flex flex-wrap items-center justify-between gap-4">
         <div>
           <h2 className="text-xl font-extrabold text-[#1F2D3A]">学习记录备份与管理</h2>
-          {importMsg && <p className="mt-1 text-sm font-bold text-[#248F5F]">{importMsg}</p>}
+          <p className="mt-2 text-sm text-[#526475]">备份包含学习进度、绘画、积木作品与草稿、地图、口语进度和设置。不会导出 AI 接口、密钥、录音和识别文字。</p>
+          {importMsg && <p role="status" className="mt-1 text-sm font-bold">{importMsg}</p>}
         </div>
 
         <div className="flex flex-wrap gap-3">
@@ -630,7 +621,7 @@ export const ParentCenter: React.FC = () => {
           <button
             type="button"
             onClick={() => {
-              if (window.confirm('确定要清空所有学习记录并重新开始吗？')) {
+              if (window.confirm('确定清空所有学习记录、绘画、积木作品和草稿、地图、口语记录、本次录音及家长设置吗？此操作不能撤销。')) {
                 resetAllProgress();
               }
             }}
@@ -641,6 +632,7 @@ export const ParentCenter: React.FC = () => {
           </button>
         </div>
       </section>
+      <StorageManager speakingTick={speakingTick} />
     </div>
   );
 };
