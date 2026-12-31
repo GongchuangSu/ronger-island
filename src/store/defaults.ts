@@ -5,9 +5,9 @@ export function todayKey(): string {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 }
 
-export function emptyDailyQuest(): DailyQuestState {
+export function emptyDailyQuest(date = todayKey()): DailyQuestState {
   return {
-    date: todayKey(),
+    date,
     hanziDone: false,
     mathDone: false,
     storyOrEnglishDone: false,

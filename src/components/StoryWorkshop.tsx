@@ -53,7 +53,7 @@ export function StoryWorkshop() {
     }
   }
 
-  return <section id="story-workshop" className="scroll-mt-20 rounded-3xl bg-white p-5 sm:p-7 border border-stone-200 space-y-4 text-[#1F2D3A] break-words">
+  return <section tabIndex={-1} id="story-workshop" className="scroll-mt-20 rounded-3xl bg-white p-5 sm:p-7 border border-stone-200 space-y-4 text-[#1F2D3A] break-words">
     <h2 className="text-xl font-extrabold">家长创作绘本</h2>
     {draft ? <>
       <h3 ref={preview} tabIndex={-1} className="scroll-mt-24 font-bold text-lg">待审核 · {draft.title}</h3>

@@ -320,3 +320,52 @@ test('自选场景题不改变调档样本，未通过的题仍可按期复习',
   assert.equal(plan(log).due.length,4);
   assert.equal(report(log,date).stats.find(s=>s.subject==='math').total,8);
 });
+
+import { familyWeek } from '../src/utils/familyWeek.ts';
+import { emptyDailyQuest } from '../src/store/defaults.ts';
+
+const familyState = (learning, today=date) => ({
+  ...DEFAULT_STATE, learning, dailyQuest:emptyDailyQuest(today),
+});
+
+test('家庭回顾只看含今天的七天，同题订正不增加答题数，离屏打卡单列',()=>{
+  let log=attempt(undefined,'2026-12-25','math:bal-1',true,false);
+  log=attempt(log,'2026-12-26','math:bal-2',true,false);
+  log=attempt(log,before,'math:bal-3',true,true);
+  log=attempt(log,date,'math:bal-3',false,false);
+  log=attempt(log,date,'math:bal-3',true,false);
+  const s=familyState(log);
+  s.completedLifeTaskDates=['2026-12-28'];
+  const w=familyWeek(s);
+  assert.deepEqual([w.active,w.independent,w.total],[3,1,3]);
+  assert.equal(w.days[0].date,'2026-12-26');
+  assert.equal(w.days[2].offline,true);
+  assert.equal(w.days[6].answers[0].result,'wrong');
+  assert.equal(w.days[6].answers[0].solved,true);
+  assert.equal(familyWeek(familyState(undefined)).total,0);
+});
+
+test('明日计划跨年重置完成状态，年龄限额和积压顺序与次日首页一致，预览无副作用',()=>{
+  let log=attempt(undefined,'2026-12-30','math:bal-1',false,false);
+  for(let i=2;i<=4;i++) log=attempt(log,before,'math:bal-'+i,false,false);
+  const s=familyState(log,before);
+  Object.assign(s.dailyQuest,{hanziDone:true,mathDone:true,storyOrEnglishDone:true,chestClaimed:true});
+  s.settings={...s.settings,age:5};
+  const copy=structuredClone(s);
+  const w=familyWeek(s);
+  assert.equal(w.tomorrow,date);
+  assert.deepEqual(w.plan,planFor({...s,dailyQuest:emptyDailyQuest(date)}));
+  assert.deepEqual(w.reviews,[{id:'math:bal-1',station:false,pendingSince:'2026-12-30'}]);
+  assert.equal(w.plan.ids.length,4);
+  assert.deepEqual(s,copy);
+});
+
+test('七日原题与明日主题站重合时标记原站，不重复加题；今天的记录影响明日档位',()=>{
+  const source=plan(undefined).steps.find(s=>s.subject==='hanzi').id;
+  let log=attempt(undefined,'2026-12-25',source,true,false);
+  for(let i=1;i<=4;i++) log=attempt(log,before,'math:bal-'+i,true,false);
+  const w=familyWeek(familyState(log,before));
+  assert.equal(w.plan.steps.find(s=>s.subject==='math').level,7);
+  assert.equal(w.plan.ids.length,3);
+  assert.deepEqual(w.reviews,[{id:source,station:true,pendingSince:undefined}]);
+});

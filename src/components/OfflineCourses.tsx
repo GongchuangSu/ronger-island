@@ -36,7 +36,7 @@ export function OfflineCourses() {
 
   const ready = status && !status.error && status.done === status.total;
   return (
-    <section className="rounded-[2rem] p-6 sm:p-7 border border-[#E6DFD1] bg-white space-y-3">
+    <section tabIndex={-1} id="offline-lessons" className="rounded-[2rem] p-6 sm:p-7 border border-[#E6DFD1] bg-white space-y-3">
       <h2 className="text-xl font-extrabold">离线课程</h2>
       <p className="text-sm text-[#526475]">建议在 Wi-Fi 下下载内置课程、笔顺、3D 场景和音频。AI 故事和部分语音识别仍需联网。版本更新或清理浏览器缓存后请重新检查。</p>
       <p role="status" className="font-bold">

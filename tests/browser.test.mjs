@@ -1228,3 +1228,83 @@ test('慢网切换岛屿显示当前目的地，可随时切走，旧请求完�
   await button(page,/魔法天平/).waitFor();
   assert.equal(await loading.count(),0);
 });
+
+test('家长验证后逐日核对首答与订正，切换日期和查看预览不消耗练习',async t=>{
+  const page=await openApp(t);
+  const sample=await seedPractice(page,(s,ago)=>{
+    s.learning=attempt(undefined,ago(1),'math:bal-1',false,false);
+    s.learning=attempt(s.learning,ago(1),'math:bal-1',true,false);
+    s.learning=attempt(s.learning,ago(0),'word:fish',true,false);
+    s.completedLifeTaskDates=[ago(2)];
+  });
+  await button(page,'家长中心').click();
+  await page.getByPlaceholder('请输入正确答案').waitFor();
+  assert.equal(await page.locator('.family-week').count(),0);
+  await parents(page);
+  const days=page.locator('.week-days button');
+  assert.equal(await days.count(),7);
+  assert.match(await page.locator('.week-detail').innerText(),/Fish/);
+  await days.nth(5).click();
+  assert.match(await page.locator('.week-detail').innerText(),/答错后订正/);
+  await days.nth(4).click();
+  assert.match(await page.locator('.week-detail').innerText(),/当天无答题记录.*离屏任务已打卡/);
+  assert.match(await page.locator('.week-next').innerText(),/共 4 题/);
+  assert.match(await page.locator('.week-next').innerText(),/留下的待巩固题/);
+  await button(page,'5 岁').click();
+  assert.equal(await page.locator('.week-next ol li').filter({hasText:'5 岁档'}).count(),3);
+  const result=await state(page);
+  assert.deepEqual(result.learning,sample.learning);
+  assert.deepEqual(result.dailyQuest,sample.dailyQuest);
+  assert.equal(result.stars,sample.stars);
+});
+
+test('家长周报无记录时不给出虚假成绩，常用入口可触控并聚焦到对应区域',async t=>{
+  const page=await openApp(t);
+  await page.emulateMedia({reducedMotion:'reduce'});
+  await parents(page);
+  await page.getByText(/还没有答题记录，可以从首页任选一站/).waitFor();
+  for(const width of [320,376,390,768,1280]){
+    await page.setViewportSize({width,height:844});
+    await checkTargets(page.locator('.week-days button'),'日期 '+width);
+    await checkTargets(page.locator('.family-links a'),'家长入口 '+width);
+    if(width===390) assert.equal(await page.locator('.week-days button').evaluateAll(
+      buttons=>new Set(buttons.map(b=>b.getBoundingClientRect().top)).size),1);
+  }
+  const links=page.locator('.family-links a');
+  assert.equal(await links.count(),8);
+  for(const link of await links.all()){
+    const href=await link.getAttribute('href');
+    await link.click();
+    await page.locator(href+':focus').waitFor();
+    const box=await page.locator(href+' h2').first().boundingBox();
+    assert.ok(box.y>=63 && box.y<844,href+' '+box.y);
+  }
+});
+
+test('汉字补词用田字格，答错不泄露答案，答对补全原词与场景词',async t=>{
+  const page=await openApp(t);
+  await parents(page);
+  await page.getByText('查看分龄路径，选一道练习').click();
+  await page.getByLabel('选择主题').selectOption('sun');
+  await button(page,'汉字6岁档练主题题').click();
+  const visual=page.locator('.question-visual');
+  const grid=visual.locator('.hanzi-blank');
+  for(const [i,word] of ['日出','生日'].entries()){
+    const box=await grid.boundingBox();
+    assert.equal(box.width,box.height);
+    assert.equal(await visual.textContent(),word.replace('日','空格'));
+    if(!i) {
+      if(process.env.QA_SCREENSHOTS) await page.screenshot({path:process.env.QA_SCREENSHOTS+'/grid.png'});
+    } else {
+      await button(page,cards.get('apply:sun:6:hanzi').choices.find(c=>c!=='日')).click();
+      assert.equal(await grid.textContent(),'空格');
+    }
+    await button(page,'日').click();
+    assert.equal(await visual.textContent(),word);
+    if(!i){
+      if(process.env.QA_SCREENSHOTS) await page.screenshot({path:process.env.QA_SCREENSHOTS+'/grid-done.png'});
+      await button(page,'完成练习').click();
+      await button(page,/换个场景试试/).click();
+    }
+  }
+});

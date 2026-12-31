@@ -2,6 +2,7 @@ import { StorageManager } from '../components/StorageManager';
 import { clearCategory } from '../store/cleanup';
 import { validStory } from '../utils/storyValidation';
 import { StoryWorkshop } from '../components/StoryWorkshop';
+import { FamilyWeek } from '../components/FamilyWeek';
 import { LearningReport } from '../components/LearningReport';
 import { OfflineCourses } from '../components/OfflineCourses';
 import { exportBackup, parseBackup, restoreBackup, resetRecords, maxBackupBytes } from '../store/backup';
@@ -208,7 +209,17 @@ export const ParentCenter: React.FC = () => {
         </div>
       </div>
 
-      <a href="#story-workshop" className="inline-block px-4 py-3 rounded-full bg-[#ECF9F2] font-bold text-[#176E4A]">前往家长创作绘本 ↓</a>
+      <nav aria-label="家长中心快捷入口" className="family-links">
+        <a href="#daily-report">计划与报告</a>
+        <a href="#reading-list">识字清单</a>
+        <a href="#speaking">口语记录</a>
+        <a href="#worksheets">打印教具</a>
+        <a href="#preferences">护眼与语音</a>
+        <a href="#story-workshop">创作绘本</a>
+        <a href="#offline-lessons">离线课程</a>
+        <a href="#backup">备份管理</a>
+      </nav>
+      <FamilyWeek key={state.dailyQuest.date}/>
       <LearningReport />
       {/* Learning Report Overview */}
       <section className="grid grid-cols-2 lg:grid-cols-5 gap-4">
@@ -250,7 +261,7 @@ export const ParentCenter: React.FC = () => {
       </section>
 
       {/* Mastered & Review Hanzi Snapshot */}
-      <section className="bg-white rounded-[2rem] p-6 sm:p-7 border border-[#E6DFD1] space-y-4">
+      <section id="reading-list" tabIndex={-1} className="bg-white rounded-[2rem] p-6 sm:p-7 border border-[#E6DFD1] space-y-4">
         <h2 className="text-xl font-extrabold text-[#1F2D3A]">识字与复习清单</h2>
         <div>
           <p className="text-sm font-bold text-[#526475] mb-2">
@@ -282,7 +293,7 @@ export const ParentCenter: React.FC = () => {
       </section>
 
       {/* English Speaking Theater Stats & Local Voice Playback (Privacy-First) */}
-      <section className="bg-white rounded-[2rem] p-6 sm:p-7 border border-[#E6DFD1] space-y-4">
+      <section id="speaking" tabIndex={-1} className="bg-white rounded-[2rem] p-6 sm:p-7 border border-[#E6DFD1] space-y-4">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <div className="flex items-center gap-2.5">
             <div className="w-10 h-10 rounded-2xl bg-[#EBF6FF] text-[#2B72B8] flex items-center justify-center shrink-0">
@@ -396,7 +407,7 @@ export const ParentCenter: React.FC = () => {
       </section>
 
       {/* One-Click A4 Printable Offline Worksheets */}
-      <section className="bg-white rounded-[2rem] p-6 sm:p-7 border border-[#E6DFD1] space-y-4">
+      <section id="worksheets" tabIndex={-1} className="bg-white rounded-[2rem] p-6 sm:p-7 border border-[#E6DFD1] space-y-4">
         <div className="flex items-center gap-2.5">
           <div className="w-10 h-10 rounded-2xl bg-[#FFF4E6] text-[#E06D14] flex items-center justify-center shrink-0">
             <Printer className="w-5 h-5" />
@@ -465,7 +476,7 @@ export const ParentCenter: React.FC = () => {
       </section>
 
       {/* Child Profile, Eye-care & Audio Controls */}
-      <section className="bg-white rounded-[2rem] p-6 sm:p-7 border border-[#E6DFD1] space-y-6">
+      <section id="preferences" tabIndex={-1} className="bg-white rounded-[2rem] p-6 sm:p-7 border border-[#E6DFD1] space-y-6">
         <h2 className="text-xl font-extrabold text-[#1F2D3A]">宝贝昵称、护眼定时与语音</h2>
 
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-5">
@@ -602,7 +613,7 @@ export const ParentCenter: React.FC = () => {
       <OfflineCourses />
 
       {/* Data Backup & Reset */}
-      <section className="bg-white rounded-[2rem] p-6 sm:p-7 border border-[#E6DFD1] flex flex-wrap items-center justify-between gap-4">
+      <section id="backup" tabIndex={-1} className="bg-white rounded-[2rem] p-6 sm:p-7 border border-[#E6DFD1] flex flex-wrap items-center justify-between gap-4">
         <div>
           <h2 className="text-xl font-extrabold text-[#1F2D3A]">学习记录备份与管理</h2>
           <p className="mt-2 text-sm text-[#526475]">备份包含学习进度、绘画、积木作品与草稿、地图、口语进度和设置。不会导出 AI 接口、密钥、录音和识别文字。</p>

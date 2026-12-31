@@ -20,7 +20,7 @@ export function LearningReport() {
   const focus = data.pending.slice(0,3).map(id=>byId.get(id)!);
   const words = items.filter(item=>item.id.startsWith('word:'));
   const weekBatch = plan.weekly.slice(0,plan.age-4);
-  return <section className="bg-white border border-[#E6DFD1] rounded-3xl p-5 sm:p-7 space-y-4 text-[#1F2D3A]">
+  return <section tabIndex={-1} id="daily-report" className="bg-white border border-[#E6DFD1] rounded-3xl p-5 sm:p-7 space-y-4 text-[#1F2D3A]">
     <h2 className="font-extrabold text-xl">每日计划 · {plan.theme.word}</h2>
     <div className="flex flex-wrap gap-2 items-center">
       <span>起步年龄</span>

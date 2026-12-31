@@ -25,6 +25,13 @@ function read(card: Card) {
   else speakZh(card.audio || card.prompt);
 }
 
+function HanziPrompt({text, answer}: {text:string; answer?:string}) {
+  return <>{Array.from(text, (char,i)=>char==='□' ?
+    <span key={i} className="hanzi-blank">
+      {answer || <span className="sr-only">空格</span>}
+    </span> : char)}</>;
+}
+
 function Question({id,next,last,onSolved}: {id:string; next:()=>void; last:boolean; onSolved:()=>void}) {
   const {state,recordAnswer,recordHint} = useApp();
   const card = cards.get(id)!;
@@ -62,7 +69,11 @@ function Question({id,next,last,onSolved}: {id:string; next:()=>void; last:boole
   }
   return <>
     <h2 tabIndex={-1} className="text-xl sm:text-2xl font-bold">{card.prompt}</h2>
-    {card.visual && <p className="question-visual whitespace-pre-line break-words">{card.visual}</p>}
+    {card.visual && <p className="question-visual whitespace-pre-line break-words">
+      {card.subject==='hanzi' && card.visual.includes('□')
+        ? <HanziPrompt text={card.visual} answer={solved ? card.answer : undefined}/>
+        : card.visual}
+    </p>}
     <div className="question-tools">
       <button className="p-3" onClick={()=>read(card)}><Volume2 size={18}/>再听一遍</button>
       {!solved && card.audio && (card.en || !card.visual) && <button className="p-3"
