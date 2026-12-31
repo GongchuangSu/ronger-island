@@ -74,6 +74,8 @@ interface AppContextValue {
   confettiSeq: number;
   triggerConfetti: () => void;
   eyeCareLocked: boolean;
+  bedtimeUntil: number;
+  relockBedtime: () => void;
   restUntil: number | null;
   unlockEyeCare: () => void;
   awardStars: (amount: number, reason?: string) => void;
@@ -149,7 +151,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   }, [state.dailyQuest.date]);
   const [immersiveMode, setImmersiveMode] = useState(false);
   const [confettiSeq, setConfettiSeq] = useState(0);
-  const asleep = useBedtime();
+  const {asleep, until: bedtimeUntil, unlock, relock: relockBedtime} = useBedtime();
   const { eyeCareLocked, restUntil, unlockEyeCare } = useCareClock(state.settings, setState, asleep);
   const [celebrationToast, setCelebrationToast] = useState<{ message: string; stars: number } | null>(null);
 
@@ -179,7 +181,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     }
     setGlobalSpeechRate(state.settings.speechRate);
     function sync(hidden = document.hidden) {
-      const paused = hidden || asleep || isBedtime() || eyeCareLocked;
+      const paused = hidden || asleep || (isBedtime() && Date.now() >= bedtimeUntil) || eyeCareLocked;
       setPaused(paused);
       setSoundEnabled(!paused && state.settings.soundEnabled);
       setBgmEnabled(!paused && state.settings.bgmEnabled);
@@ -199,7 +201,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       window.removeEventListener('pagehide',hide);
       window.removeEventListener('pageshow',change);
     };
-  }, [asleep, eyeCareLocked, state.settings.soundEnabled, state.settings.speechRate, state.settings.bgmEnabled]);
+  }, [asleep, bedtimeUntil, eyeCareLocked, state.settings.soundEnabled, state.settings.speechRate, state.settings.bgmEnabled]);
 
   useEffect(() => {
     const onPointer = () => unlockBgmOnGesture();
@@ -597,6 +599,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       confettiSeq,
       triggerConfetti,
       eyeCareLocked,
+      bedtimeUntil, relockBedtime,
       restUntil,
       unlockEyeCare,
       awardStars,
@@ -629,6 +632,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       confettiSeq,
       triggerConfetti,
       eyeCareLocked,
+      bedtimeUntil, relockBedtime,
       restUntil,
       unlockEyeCare,
       awardStars,
@@ -655,7 +659,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     ]
   );
 
-  return <AppContext.Provider value={value}>{asleep ? <Bedtime /> : children}</AppContext.Provider>;
+  return <AppContext.Provider value={value}>{asleep ? <Bedtime onUnlock={unlock} /> : children}</AppContext.Provider>;
 };
 
 export function useApp() {

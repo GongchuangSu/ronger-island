@@ -364,7 +364,83 @@ main:focus { outline: none !important; }
   color: #d7e2ef;
   background: radial-gradient(ellipse at 50% 35%, #233958, #101e33 65%, #0c1729);
 }
-.bedtime-screen svg { width: min(85vw, 21rem, 55vh); }
+.bedtime-art { width: min(85vw, 21rem, 55vh); }
 .bedtime-screen h1 { color: #ffe6b6; font-size: clamp(1.6rem, 6vw, 2.2rem); font-weight: 800; margin: 1.4rem 0 .8rem; outline: none; }
 .bedtime-screen p { font-size: 1.075rem; line-height: 1.9; }
 .bedtime-screen small { margin-top: 2rem; font-size: .94rem; color: #b4c7e2; }
+.bedtime-hold {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: .5rem;
+  margin-top: 1.25rem;
+  padding: .6rem 1.2rem;
+  min-height: 46px;
+  border: 1px solid #506580;
+  border-radius: 2rem;
+  color: #c3d2e5;
+  font-size: .9rem;
+  cursor: pointer;
+  overflow: hidden;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+}
+.bedtime-hold[data-holding="true"] { border-color: #ffe6b6; color: #ffe6b6; }
+.bedtime-hold[data-holding="true"]::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: #ffe6b627;
+  transform-origin: left;
+  animation: bedtime-fill linear forwards;
+  animation-duration: inherit;
+}
+@keyframes bedtime-fill { from { transform: scaleX(0); } to { transform: scaleX(1); } }
+.bedtime-check {
+  width: min(100%, 22rem);
+  padding: clamp(1rem, 5vw, 1.6rem);
+  border-radius: 1.6rem;
+  border: 1px solid #425a78;
+  background: #1c304b;
+}
+.bedtime-check h1 { margin: 0 0 1.25rem; font-size: 1.45rem; }
+.bedtime-check #bedtime-answer {
+  display: block;
+  margin: .85rem auto;
+  width: 100%;
+  text-align: center;
+  border: 1px solid #66809e;
+  border-radius: .85rem;
+  background: #10233d;
+  padding: .7rem;
+  font-size: 1.125rem;
+  color: white;
+}
+.bedtime-check #bedtime-answer::placeholder { color: #b4c7e2; }
+.bedtime-check fieldset { margin: 1rem 0 .75rem; }
+.bedtime-check legend { font-size: .9rem; margin: 0 auto .4rem; }
+.bedtime-check fieldset label, .bedtime-check button {
+  min-height: 46px;
+  border-radius: .85rem;
+  border: 1px solid #56728e;
+  cursor: pointer;
+}
+.bedtime-check fieldset label {
+  display: inline-flex;
+  width: 48%;
+  justify-content: center;
+  align-items: center;
+  gap: .45rem;
+  accent-color: #ffe6b6;
+}
+.bedtime-check label + label { margin-left: 4%; }
+.bedtime-check label:has(:checked) { background: #364961; border-color: #ffe6b6; color: #ffe6b6; }
+.bedtime-check button { flex: 1; font-weight: 700; }
+.bedtime-check button[type="submit"] { background: #ffe6b6; color: #24354d; border-color: transparent; }
+@media (max-height: 520px) {
+  .bedtime-screen { padding-block: 1rem; }
+  .bedtime-art { width: min(55vw, 34vh); }
+  .bedtime-screen h1, .bedtime-screen small, .bedtime-hold { margin-top: .65rem; }
+}

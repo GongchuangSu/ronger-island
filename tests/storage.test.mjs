@@ -298,7 +298,16 @@ test('切换后旧标签的延迟写入仍留在原档案，所有扩展存档�
   assert.equal((await import('../src/store/storage.ts?invalid')).profile,1);
 });
 
-import { isBedtime, nextBedtimeChange } from '../src/utils/bedtime.ts';
+import { bedtimeDeadline, isBedtime, nextBedtimeChange } from '../src/utils/bedtime.ts';
+
+test('夜间临时解锁可跨午夜，最晚在早上 7 点结束，白天不能预先授权',()=>{
+  const at = time=>new Date('2027-01-01T'+time+':00');
+  assert.equal(bedtimeDeadline(at('20:59'),10),0);
+  assert.equal(bedtimeDeadline(at('21:00'),10),at('21:10').getTime());
+  assert.equal(bedtimeDeadline(at('23:50'),30),Date.parse('2027-01-02T00:20:00'));
+  assert.equal(bedtimeDeadline(at('06:58'),10),at('07:00').getTime());
+  assert.equal(bedtimeDeadline(at('07:00'),30),0);
+});
 
 test('按本地时间在 21 点至次日 7 点休息，边界跨年且不修改传入的时间',()=>{
   for(const [time, locked, next] of [

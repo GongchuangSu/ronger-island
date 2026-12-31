@@ -32,7 +32,7 @@ const NAV_ITEMS: { id: TabId; label: string; icon: React.ReactNode }[] = [
 ];
 
 export const TopBar: React.FC = () => {
-  const { state, activeTab, setActiveTab, immersiveMode, setImmersiveMode, updateSettings } =
+  const { state, activeTab, setActiveTab, immersiveMode, setImmersiveMode, updateSettings, bedtimeUntil, relockBedtime } =
     useApp();
   const [scrolled, setScrolled] = useState(false);
   const [isFullscreen, setIsFullscreen] = useState(false);
@@ -93,6 +93,14 @@ export const TopBar: React.FC = () => {
             : 'bg-[#FFFDF7]/95 backdrop-blur-md border-b border-[#E6DFD1] shadow-xs'
         }`}
       >
+        {bedtimeUntil > 0 && (
+          <div className="flex flex-wrap items-center justify-center gap-x-4 bg-[#182d48] text-[#dce9f8] text-sm px-2">
+            <span role="status">临时解锁至 {new Date(bedtimeUntil).toTimeString().slice(0,5)}</span>
+            <button type="button" onClick={relockBedtime} className="px-2 font-bold text-[#ffe6b6] cursor-pointer">
+              立即休息
+            </button>
+          </div>
+        )}
         <div className="top-row max-w-7xl mx-auto px-2.5 sm:px-4 h-16 flex items-center justify-between gap-1.5">
           {/* Brand Wordmark */}
           <button

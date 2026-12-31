@@ -1,15 +1,122 @@
-import { useLayoutEffect, useRef } from 'react';
-import { sleepHour, wakeHour } from '../utils/bedtime';
+import { useLayoutEffect, useRef, useState } from 'react';
+import { LockKeyhole, ShieldCheck } from 'lucide-react';
+import { sleepHour, wakeHour, type BedtimeMinutes } from '../utils/bedtime';
+import { parentQuiz } from '../utils/parentQuiz';
 
-export function Bedtime() {
+type UnlockProps = { onUnlock: (minutes: BedtimeMinutes) => void };
+const holdSeconds = 3;
+
+function ParentHold({onHeld}: {onHeld: () => void}) {
+  const timer = useRef<number | null>(null);
+  const [holding, setHolding] = useState(false);
+
+  function cancel() {
+    if (timer.current !== null) window.clearTimeout(timer.current);
+    timer.current = null;
+    setHolding(false);
+  }
+
+  function start() {
+    if (timer.current !== null || document.hidden) return;
+    setHolding(true);
+    timer.current = window.setTimeout(() => {
+      cancel();
+      if (!document.hidden) onHeld();
+    }, holdSeconds * 1000);
+  }
+
+  useLayoutEffect(() => {
+    window.addEventListener('blur', cancel);
+    window.addEventListener('pagehide', cancel);
+    document.addEventListener('visibilitychange', cancel);
+    return () => {
+      if (timer.current !== null) window.clearTimeout(timer.current);
+      window.removeEventListener('blur', cancel);
+      window.removeEventListener('pagehide', cancel);
+      document.removeEventListener('visibilitychange', cancel);
+    };
+  }, []);
+
+  return (
+    <button type="button" className="bedtime-hold" data-holding={holding}
+      style={{animationDuration: holdSeconds + 's'}}
+      onContextMenu={e=>e.preventDefault()}
+      onPointerDown={e=>{
+        if (!e.isPrimary || e.button !== 0) return;
+        e.currentTarget.setPointerCapture(e.pointerId);
+        start();
+      }}
+      onPointerMove={e=>{
+        if (timer.current === null) return;
+        const box = e.currentTarget.getBoundingClientRect();
+        if (e.clientX < box.left || e.clientX > box.right || e.clientY < box.top || e.clientY > box.bottom) cancel();
+      }}
+      onPointerUp={cancel} onPointerCancel={cancel} onLostPointerCapture={cancel} onBlur={cancel}
+      onKeyDown={e=>{
+        if (e.key === 'Escape') cancel();
+        if (e.key !== ' ' && e.key !== 'Enter') return;
+        e.preventDefault();
+        if (!e.repeat) start();
+      }}
+      onKeyUp={cancel}>
+      <LockKeyhole size={15} aria-hidden="true"/> 家长解锁 · 长按 {holdSeconds} 秒
+    </button>
+  );
+}
+
+function ParentCheck({onUnlock, onCancel}: UnlockProps & {onCancel: () => void}) {
+  const [quiz] = useState(parentQuiz);
+  const [minutes, setMinutes] = useState<BedtimeMinutes>(10);
+  const [answer, setAnswer] = useState('');
+  const [error, setError] = useState(false);
+  const input = useRef<HTMLInputElement>(null);
+  return (
+    <form className="bedtime-check" aria-label="家长验证" onKeyDown={e=>{
+      if (e.key === 'Escape') onCancel();
+    }} onSubmit={e=>{
+      e.preventDefault();
+      if (answer === String(quiz.result)) return onUnlock(minutes);
+      setAnswer('');
+      setError(true);
+      input.current?.focus();
+    }}>
+      <ShieldCheck className="mx-auto mb-2 text-[#ffe6b6]" size={30} aria-hidden="true"/>
+      <h1 id="goodnight">家长验证</h1>
+      <label className="block text-2xl font-bold tabular-nums" htmlFor="bedtime-answer">
+        {quiz.a} × {quiz.b} = ?
+      </label>
+      <input autoFocus ref={input} id="bedtime-answer" inputMode="numeric" autoComplete="off"
+        placeholder="输入答案" maxLength={2} aria-invalid={error} required value={answer}
+        onChange={e=>{setAnswer(e.target.value); setError(false);}}/>
+      {error && <div role="alert" className="text-[#ffb9a7]">答案不对，请再算一次。</div>}
+      <fieldset>
+        <legend>临时解锁时长</legend>
+        {([10,30] as const).map(n=>
+          <label key={n}>
+            <input type="radio" name="duration" checked={minutes===n} onChange={()=>setMinutes(n)}/>
+            {n} 分钟
+          </label>)}
+      </fieldset>
+      <div className="text-sm text-[#bdcfe7]">仅本页有效，刷新或到时自动结束。</div>
+      <div className="mt-5 flex gap-3">
+        <button type="button" onClick={onCancel}>取消</button>
+        <button type="submit">确认解锁</button>
+      </div>
+    </form>
+  );
+}
+
+export function Bedtime({onUnlock}: UnlockProps) {
+  const [checking, setChecking] = useState(false);
   const screen = useRef<HTMLElement>(null);
   useLayoutEffect(() => {
     window.scrollTo(0, 0);
-    screen.current?.focus({preventScroll:true});
-  }, []);
+    if (!checking) screen.current?.focus({preventScroll:true});
+  }, [checking]);
   return (
     <main aria-labelledby="goodnight" className="bedtime-screen" ref={screen} tabIndex={-1}>
-      <svg viewBox="0 0 320 190" aria-hidden="true">
+      {checking ? <ParentCheck onUnlock={onUnlock} onCancel={()=>setChecking(false)}/> : <>
+      <svg className="bedtime-art" viewBox="0 0 320 190" aria-hidden="true">
         <defs>
           <linearGradient id="moonlight" x2="0" y2="1">
             <stop stopColor="#fff0ba"/><stop offset="1" stopColor="#efbb7e"/>
@@ -43,6 +150,8 @@ export function Bedtime() {
       <h1 id="goodnight">晚安，早点睡吧</h1>
       <p>绒绒已经睡着啦。<br/>放下屏幕，闭上眼睛，做个好梦。</p>
       <small>每晚 {sleepHour}:00 休息 · 早上 {wakeHour}:00 再见</small>
+      <ParentHold onHeld={()=>setChecking(true)}/>
+      </>}
     </main>
   );
 }

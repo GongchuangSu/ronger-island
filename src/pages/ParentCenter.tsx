@@ -1,4 +1,5 @@
 import { profile,profileName,slots,switchProfile } from '../store/storage';
+import { parentQuiz } from '../utils/parentQuiz';
 import { StorageManager } from '../components/StorageManager';
 import { clearCategory } from '../store/cleanup';
 import { validStory } from '../utils/storyValidation';
@@ -59,11 +60,7 @@ export const ParentCenter: React.FC = () => {
     URL.revokeObjectURL(url);
   };
 
-  const mathProblem = useMemo(() => {
-    const a = Math.floor(Math.random() * 6) + 4;
-    const b = Math.floor(Math.random() * 5) + 4;
-    return { a, b, result: a * b };
-  }, []);
+  const mathProblem = useMemo(parentQuiz, []);
 
   const handleUnlock = (e: React.FormEvent) => {
     e.preventDefault();
@@ -491,7 +488,7 @@ export const ParentCenter: React.FC = () => {
         <h2 className="text-xl font-extrabold text-[#1F2D3A]">宝贝昵称、护眼定时与语音</h2>
         <p className="rounded-2xl bg-[#eff3fa] p-4 text-[#334965]">
           <strong>夜间休息 · 21:00 至次日 7:00</strong><br/>
-          按设备本地时间，所有岛屿和故事屋都会休息。关闭护眼提醒也不会取消夜间休息。
+          所有岛屿按设备时间休息。长按晚安页的「家长解锁」3 秒，答对乘法题可临时使用 10 或 30 分钟。护眼休息仍单独计时。
         </p>
 
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-5">

@@ -1733,6 +1733,14 @@ test('经典书架组合筛选，四个场景随翻页更新，读后问答与�
 });
 
 const goodnight = page => page.getByRole('heading',{name:'晚安，早点睡吧'});
+const holdButton = page => button(page,/家长解锁 · 长按 3 秒/);
+
+async function checkBedtimeGate(page) {
+  await goodnight(page).waitFor();
+  assert.equal(await page.locator('.app-shell').count(),0);
+  assert.equal(await page.getByRole('button').count(),1);
+  assert.ok(await holdButton(page).isVisible());
+}
 
 test('夜间休息在 21 点中断睡前故事，跨午夜不计时、不发星，7 点回首页',async t=>{
   const page=await openApp(t);
@@ -1750,9 +1758,7 @@ test('夜间休息在 21 点中断睡前故事，跨午夜不计时、不发星�
   await button(page,'停止朗读').waitFor();
   const initial=await state(page);
   await page.clock.fastForward(1000);
-  await goodnight(page).waitFor();
-  assert.equal(await page.getByRole('button').count(),0);
-  assert.equal(await page.locator('.app-shell').count(),0);
+  await checkBedtimeGate(page);
   assert.ok(await page.evaluate(()=>window.played.at(-1)?.wasPaused));
   const locked=await state(page);
   assert.equal(locked.stars,initial.stars);
@@ -1781,7 +1787,7 @@ test('夜间休息覆盖护眼解锁，刷新和恢复旧页面也没有游戏�
   await page.reload();
   await goodnight(page).waitFor();
   assert.equal(await page.evaluate(()=>navigator.onLine),false);
-  assert.equal(await page.getByRole('button').count(),0);
+  await checkBedtimeGate(page);
   assert.equal(await page.evaluate(()=>sessionStorage.getItem('island:retry')),null);
   await page.setViewportSize({width:320,height:480});
   assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
@@ -1804,4 +1810,100 @@ test('夜间休息在后台跨过 21 点后立即拦截游戏，恢复时不重�
   await page.clock.setFixedTime(new Date(2027,0,4,7));
   await page.evaluate(()=>window.dispatchEvent(new Event('focus')));
   await button(page,'开启今天的岛屿探险').waitFor();
+});
+
+async function atBedtime(t) {
+  const page = await openApp(t);
+  await seedPractice(page,s=>{s.settings.eyeCareMinutes=15; s.settings.restMinutes=5;});
+  await page.clock.setSystemTime(new Date(2027,0,1,22,0));
+  await page.clock.pauseAt(new Date(2027,0,1,22,0,5));
+  await page.evaluate(()=>window.dispatchEvent(new Event('focus')));
+  await checkBedtimeGate(page);
+  return page;
+}
+
+async function holdFor(page, ms) {
+  await holdButton(page).hover();
+  await page.mouse.down();
+  await page.clock.fastForward(ms);
+  await page.mouse.up();
+}
+
+async function answerBedtimeQuiz(page) {
+  const form = page.getByRole('form',{name:'家长验证'});
+  const [,a,b] = (await form.innerText()).match(/(\d+) × (\d+)/);
+  await form.getByRole('textbox').fill(String(Number(a)*Number(b)));
+  await button(page,'确认解锁').click();
+  await button(page,'立即休息').waitFor();
+}
+
+test('夜间家长解锁须连续长按三秒，移开、短按、切后台和答错都不能进入',async t=>{
+  const page = await atBedtime(t);
+  await holdButton(page).click();
+  await holdFor(page,2999);
+  await page.clock.fastForward(3001);
+  await checkBedtimeGate(page);
+  await holdButton(page).hover();
+  await page.mouse.down();
+  await page.mouse.move(3,3);
+  await page.clock.fastForward(3001);
+  await page.mouse.up();
+  await checkBedtimeGate(page);
+  await holdButton(page).focus();
+  await page.keyboard.down('Space');
+  await simulateVisibility(page,true);
+  await page.clock.fastForward(4000);
+  await simulateVisibility(page,false);
+  await page.keyboard.up('Space');
+  await checkBedtimeGate(page);
+  await holdFor(page,3000);
+  await page.getByRole('textbox').fill('0');
+  await button(page,'确认解锁').click();
+  await page.getByText(/答案不对/).waitFor();
+  assert.equal(await page.locator('.app-shell').count(),0);
+  await button(page,'取消').click();
+  await checkBedtimeGate(page);
+});
+
+test('夜间乘法解锁可恢复故事配音，10 分钟后停止，星星与护眼设置不变',async t=>{
+  const page=await atBedtime(t);
+  const before=await state(page);
+  await holdFor(page,3000);
+  await answerBedtimeQuiz(page);
+  await page.getByText('临时解锁至 22:10').waitFor();
+  await button(page,'故事屋').click();
+  await page.evaluate(()=>{
+    window.clips=[];
+    HTMLMediaElement.prototype.play=async function(){this.stopped=false;window.clips.push(this);};
+    HTMLMediaElement.prototype.pause=function(){this.stopped=true;};
+  });
+  await page.clock.fastForward(599999);
+  await button(page,/开始听故事/).click();
+  await button(page,'停止朗读').waitFor();
+  assert.ok(await page.evaluate(()=>window.clips.length>0 && !window.clips.at(-1).stopped));
+  await page.clock.fastForward(1);
+  await checkBedtimeGate(page);
+  assert.ok(await page.evaluate(()=>window.clips.at(-1).stopped));
+  assert.equal((await state(page)).stars,before.stars);
+  assert.deepEqual((await state(page)).settings,before.settings);
+});
+
+test('夜间家长键盘长按可选 30 分钟，能提前休息，刷新不保留临时解锁',async t=>{
+  const page=await atBedtime(t);
+  await holdButton(page).focus();
+  await page.keyboard.down('Enter');
+  await page.clock.fastForward(3000);
+  await page.keyboard.up('Enter');
+  await page.getByRole('radio',{name:'30 分钟'}).check();
+  await answerBedtimeQuiz(page);
+  await page.getByText('临时解锁至 22:30').waitFor();
+  await simulateVisibility(page,true);
+  await page.clock.fastForward(12*60000);
+  await simulateVisibility(page,false);
+  await button(page,'立即休息').click();
+  await checkBedtimeGate(page);
+  await holdFor(page,3000);
+  await answerBedtimeQuiz(page);
+  await page.reload();
+  await checkBedtimeGate(page);
 });
