@@ -2,8 +2,11 @@ import assert from 'node:assert/strict';
 import { readFileSync, statSync, writeFileSync } from 'node:fs';
 import { HANZI_LIST, HANZI_ISLANDS } from '../src/data/hanziData.ts';
 import { ENGLISH_WORDS, ENGLISH_CATEGORIES } from '../src/data/englishData.ts';
+import { bookAudio, storyKey } from '../src/data/storyVoices.ts';
 import { BUILTIN_STORIES } from '../src/data/storyData.ts';
-import { AUDIO_MANIFEST } from '../src/data/audioManifest.ts';
+import { AUDIO_MANIFEST as courses } from '../src/data/audioManifest.ts';
+import { STORY_AUDIO } from '../src/data/storyAudio.ts';
+const AUDIO_MANIFEST = {...courses,...STORY_AUDIO};
 import { ENCYCLOPEDIA_ENTRIES, ENCYCLOPEDIA_THEMES } from '../src/data/encyclopediaData.ts';
 import { BALANCE_PROBLEMS, PATTERN_PROBLEMS, LOGIC_PROBLEMS } from '../src/data/mathData.ts';
 import { BRICK_BLUEPRINTS } from '../src/data/brickBlueprintsData.ts';
@@ -33,6 +36,7 @@ for (const w of ENGLISH_WORDS) assert.ok(categories.has(w.categoryId), w.id);
 ids(BUILTIN_STORIES);
 for (const book of BUILTIN_STORIES) {
   assert.ok(validStory(book),book.title);
+  for (const line of bookAudio(book)) assert.ok(AUDIO_MANIFEST[storyKey(line)],book.title+' 缺少配音 '+storyKey(line));
   asset(book.coverImage);
   for (const p of book.pages) asset(p.illustration);
 }

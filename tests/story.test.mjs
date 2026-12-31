@@ -67,3 +67,70 @@ test('两种服务协议使用匿名请求、禁止重定向，仅保留审核�
     mock.mock.restore();
   }
 });
+
+import { bookAudio, cast, storyKey, storyLines, narration } from '../src/data/storyVoices.ts';
+import { STORY_AUDIO } from '../src/data/storyAudio.ts';
+import { readFileSync } from 'node:fs';
+
+test('全部绘本按书名独立开场，所有页面、分支与问答都有可读取的角色配音',()=>{
+  const files = new Set();
+  const voices = new Set();
+  const titles = new Set();
+  for (const book of BUILTIN_STORIES) {
+    assert.ok(validStory(book));
+    const lines=bookAudio(book);
+    assert.deepEqual(lines[0],narration(book.title));
+    titles.add(STORY_AUDIO[storyKey(lines[0])]);
+    assert.ok(storyLines(book,book.pages[0]).some(l=>l.speaker!=='旁白'));
+    for (const page of book.pages) {
+      const segments=storyLines(book,page);
+      assert.equal(segments.map(l=>l.text).join(''),page.text);
+      assert.equal(segments.filter(l=>l.speaker!=='旁白').map(l=>l.text).join(''),
+        (page.text.match(/“[^”]+”/gu)??[]).join(''));
+    }
+    for(const line of lines) {
+      voices.add(cast[line.speaker]);
+      const file=STORY_AUDIO[storyKey(line)];
+      assert.ok(file,storyKey(line));
+      files.add(file);
+      const bytes=readFileSync('public/audio/'+file);
+      assert.equal(bytes.toString('ascii',4,8),'ftyp');
+      assert.ok(bytes.includes('mdat') && bytes.includes('moov'));
+    }
+  }
+  assert.equal(titles.size,32);
+  assert.equal(voices.size,5);
+  assert.equal(files.size,Object.keys(STORY_AUDIO).filter(k=>k.startsWith('story|')).length);
+});
+
+import { HANZI_MAP } from '../src/data/hanziData.ts';
+import { CLASSIC_STORIES, classicGuides } from '../src/data/classicStories.ts';
+
+test('28 本经典故事的 112 个场景各有独立插画、读后提问与分龄信息',()=>{
+  assert.equal(CLASSIC_STORIES.length,28);
+  const images = new Set();
+  for (const book of CLASSIC_STORIES) {
+    const [age,group,prompt] = classicGuides.get(book.id);
+    assert.ok([5,6,7].includes(age) && ['童话','寓言','民间'].includes(group) && prompt.endsWith('？'));
+    assert.equal(book.pages.length,4);
+    assert.equal(book.coverImage,book.pages[0].illustration);
+    assert.ok(book.targetChars.every(c=>HANZI_MAP[c] && book.pages.some(p=>p.text.includes(c))));
+    for(const [i,p] of book.pages.entries()) {
+      assert.equal(p.nextPageId,book.pages[i+1]?.id);
+      assert.equal((p.text.match(/“/g)??[]).length,p.speaker ? 1 : 0);
+      const jpg=readFileSync('public'+p.illustration);
+      assert.equal(jpg.readUInt16BE(),0xffd8);
+      assert.equal(jpg.readUInt16BE(jpg.length-2),0xffd9);
+      images.add(p.illustration);
+    }
+  }
+  assert.equal(images.size,112);
+});
+
+test('同文不同角色分开索引，自创书不借用原书角色，分句保留标点',()=>{
+  assert.notEqual(storyKey({speaker:'绒绒',text:'晚安'}),storyKey(narration('晚安')));
+  const text='“回家吗？”嗯！我们走吧';
+  const lines=storyLines({...sample,isAiGenerated:true},{...sample.pages[0],text});
+  assert.ok(lines.every(l=>l.speaker==='旁白'));
+  assert.equal(lines.map(l=>l.text).join(''),text);
+});

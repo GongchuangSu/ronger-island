@@ -51,6 +51,7 @@ export interface StoryChoice {
 }
 
 export interface StoryPage {
+  speaker?: import('./data/storyVoices').Speaker;
   id: string;
   text: string;
   highlightChars?: string[];

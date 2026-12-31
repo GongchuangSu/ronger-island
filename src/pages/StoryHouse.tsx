@@ -1,3 +1,7 @@
+import { ReadingModes } from '../components/ReadingModes';
+import { narration, quizIntro, storyLines, tryAgain, type Speaker } from '../data/storyVoices';
+import { sayLine, useStoryReader, type ReadingMode } from './useStoryReader';
+import './story-reader.css';
 import { useOnPause } from '../utils/useOnPause';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
@@ -13,6 +17,7 @@ import {
   X,
 } from 'lucide-react';
 import { BUILTIN_STORIES } from '../data/storyData';
+import { classicGuides } from '../data/classicStories';
 import { HANZI_MAP } from '../data/hanziData';
 import { useApp } from '../store/AppContext';
 import type { HanziItem, StoryBook, StoryChoice } from '../types';
@@ -24,6 +29,7 @@ import { playCelebration, playPageFlip, playSuccess, playTap, playTryAgain } fro
 import { isWeChatBrowser, speakZh, stopSpeaking } from '../utils/speech';
 
 const bookGuides = new Map<string,readonly [number,string,string]>([
+  ...classicGuides,
   ['story-sun', [5, '找一找', '绒绒在哪里看到了日出？']],
   ['story-water', [6, '讲顺序', '嘀嗒先去了哪里？后来帮助了谁？']],
   ['story-rain', [6, '想原因', '为什么蘑菇伞下像一个温暖的小家？']],
@@ -39,34 +45,33 @@ export const StoryHouse: React.FC = () => {
   const [houseTab, setHouseTab] = useState<'books' | 'studio'>('books');
   const [currentPageId, setCurrentPageId] = useState<string>('p1');
   const [choiceFeedback, setChoiceFeedback] = useState<string | null>(null);
-  const [sentence,setSentence] = useState<number | null>(null);
   const [band,setBand] = useState(0);
-  const [isReading, setIsReading] = useState(false);
-  const [autoPlay, setAutoPlay] = useState(false);
-  const autoPlayRef = useRef(false);
-  const autoTimerRef = useRef<number | null>(null);
+  const [genre,setGenre] = useState('全部');
+  const [query,setQuery] = useState('');
+  const shelfY = useRef(0);
+  const shelf = allStories.filter(book => {
+    const category = book.isAiGenerated ? '自创' : classicGuides.get(book.id)?.[1] ?? '原创';
+    return (!band || bookGuides.get(book.id)?.[0] === band)
+      && (genre === '全部' || genre === category)
+      && book.title.includes(query.trim());
+  });
+  const reader = useStoryReader(activeStory,goNextPage);
+  const {sentence,isReading,autoPlay,night,mode,waiting} = reader;
+  const [goodnight,setGoodnight] = useState(false);
   const choiceTimer = useRef<number | null>(null);
   const quizTimer = useRef<number | null>(null);
   function cancelTimers() {
-    for (const timer of [autoTimerRef, choiceTimer, quizTimer]) {
+    for (const timer of [choiceTimer, quizTimer]) {
       if (timer.current !== null) window.clearTimeout(timer.current);
       timer.current = null;
     }
   }
   useOnPause(() => {
-    setSentence(null);
     cancelTimers();
-    autoPlayRef.current = false;
-    setAutoPlay(false);
-    setIsReading(false);
     setChoiceFeedback(null);
     setQuizFeedback(null);
   });
   const [inspectedChar, setInspectedChar] = useState<HanziItem | null>(null);
-
-  useEffect(() => {
-    autoPlayRef.current = autoPlay;
-  }, [autoPlay]);
 
   // Auto-enable distraction-free immersive focus while reading a storybook
   useEffect(() => {
@@ -83,125 +88,63 @@ export const StoryHouse: React.FC = () => {
   const [quizFeedback, setQuizFeedback] = useState<{ text: string; ok: boolean } | null>(null);
   const [storyFinished, setStoryFinished] = useState(false);
 
-  const scheduleAutoFlip = (page: StoryBook['pages'][number]) => {
-    if (autoTimerRef.current) window.clearTimeout(autoTimerRef.current);
-    if (!autoPlayRef.current) return;
-    // Pause automatically at branching choices so the child chooses!
-    if (page.choices && page.choices.length > 0) return;
-    autoTimerRef.current = window.setTimeout(() => {
-      if (autoPlayRef.current) {
-        goNextPage(page.nextPageId);
-      }
-    }, 1100);
-  };
-
-  const openStory = (story: StoryBook) => {
-    setSentence(null);
-    playPageFlip();
-    if (autoTimerRef.current) window.clearTimeout(autoTimerRef.current);
+  function openStory(story:StoryBook) {
+    if (!activeStory) shelfY.current = window.scrollY;
+    cancelTimers();
+    reader.stop();
+    if (!night) playPageFlip();
     setActiveStory(story);
-    const firstPage = story.pages[0];
-    setCurrentPageId(firstPage?.id || 'p1');
+    const first=story.pages[0];
+    setCurrentPageId(first.id);
     setChoiceFeedback(null);
     setInspectedChar(null);
     setInQuiz(false);
     setQuizIdx(0);
     setQuizFeedback(null);
     setStoryFinished(false);
-    setIsReading(true);
-    speakZh(`${story.title}。${firstPage?.text || ''}`, {
-      onEnd: () => {
-        setIsReading(false);
-        if (firstPage) scheduleAutoFlip(firstPage);
-      },
-    });
-  };
+    setGoodnight(false);
+    const actor=storyLines(story,first).find(l=>l.speaker!=='旁白')?.speaker ?? '旁白';
+    reader.play(story,first,{title:true,role:actor});
+    window.scrollTo(0,0);
+  }
 
-  const currentPage = useMemo(() => {
-    if (!activeStory) return null;
-    return activeStory.pages.find((p) => p.id === currentPageId) || activeStory.pages[0];
-  }, [activeStory, currentPageId]);
+  const currentPage = activeStory?.pages.find(p=>p.id===currentPageId);
 
-  const readCurrentPage = () => {
-    if (!currentPage) return;
-    playTap();
-    setSentence(null);
-    if (isReading) {
-      stopSpeaking();
-      setIsReading(false);
-      return;
-    }
-    setIsReading(true);
-    speakZh(currentPage.text, {
-      onEnd: () => {
-        setIsReading(false);
-        scheduleAutoFlip(currentPage);
-      },
-    });
-  };
-
-  const toggleAutoPlay = () => {
-    playTap();
-    setSentence(null);
-    const next = !autoPlay;
-    setAutoPlay(next);
-    autoPlayRef.current = next;
-    if (next && currentPage && !isReading) {
-      setIsReading(true);
-      speakZh(currentPage.text, {
-        onEnd: () => {
-          setIsReading(false);
-          scheduleAutoFlip(currentPage);
-        },
-      });
-    } else if (!next && autoTimerRef.current) {
-      window.clearTimeout(autoTimerRef.current);
-    }
-  };
-
-  const goNextPage = (nextId?: string) => {
+  function goNextPage(nextId?:string) {
     if (!activeStory) return;
-    setSentence(null);
-    playPageFlip();
-    if (autoTimerRef.current) window.clearTimeout(autoTimerRef.current);
+    if (!night) playPageFlip();
     setChoiceFeedback(null);
     setInspectedChar(null);
-
-    if (nextId) {
-      const next = activeStory.pages.find((p) => p.id === nextId);
-      if (next) {
-        setCurrentPageId(next.id);
-        setIsReading(true);
-        speakZh(next.text, {
-          onEnd: () => {
-            setIsReading(false);
-            scheduleAutoFlip(next);
-          },
-        });
-        return;
-      }
+    window.scrollTo(0,0);
+    const page=activeStory.pages.find(p=>p.id===nextId);
+    if (page) {
+      setCurrentPageId(page.id);
+      reader.play(activeStory,page);
+      return;
     }
-
-    // Reached end of story -> go to quiz or finish
-    setAutoPlay(false);
-    stopSpeaking();
-    setIsReading(false);
-    if (activeStory.quiz && activeStory.quiz.length > 0) {
-      setInQuiz(true);
-      setQuizIdx(0);
-      setQuizFeedback(null);
-      speakZh(`故事听完啦！来回答一个有趣的小问题吧：${activeStory.quiz[0].question}`);
-    } else {
-      recordStoryComplete(activeStory.id);
-      playCelebration();
-      setStoryFinished(true);
+    reader.stop();
+    if (night) {
+      setGoodnight(true);
+      return;
     }
-  };
+    setInQuiz(true);
+    setQuizIdx(0);
+    setQuizFeedback(null);
+    sayLine(narration(quizIntro(activeStory.quiz[0].question)));
+  }
+
+  function backToShelf() {
+    reader.stop();
+    cancelTimers();
+    setActiveStory(null);
+    setGoodnight(false);
+    requestAnimationFrame(() => window.scrollTo(0,shelfY.current));
+  }
 
   const handleChoice = (choice: StoryChoice) => {
     playSuccess();
     if (choiceTimer.current !== null) return;
-    setSentence(null);
+    stopSpeaking();
     setChoiceFeedback(choice.feedback);
     let moved = false;
     const advance = () => {
@@ -211,7 +154,7 @@ export const StoryHouse: React.FC = () => {
       goNextPage(choice.nextPageId);
     };
     choiceTimer.current = window.setTimeout(advance, 4200);
-    speakZh(choice.feedback, {
+    sayLine(narration(choice.feedback), {
       onEnd: () => {
         if (choiceTimer.current === null) return;
         window.clearTimeout(choiceTimer.current);
@@ -221,11 +164,7 @@ export const StoryHouse: React.FC = () => {
   };
 
   const handleCharClick = (ch: string) => {
-    setSentence(null);
-    setIsReading(false);
-    if (autoTimerRef.current) window.clearTimeout(autoTimerRef.current);
-    autoPlayRef.current = false;
-    setAutoPlay(false);
+    reader.stop();
     const info = HANZI_MAP[ch];
     playTap();
     if (info) {
@@ -242,56 +181,56 @@ export const StoryHouse: React.FC = () => {
     if (isCorrect) {
       playSuccess();
       setQuizFeedback({ text: encouragement, ok: true });
-      speakZh(encouragement);
-      quizTimer.current = window.setTimeout(() => {
+      const advance = () => {
+        if (quizTimer.current===null) return;
+        window.clearTimeout(quizTimer.current);
         quizTimer.current = null;
         if (quizIdx + 1 < activeStory.quiz.length) {
           const next = quizIdx + 1;
           setQuizIdx(next);
           setQuizFeedback(null);
-          speakZh(activeStory.quiz[next].question);
+          sayLine(narration(activeStory.quiz[next].question));
         } else {
           recordStoryComplete(activeStory.id);
           playCelebration();
           setStoryFinished(true);
           setInQuiz(false);
         }
-      }, 1300);
+      };
+      quizTimer.current = window.setTimeout(advance, 6200);
+      sayLine(narration(encouragement),{onEnd:advance});
     } else {
       playTryAgain();
       setQuizFeedback({ text: '再想一想刚才的故事，再选一次看看！', ok: false });
-      speakZh('差一点点哦，再想一想刚才的故事吧！');
+      sayLine(narration(tryAgain));
     }
   };
+
+  const cue = useRef<HTMLElement>(null);
+  useEffect(()=>{
+    if (waiting) cue.current?.scrollIntoView({block:'nearest'});
+  },[waiting,sentence]);
 
   // Interactive Storybook Reader View
   if (activeStory && currentPage) {
     const guide = bookGuides.get(activeStory.id);
-    const sentences = currentPage.text.match(/[^。！？!?]+[。！？!?]*[”’」』]*|[。！？!?]+/gu) ?? [currentPage.text];
-    const follow = (index:number) => {
-      if (autoTimerRef.current) window.clearTimeout(autoTimerRef.current);
-      autoPlayRef.current = false;
-      setAutoPlay(false);
+    const lines=storyLines(activeStory,currentPage);
+    const roles=Array.from(new Set(activeStory.pages.flatMap(p=>storyLines(activeStory,p).map(l=>l.speaker))));
+    const changeMode=(value:ReadingMode,role:Speaker=reader.role)=>{
+      reader.stop();
       setInspectedChar(null);
-      setIsReading(true);
-      setSentence(index);
-      speakZh(sentences[index], {rate:0.8,onEnd:()=>setIsReading(false)});
+      reader.play(activeStory,currentPage,{mode:value,role});
     };
+    const follow=(index:number)=>reader.play(activeStory,currentPage,{mode:'follow',index});
+    const current = sentence===null ? undefined : lines[sentence];
     const activeQuiz = activeStory.quiz[quizIdx];
 
     return (
-      <div className="max-w-4xl mx-auto px-4 sm:px-6 pt-6 pb-28">
+      <div className={'book-reader max-w-4xl mx-auto px-4 sm:px-6 pt-6 pb-28'+(night?' bedtime':'')}>
         <div className="flex items-center justify-between gap-3 mb-5">
           <button
             type="button"
-            onClick={() => {
-              stopSpeaking();
-              playTap();
-              cancelTimers();
-              autoPlayRef.current=false;
-              setAutoPlay(false);
-              setActiveStory(null);
-            }}
+            onClick={backToShelf}
             className="btn-tactile inline-flex items-center gap-2 px-4 py-2 rounded-full bg-white border border-[#E6DFD1] text-sm font-bold text-[#334656] cursor-pointer"
           >
             <ArrowLeft className="w-4 h-4" />
@@ -299,10 +238,10 @@ export const StoryHouse: React.FC = () => {
           </button>
 
           <div className="flex items-center gap-2">
-            {!inQuiz && !storyFinished && (
+            {!inQuiz && !storyFinished && !night && mode!=='follow' && (
               <button
                 type="button"
-                onClick={toggleAutoPlay}
+                disabled={!!choiceFeedback} onClick={()=>reader.toggle(currentPage)}
                 className={`btn-tactile inline-flex items-center gap-1.5 px-4 py-2 rounded-full text-sm font-extrabold border cursor-pointer ${
                   autoPlay
                     ? 'bg-[#248F5F] text-white border-[#248F5F]'
@@ -320,10 +259,16 @@ export const StoryHouse: React.FC = () => {
         </div>
 
         {/* Story Finished Celebration */}
-        {storyFinished ? (
+        {goodnight ? (
+          <section className="night-end">
+            <span aria-hidden>☾</span><h2>晚安，做个好梦</h2>
+            <p>《{activeStory.title}》讲完了。</p>
+            <button onClick={()=>openStory(activeStory)}>再听一遍</button>
+          </section>
+        ) : storyFinished ? (
           <div className="bg-white rounded-[2rem] p-8 sm:p-10 border border-[#E6DFD1] shadow-sm text-center animate-pop-in">
             <div className="w-24 h-24 mx-auto rounded-full overflow-hidden border-4 border-[#BFE6D0] bg-[#ECF9F2] mb-4">
-              <img src={assetUrl('/images/mascot-bunny.webp')} alt="绒绒祝贺" className="w-full h-full object-cover" />
+              <img src={assetUrl(activeStory.coverImage)} alt="" className="w-full h-full object-cover" />
             </div>
             <h2 className="text-3xl font-extrabold text-[#1F2D3A]">
               故事大王！读完《{activeStory.title}》啦
@@ -337,11 +282,11 @@ export const StoryHouse: React.FC = () => {
                 onClick={() => openStory(activeStory)}
                 className="btn-tactile px-6 py-3.5 rounded-full bg-[#ECF9F2] text-[#1C754D] font-extrabold text-[17px] cursor-pointer border border-[#BFE6D0]"
               >
-                再听一遍换个分支
+                {activeStory.pages.some(p=>p.choices?.length) ? '再听一遍换个分支' : '再听一遍'}
               </button>
               <button
                 type="button"
-                onClick={() => setActiveStory(null)}
+                onClick={backToShelf}
                 className="btn-tactile px-7 py-3.5 rounded-full bg-[#248F5F] text-white font-extrabold text-[17px] cursor-pointer"
               >
                 去选下一本绘本
@@ -360,7 +305,7 @@ export const StoryHouse: React.FC = () => {
 
             <button
               type="button"
-              onClick={() => speakZh(activeQuiz.question)}
+              disabled={quizFeedback?.ok} onClick={() => sayLine(narration(activeQuiz.question))}
               className="btn-tactile mt-4 inline-flex items-center gap-2 px-5 py-2.5 rounded-full bg-[#FFF4E4] text-[#B85408] font-bold text-sm border border-[#F5D3A0] cursor-pointer"
             >
               <Volume2 className="w-4 h-4" />
@@ -371,6 +316,7 @@ export const StoryHouse: React.FC = () => {
               {activeQuiz.options.map((opt) => (
                 <button
                   key={opt.label}
+                  aria-label={opt.emoji + ' ' + opt.label}
                   type="button"
                   onClick={() => handleQuizPick(opt.isCorrect, activeQuiz.encouragement)}
                   className="btn-tactile p-6 rounded-3xl bg-[#FFFDF7] hover:bg-[#ECF9F2] border-2 border-[#E6DFD1] hover:border-[#248F5F] flex flex-col items-center gap-3 cursor-pointer"
@@ -395,16 +341,18 @@ export const StoryHouse: React.FC = () => {
           </div>
         ) : (
           /* Illustrated Story Page */
-          <div className="bg-white rounded-[2rem] overflow-hidden border border-[#E6DFD1] shadow-sm">
+          <div className="book-sheet bg-white rounded-[2rem] overflow-hidden border border-[#E6DFD1] shadow-sm">
+            <ReadingModes mode={mode} change={changeMode} disabled={!!choiceFeedback}/>
             <div className="relative bg-[#EBF6FF]">
               <img
                 src={assetUrl(currentPage.illustration)}
                 alt={activeStory.title}
-                className="w-full aspect-[16/9] max-h-[380px] object-cover block"
+                className="w-full aspect-[16/9] max-h-[440px] object-contain block"
               />
               <button
                 type="button"
-                onClick={readCurrentPage}
+                hidden={waiting} disabled={!!choiceFeedback || waiting}
+                onClick={()=>isReading ? reader.stop() : reader.play(activeStory,currentPage,{index:sentence ?? 0})}
                 className="btn-tactile absolute bottom-4 right-4 inline-flex items-center gap-2 px-5 py-3 rounded-full bg-[#FFFDF7]/95 text-[#1F2D3A] font-extrabold text-sm shadow-md border border-[#E6DFD1] cursor-pointer"
               >
                 <Volume2 className={`w-5 h-5 ${isReading ? 'text-[#248F5F]' : 'text-[#E06D14]'}`} />
@@ -418,22 +366,42 @@ export const StoryHouse: React.FC = () => {
               </div>
             )}
 
-            <div className="p-6 sm:p-8">
-              {!choiceFeedback && <div className="lesson-trail follow-controls flex flex-wrap gap-2 items-center">
-                <button className="lesson-action" onClick={()=>follow(sentence ?? 0)}>{sentence === null ? '逐句跟读' : '重听这句'}</button>
-                {sentence !== null && <>
-                  <span role="status">第 {sentence+1} / {sentences.length} 句</span>
-                  <button disabled={sentence===0} onClick={()=>follow(sentence-1)}>上一句</button>
-                  <button disabled={sentence+1===sentences.length} onClick={()=>follow(sentence+1)}>下一句</button>
+            <div className="book-content p-6 sm:p-8">
+              {!choiceFeedback && <section ref={cue} className="read-along">
+                <div className="book-caption" role="status">
+                  <strong>{waiting ? '轮到你啦 · '+reader.role : current?.speaker ?? activeStory.title}</strong>
+                  <span>{current && sentence!==null ? `第 ${sentence+1} / ${lines.length} 句` :
+                    night ? '慢速轻声 · 自动选第一条路' : mode==='follow' ? '每次听一句' : '点字听读音'}</span>
+                </div>
+                {reader.unavailable && <p role="alert">暂时听不到声音，可以重试或看文字继续。</p>}
+                {mode==='follow' && <div className="reader-actions">
+                  <button disabled={!sentence} onClick={()=>follow((sentence??0)-1)}>上一句</button>
+                  <button onClick={()=>follow(sentence??0)}>重听这句</button>
+                  <button disabled={sentence===null || sentence===lines.length-1} onClick={()=>follow((sentence??0)+1)}>下一句</button>
+                </div>}
+                {mode==='role' && <>
+                  <label>我来演
+                    <select aria-label="我来演" value={reader.role} onChange={e=>changeMode('role',e.target.value as Speaker)}>
+                      {roles.map(name=><option key={name}>{name}</option>)}
+                    </select>
+                  </label>
+                  <small>自己读，不开麦</small>
+                  {!lines.some(l=>l.speaker===reader.role) && <p>这一页没有这个角色的台词，先听听其他人吧。</p>}
+                  {waiting && current && <p className="my-script"><PinyinText text={current.text}/></p>}
+                  {waiting && sentence!==null && <div className="reader-actions">
+                    <button onClick={()=>reader.play(activeStory,currentPage,{index:sentence,demo:true})}>听示范</button>
+                    <button className="read-done" onClick={()=>reader.play(activeStory,currentPage,{index:sentence+1})}>我读好了</button>
+                  </div>}
                 </>}
-              </div>}
+                {night && <p>自动翻页，遇到岔路走第一条。讲完就停，不做测验。</p>}
+              </section>}
               {/* Clickable Story Text with Highlighted Vocabulary Characters & Toggleable Ruby Pinyin */}
               <div
-                className={`text-2xl sm:text-[1.75rem] font-semibold text-[#1F2D3A] tracking-wide select-none ${
+                className={`book-prose text-2xl sm:text-[1.75rem] font-semibold text-[#1F2D3A] tracking-wide select-none ${
                   state.settings.showPinyin ? 'leading-[2.45]' : 'leading-[1.9]'
                 }`}
               >
-                {sentences.map((line,i)=><span key={i} aria-current={sentence===i ? 'step' : undefined} className={sentence===i?'reading-line':''}>
+                {lines.map(({text:line},i)=><span key={i} aria-current={sentence===i ? 'step' : undefined} className={sentence===i?(waiting?'reading-line my-turn':'reading-line'):''}>
                 {getPinyinTokens(line).map((tok, idx) => {
                   const ch = tok.origin;
                   const isKnownHanzi = Boolean(HANZI_MAP[ch]);
@@ -447,7 +415,7 @@ export const StoryHouse: React.FC = () => {
                     <button
                       key={idx}
                       type="button"
-                      onClick={() => handleCharClick(ch)}
+                      disabled={night || !!choiceFeedback || waiting} onClick={() => handleCharClick(ch)}
                       className={`inline-block rounded-lg px-0.5 mx-[2px] cursor-pointer transition-colors duration-150 ${
                         isTarget
                           ? 'text-[#C45B0B] bg-[#FFF4E4] hover:bg-[#FDE4BF] font-extrabold underline decoration-[#F5B971] decoration-2 underline-offset-4'
@@ -472,9 +440,9 @@ export const StoryHouse: React.FC = () => {
                 })}
                 </span>)}
               </div>
-              {guide && !currentPage.nextPageId && !currentPage.choices?.length &&
+              {!night && guide && !currentPage.nextPageId && !currentPage.choices?.length &&
                 <p className="mt-4 font-bold text-[#19543e]">一起说说 · {guide[2]}</p>}
-              <p className="mt-3 text-sm text-[#526475]">
+              <p hidden={night} className="mt-3 text-sm text-[#526475]">
                 小提示：点击橘色高亮的汉字宝宝，可以弹出拼音、组词和发声讲解哦！
               </p>
 
@@ -510,9 +478,13 @@ export const StoryHouse: React.FC = () => {
 
               {/* Branching Choices OR Next Page Button */}
               <div className="mt-7 pt-6 border-t border-[#EFEAE0]">
-                {choiceFeedback ? (
+                {night ? (
+                  <button className="night-next" onClick={()=>goNextPage(currentPage.nextPageId ?? currentPage.choices?.[0]?.nextPageId)}>
+                    {currentPage.nextPageId || currentPage.choices?.length ? '下一页' : '结束故事'}
+                  </button>
+                ) : choiceFeedback ? (
                   <div className="p-4 rounded-2xl bg-[#ECF9F2] text-[#1C754D] font-extrabold text-[17px] text-center animate-pop-in">
-                    🐰 绒绒说：<PinyinText text={choiceFeedback} />
+                    <PinyinText text={choiceFeedback} />
                   </div>
                 ) : currentPage.choices && currentPage.choices.length > 0 ? (
                   <div>
@@ -524,7 +496,7 @@ export const StoryHouse: React.FC = () => {
                         <button
                           key={ch.label}
                           type="button"
-                          onClick={() => handleChoice(ch)}
+                          disabled={waiting} onClick={() => handleChoice(ch)}
                           className="btn-tactile p-5 rounded-2xl bg-[#ECF9F2] hover:bg-[#D5F2E3] border-2 border-[#BFE6D0] text-left flex items-center gap-3.5 cursor-pointer"
                         >
                           <span className="text-4xl shrink-0">{ch.emoji}</span>
@@ -539,7 +511,7 @@ export const StoryHouse: React.FC = () => {
                   <div className="flex justify-end">
                     <button
                       type="button"
-                      onClick={() => goNextPage(currentPage.nextPageId)}
+                      disabled={waiting} onClick={() => goNextPage(currentPage.nextPageId)}
                       className="btn-tactile inline-flex items-center gap-2 px-8 py-4 rounded-full bg-[#248F5F] hover:bg-[#1C754D] text-white font-extrabold text-[17px] cursor-pointer"
                     >
                       <span>{currentPage.nextPageId ? '翻到下一页' : '进入故事小问答'}</span>
@@ -557,11 +529,11 @@ export const StoryHouse: React.FC = () => {
 
   // Story Shelf & Creative Studio View
   return (
-    <div className="max-w-6xl mx-auto px-4 sm:px-6 pt-6 pb-28">
-      <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 mb-6">
+    <div className="max-w-6xl mx-auto px-4 sm:px-6 pt-3 sm:pt-6 pb-28">
+      <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-2 sm:gap-4 mb-3 sm:mb-6">
         <div>
-          <h1 className="text-3xl font-extrabold text-[#1F2D3A]">互动故事屋</h1>
-          <p className="mt-1 text-[17px] text-[#526475]">
+          <h1 className="text-xl sm:text-3xl font-extrabold text-[#1F2D3A]">互动故事屋</h1>
+          <p className="hidden sm:block mt-1 text-[17px] text-[#526475]">
             边听有声绘本边认汉字，还能在画板上创作属于自己的故事！
           </p>
         </div>
@@ -574,7 +546,7 @@ export const StoryHouse: React.FC = () => {
                 playTap();
                 setHouseTab('books');
               }}
-              className={`px-4 py-2 rounded-xl text-sm font-extrabold transition cursor-pointer ${
+              className={`px-2 sm:px-4 py-2 rounded-xl text-sm font-extrabold transition cursor-pointer ${
                 houseTab === 'books'
                   ? 'bg-[#248F5F] text-white shadow-xs'
                   : 'text-[#4A5B6B] hover:text-[#1F2D3A]'
@@ -588,7 +560,7 @@ export const StoryHouse: React.FC = () => {
                 playTap();
                 setHouseTab('studio');
               }}
-              className={`px-4 py-2 rounded-xl text-sm font-extrabold transition cursor-pointer ${
+              className={`px-2 sm:px-4 py-2 rounded-xl text-sm font-extrabold transition cursor-pointer ${
                 houseTab === 'studio'
                   ? 'bg-[#E06D14] text-white shadow-xs'
                   : 'text-[#4A5B6B] hover:text-[#1F2D3A]'
@@ -601,15 +573,16 @@ export const StoryHouse: React.FC = () => {
           {houseTab === 'books' && (
             <button
               type="button"
+              aria-label="家长创作绘本"
               onClick={() => {
                 playTap();
                 setActiveTab('parent');
                 window.scrollTo(0,0);
               }}
-              className="btn-tactile inline-flex items-center gap-2 px-4 py-2.5 rounded-full bg-[#1F2D3A] hover:bg-[#334656] text-white font-bold text-sm cursor-pointer shrink-0"
+              className="btn-tactile inline-flex items-center gap-2 px-3 sm:px-4 py-2.5 rounded-full bg-[#1F2D3A] hover:bg-[#334656] text-white font-bold text-sm cursor-pointer shrink-0"
             >
               <Wand2 className="w-4 h-4 text-[#FDE68A]" />
-              <span>家长创作绘本</span>
+              <span className="hidden sm:inline">家长创作绘本</span>
             </button>
           )}
         </div>
@@ -618,12 +591,29 @@ export const StoryHouse: React.FC = () => {
       {houseTab === 'studio' ? (
         <CreativeStudio />
       ) : (
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-        <div className="lesson-trail md:col-span-2 flex flex-wrap items-center gap-2">
-          <strong>选绘本 · 推荐 {state.settings.age ?? 6} 岁档</strong>
-          {[0,5,6,7].map(n=><button key={n} aria-pressed={band===n} onClick={()=>setBand(n)}>{n ? n+' 岁档' : '全部绘本'}</button>)}
+        <div className="grid grid-cols-2 lg:grid-cols-3 gap-3 sm:gap-5">
+        <div className="col-span-full"><ReadingModes mode={mode} change={reader.setMode}/></div>
+        <div className="col-span-full rounded-3xl border border-[#E6DFD1] bg-white p-2 sm:p-4 space-y-2">
+          <div className="flex flex-wrap items-center gap-3">
+            <strong aria-live="polite">共 {shelf.length} 本<span className="hidden sm:inline"> · 推荐 {state.settings.age ?? 6} 岁档</span></strong>
+            <input type="search" aria-label="搜索书名" placeholder="搜索书名" value={query}
+              onChange={e=>setQuery(e.target.value)}
+              className="min-w-0 w-3/5 sm:w-64 ml-auto rounded-full bg-[#F7F5EF] px-4 py-3"/>
+          </div>
+          <div className="shelf-filters">
+            <div role="group" aria-label="故事分类">
+              {['全部','原创','童话','寓言','民间',...(allStories.some(s=>s.isAiGenerated)?['自创']:[])].map(g=>
+                <button key={g} aria-pressed={genre===g} onClick={()=>{setGenre(g);if(g==='自创') setBand(0)}}>{g}</button>)}
+            </div>
+            <div role="group" aria-label="推荐年龄">
+              {[0,5,6,7].map(n=><button key={n} aria-pressed={band===n} onClick={()=>{setBand(n);if(n && genre==='自创') setGenre('全部')}}>{n ? n+' 岁档' : '全部绘本'}</button>)}
+            </div>
+          </div>
         </div>
-        {allStories.filter(story=>!band || bookGuides.get(story.id)?.[0]===band).map((story) => {
+        {!shelf.length && <div className="col-span-full py-8 text-center">没有匹配的绘本。
+          <button className="p-3 font-bold text-[#18754e]" onClick={()=>{setBand(0);setGenre('全部');setQuery('')}}>查看全部绘本</button>
+        </div>}
+        {shelf.map((story) => {
           const guide = bookGuides.get(story.id);
           const isDone = state.completedStories.includes(story.id);
           return (
@@ -631,34 +621,34 @@ export const StoryHouse: React.FC = () => {
               key={story.id}
               type="button"
               onClick={() => openStory(story)}
-              className="btn-tactile group text-left bg-white rounded-[1.75rem] overflow-hidden border border-[#E6DFD1] shadow-xs cursor-pointer flex flex-col"
+              className="btn-tactile group text-left bg-white rounded-2xl sm:rounded-[1.75rem] overflow-hidden border border-[#E6DFD1] shadow-xs cursor-pointer flex flex-col"
             >
-              <div className="relative overflow-hidden bg-[#EBF6FF]">
+              <div className="relative w-full overflow-hidden bg-[#EBF6FF]">
                 <img
                   src={assetUrl(story.coverImage)}
-                  alt={story.title}
+                  loading="lazy" decoding="async" alt=""
                   className="w-full aspect-[16/9] object-cover block transition-transform duration-300 group-hover:scale-[1.03]"
                 />
               </div>
-              <div className="p-6 w-full flex-1 flex flex-col justify-between">
+              <div className="p-2.5 sm:p-5 w-full flex-1 flex flex-col justify-between">
                 {guide && <span className="text-sm font-bold text-[#18754e]">{guide[0]} 岁档 · {guide[1]}</span>}
                 <div>
                   <div className="flex items-center justify-between gap-2">
-                    <h2 className="text-2xl font-extrabold text-[#1F2D3A]">{story.title}</h2>
+                    <h2 className="text-base sm:text-2xl break-all font-extrabold text-[#1F2D3A]">{story.title}</h2>
                     {isDone && (
                       <CheckCircle2 className="w-6 h-6 text-[#248F5F] shrink-0" aria-label="已读完" />
                     )}
                   </div>
-                  <p className="mt-1.5 text-[17px] text-[#526475]">{story.subtitle}</p>
+                  <p className="hidden sm:block mt-1.5 text-[17px] text-[#526475]">{story.subtitle}</p>
                 </div>
 
-                <div className="mt-5 pt-4 border-t border-[#F2EDE2] flex items-center justify-between gap-2">
-                  <span className="text-sm font-bold text-[#B85408] truncate">
+                <div className="mt-2 sm:mt-5 pt-2 sm:pt-4 border-t border-[#F2EDE2] flex items-center justify-between gap-2">
+                  <span className="hidden md:inline text-sm font-bold text-[#B85408] truncate">
                     包含汉字：{story.targetChars.slice(0, 6).join(' · ')}
                   </span>
-                  <span className="inline-flex items-center gap-1 text-sm font-extrabold text-[#248F5F] shrink-0">
+                  <span className="inline-flex items-center gap-1 text-sm font-extrabold text-[#18754e]">
                     <BookOpen className="w-4 h-4" />
-                    开始听故事
+                    {{listen:'开始听故事',follow:'开始跟读',role:'开始扮演',night:'开始睡前故事'}[mode]}
                   </span>
                 </div>
               </div>

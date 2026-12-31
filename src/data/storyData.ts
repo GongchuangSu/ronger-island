@@ -1,4 +1,5 @@
 import type { StoryBook } from '../types';
+import { CLASSIC_STORIES } from './classicStories.ts';
 
 export const BUILTIN_STORIES: StoryBook[] = [
   {
@@ -10,7 +11,7 @@ export const BUILTIN_STORIES: StoryBook[] = [
     pages: [
       {
         id: 'p1',
-        text: '早上好！天还亮晶晶的，小兔子绒绒竖起长耳朵推开家门，抬头看蓝天。可是今天，红红的日出还没出来呢！',
+        text: '早上好！天还亮晶晶的，小兔子绒绒竖起长耳朵推开家门，抬头看蓝天。可是今天，红红的日出还没出来呢！绒绒问：“太阳公公，你在哪儿呀？”',
         illustration: '/images/story-sun.jpg',
         nextPageId: 'p2',
       },
@@ -47,7 +48,7 @@ export const BUILTIN_STORIES: StoryBook[] = [
       },
       {
         id: 'p4',
-        text: '哇！一轮圆圆的大红日从山后面升上蓝天啦！山上的花朵笑了，小鸟笑了，绒绒也开心地挥挥小手：“早安，太阳公公！”',
+        text: '哇！一轮圆圆的大红日从山后面升上蓝天啦！山上的花朵笑了，小鸟笑了，绒绒也开心地挥挥小手：“早安，太阳公公！”太阳公公笑着说：“早安，绒绒！”',
         illustration: '/images/story-sun.jpg',
       },
     ],
@@ -81,7 +82,7 @@ export const BUILTIN_STORIES: StoryBook[] = [
     pages: [
       {
         id: 'p1',
-        text: '森林里有一颗爱笑的小水滴，叫嘀嗒。微风轻轻一吹，嘀嗒跳进清清的小溪水里，开始了一场大冒险！',
+        text: '森林里有一颗爱笑的小水滴，叫嘀嗒。微风轻轻一吹，嘀嗒跳进清清的小溪水里，开始了一场大冒险！嘀嗒说：“我要去帮帮小伙伴！”',
         illustration: '/images/story-water.jpg',
         nextPageId: 'p2',
       },
@@ -118,7 +119,7 @@ export const BUILTIN_STORIES: StoryBook[] = [
       },
       {
         id: 'p4',
-        text: '太阳照在溪水上，水面闪闪发亮。小鱼吐出欢快的泡泡，大家都很喜欢乐于助人的小水滴嘀嗒！',
+        text: '太阳照在溪水上，水面闪闪发亮。小鱼吐出欢快的泡泡，大家都很喜欢乐于助人的小水滴嘀嗒！嘀嗒笑着说：“能帮上忙，我真开心！”',
         illustration: '/images/story-water.jpg',
       },
     ],
@@ -152,13 +153,13 @@ export const BUILTIN_STORIES: StoryBook[] = [
     pages: [
       {
         id: 'p1',
-        text: '下午起风啦，天空滴答滴答下起了小雨。小兔子绒绒在森林里发现了一朵大大的红蘑菇，就像一把结实的小雨伞！',
+        text: '下午起风啦，天空滴答滴答下起了小雨。小兔子绒绒在森林里发现了一朵大大的红蘑菇，就像一把结实的小雨伞！绒绒说：“这里可以躲雨！”',
         illustration: '/images/story-rain.jpg',
         nextPageId: 'p2',
       },
       {
         id: 'p2',
-        text: '这时，小熊团团抱着蜂蜜罐子跑过来，耳朵都淋湿啦！绒绒伸出小手说：“快进来一起躲雨吧！”远处又传来一声轻响，是谁来了呢？',
+        text: '这时，小熊团团抱着蜂蜜罐子跑过来，耳朵都淋湿啦！团团问：“我能进来吗？”绒绒伸出小手说：“快进来一起躲雨吧！”远处又传来一声轻响，是谁来了呢？',
         illustration: '/images/story-rain.jpg',
         choices: [
           {
@@ -189,7 +190,7 @@ export const BUILTIN_STORIES: StoryBook[] = [
       },
       {
         id: 'p4',
-        text: '雨停啦！天空挂出七色彩虹。小兔绒绒、团团和好朋友们笑着回家，每个人的心里都装满了爱与快乐！',
+        text: '雨停啦！天空挂出七色彩虹。小兔绒绒、团团和好朋友们笑着回家。团团说：“谢谢你的蘑菇伞！”每个人的心里都装满了爱与快乐！',
         illustration: '/images/story-rain.jpg',
       },
     ],
@@ -223,7 +224,7 @@ export const BUILTIN_STORIES: StoryBook[] = [
     pages: [
       {
         id: 'p1',
-        text: '天黑了，弯弯的月亮笑眯眯地挂在夜空上。小兔子绒绒坐上一只神奇的木叶小船，轻轻划向亮晶晶的星河！',
+        text: '天黑了，弯弯的月亮笑眯眯地挂在夜空上。小兔子绒绒坐上一只神奇的木叶小船，轻轻划向亮晶晶的星河！绒绒说：“小船，带我去看星星吧！”',
         illustration: '/images/story-starboat.jpg',
         nextPageId: 'p2',
       },
@@ -260,7 +261,7 @@ export const BUILTIN_STORIES: StoryBook[] = [
       },
       {
         id: 'p4',
-        text: '星星船慢慢靠岸啦，绒绒打了个甜甜的哈欠，和月亮说晚安。明天太阳升起时，我们再去探险吧！',
+        text: '星星船慢慢靠岸啦，绒绒打了个甜甜的哈欠，轻轻说：“月亮公公，晚安。”明天太阳升起时，我们再去探险吧！',
         illustration: '/images/story-starboat.jpg',
       },
     ],
@@ -285,4 +286,5 @@ export const BUILTIN_STORIES: StoryBook[] = [
       },
     ],
   },
+  ...CLASSIC_STORIES,
 ];

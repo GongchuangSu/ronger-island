@@ -69,7 +69,7 @@ if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
   };
 }
 
-function pickBestVoice(langPrefix: 'zh' | 'en'): SpeechSynthesisVoice | null {
+function pickBestVoice(langPrefix: 'zh' | 'en', preferred?: string): SpeechSynthesisVoice | null {
   const voices = loadVoices();
   if (!voices.length) return null;
 
@@ -97,6 +97,7 @@ function pickBestVoice(langPrefix: 'zh' | 'en'): SpeechSynthesisVoice | null {
       ? ['Yunxia', 'Xiaoxiao', 'Xiaoyi', 'Tingting', 'Ting-Ting', 'Google 普通话', 'Li-Mu', 'Yu-shu']
       : ['Aria', 'Jenny', 'Ana', 'Samantha', 'Karen', 'Google US English'];
 
+  if (preferred) preferredNames.unshift(preferred);
   for (const name of preferredNames) {
     const found = searchPool.find((v) => v.name.includes(name));
     if (found) return found;
@@ -133,15 +134,26 @@ export function stopSpeaking() {
   }
 }
 
+interface SpeechOptions {
+  rate?: number;
+  pitch?: number;
+  storyClip?: string;
+  voice?: string;
+  volume?: number;
+  onStart?: () => void;
+  onEnd?: () => void;
+  onUnavailable?: () => void;
+}
+
 function speakViaWebSpeech(
   cleanText: string,
   lang: 'zh-CN' | 'en-US',
   mySeq: number,
-  options?: { rate?: number; pitch?: number; onStart?: () => void; onEnd?: () => void }
+  options?: SpeechOptions
 ) {
-  if (typeof window === 'undefined' || !('speechSynthesis' in window)) {
+  if (typeof window === 'undefined' || !window.speechSynthesis || !window.SpeechSynthesisUtterance) {
     setBgmDucked(false);
-    options?.onEnd?.();
+    (options?.onUnavailable ?? options?.onEnd)?.();
     return;
   }
 
@@ -154,9 +166,9 @@ function speakViaWebSpeech(
     utterance.lang = lang;
     utterance.rate = options?.rate ?? globalSpeechRate;
     utterance.pitch = options?.pitch ?? (lang === 'zh-CN' ? 1.05 : 1.02);
-    utterance.volume = 1;
+    utterance.volume = options?.volume ?? 1;
 
-    const voice = pickBestVoice(lang === 'zh-CN' ? 'zh' : 'en');
+    const voice = pickBestVoice(lang === 'zh-CN' ? 'zh' : 'en', options?.voice);
     if (voice) {
       utterance.voice = voice;
     }
@@ -165,14 +177,15 @@ function speakViaWebSpeech(
     setBgmDucked(true);
 
     let finished = false;
-    const done = (notifyCaller: boolean) => {
-      if (finished) return;
+    const done = (notifyCaller: boolean, failed = false) => {
+      if (finished || mySeq !== speakSeq) return;
       finished = true;
       clearTimers();
       if (mySeq === speakSeq) {
         activeUtterance = null;
         setBgmDucked(false);
-        if (notifyCaller) {
+        if (failed && options?.onUnavailable) options.onUnavailable();
+        else if (notifyCaller) {
           options?.onEnd?.();
         }
       }
@@ -185,11 +198,11 @@ function speakViaWebSpeech(
     utterance.onerror = (ev) => {
       const err = ev.error;
       const wasCanceled = err === 'canceled' || err === 'interrupted';
-      done(!wasCanceled);
+      done(!wasCanceled, true);
     };
 
     const estimatedMs = Math.max(4000, cleanText.length * 420 + 2500);
-    watchdogTimer = window.setTimeout(() => done(true), estimatedMs);
+    watchdogTimer = window.setTimeout(() => done(true,true), estimatedMs);
 
     keepAliveTimer = window.setInterval(() => {
       if (mySeq !== speakSeq) {
@@ -209,7 +222,7 @@ function speakViaWebSpeech(
       if (synth.paused) synth.resume();
       synth.speak(utterance);
     } catch {
-      done(true);
+      done(true,true);
     }
   };
 
@@ -228,7 +241,7 @@ function speakViaWebSpeech(
 export function speak(
   text: string,
   lang: 'zh-CN' | 'en-US' = 'zh-CN',
-  options?: { rate?: number; pitch?: number; onStart?: () => void; onEnd?: () => void }
+  options?: SpeechOptions
 ) {
   if (typeof document !== 'undefined' && isPaused()) return;
   const cleanText = text.trim();
@@ -261,7 +274,7 @@ export function speak(
   }
 
   // Keep online playback synchronous with the user gesture.
-  const manifestFile = clips[`${lang}|${cleanText}`];
+  const manifestFile = options?.storyClip ?? clips[`${lang}|${cleanText}`];
   const audio = manifestFile ? getSharedAudio() : null;
 
   if (!manifestFile || !audio) {
@@ -272,20 +285,22 @@ export function speak(
   const playClip = () => {
     setBgmDucked(true);
     let finished = false;
-    const done = (notifyCaller: boolean) => {
-      if (finished) return;
+    const done = (notifyCaller: boolean, failed = false) => {
+      if (finished || mySeq !== speakSeq) return;
       finished = true;
       clearTimers();
       if (mySeq === speakSeq) {
         setBgmDucked(false);
-        if (notifyCaller) {
+        if (failed && options?.onUnavailable) options.onUnavailable();
+        else if (notifyCaller) {
           options?.onEnd?.();
         }
       }
     };
 
     audio.src = src;
-    audio.playbackRate = (options?.rate ?? globalSpeechRate) < 0.85 ? 0.88 : 1.0;
+    audio.volume = options?.volume ?? 1;
+    audio.playbackRate = options?.storyClip && options.rate ? options.rate : (options?.rate ?? globalSpeechRate) < 0.85 ? 0.88 : 1.0;
     audio.onplaying = () => {
       if (mySeq === speakSeq) options?.onStart?.();
     };
@@ -300,7 +315,7 @@ export function speak(
     };
 
     const estimatedMs = Math.max(5000, cleanText.length * 500 + 3000);
-    watchdogTimer = window.setTimeout(() => done(true), estimatedMs);
+    watchdogTimer = window.setTimeout(() => done(true,true), estimatedMs);
 
     audio.play().catch(() => {
       // Autoplay blocked or unsupported -> fallback cleanly

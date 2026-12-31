@@ -332,6 +332,13 @@ test('离线启动、下载内置课程、断网加载新课程及音频分段',
   });
   assert.deepEqual(range,[206,12]);
   await page.reload();
+  await button(page,'故事屋').click();
+  await button(page,'逐句跟读').click();
+  const first=clipFor(storyLines(BUILTIN_STORIES[0],BUILTIN_STORIES[0].pages[0])[0]);
+  const heard=page.waitForResponse(r=>r.url().endsWith('/'+first) && r.fromServiceWorker());
+  await button(page,/开始跟读/).click();
+  assert.ok((await heard).ok());
+  await page.reload();
   await parents(page);
   page.once('dialog', dialog => dialog.accept());
   await button(page, '删除课程缓存').click();
@@ -1533,6 +1540,7 @@ test('绘本分档、逐句跟读与点字中断，重读故事不重复发星',
   const btn=name=>button(page,name);
   await btn('故事屋').click();
   await btn('5 岁档').click();
+  await btn('原创').click();
   assert.equal(await page.getByRole('button',{name:/开始听故事/}).count(),1);
   await btn(/开始听故事/).click();
   await btn('逐句跟读').click();
@@ -1595,4 +1603,130 @@ test('档案切换保留旧版数据，跨设备模拟备份导入和重置只�
   await switchTo(1);
   assert.deepEqual(Object.keys((await state(page)).hanziProgress),['月']);
   assert.equal(await page.evaluate(()=>localStorage.ronger_brick_board_prefs_v1),undefined);
+});
+
+import { STORY_AUDIO } from '../src/data/storyAudio.ts';
+import { storyKey, storyLines, narration } from '../src/data/storyVoices.ts';
+
+const clipFor = line=>STORY_AUDIO[storyKey(line)];
+async function storyPlayback(t) {
+  const page=await openApp(t);
+  await button(page,'故事屋').click();
+  await button(page,/开始听故事/).waitFor();
+  // Control media completion independently of actual speech duration.
+  await page.evaluate(()=>{
+    window.clips=[];
+    HTMLMediaElement.prototype.play = async function(){
+      const finish=this.onended;
+      window.clips.push({file:this.src.split('/').pop(), rate:this.playbackRate, volume:this.volume});
+      if(finish) window.setTimeout(()=>finish.call(this),55);
+    };
+  });
+  return page;
+}
+
+test('全部绘本播放正确的书名和首句，旁白切到角色，逐句模式只播放选中的句子',async t=>{
+  const page=await storyPlayback(t);
+  for(const book of BUILTIN_STORIES) {
+    await page.evaluate(()=>{window.clips=[]});
+    await page.getByRole('heading',{name:book.title,exact:true}).click();
+    await button(page,'朗读这一页').waitFor();
+    const clips=await page.evaluate(()=>window.clips.map(c=>c.file));
+    assert.deepEqual(clips,[narration(book.title),...storyLines(book,book.pages[0])].map(clipFor));
+    await button(page,'返回故事书架').click();
+  }
+  await button(page,'逐句跟读').click();
+  await button(page,/开始跟读/).click();
+  await button(page,'下一句').click();
+  await button(page,'朗读这一页').waitFor();
+  assert.equal(await page.evaluate(()=>window.clips.at(-1).file),clipFor(storyLines(BUILTIN_STORIES[0],BUILTIN_STORIES[0].pages[0])[1]));
+  assert.equal(await page.locator('.reading-line').count(),1);
+});
+
+test('扮演角色停在孩子台词，示范后仍需确认，切换角色或模式不会开麦或串播',async t=>{
+  const page=await storyPlayback(t);
+  const btn=name=>button(page,name);
+  await btn('角色扮演').click();
+  await btn(/开始扮演/).click();
+  await page.getByText('轮到你啦 · 绒绒').waitFor();
+  const own=clipFor({speaker:'绒绒',text:'“太阳公公，你在哪儿呀？”'});
+  assert.ok(!await page.evaluate(file=>window.clips.some(c=>c.file===file),own));
+  assert.ok(await btn('翻到下一页').isDisabled());
+  await btn('听示范').click();
+  await page.waitForFunction(file=>window.clips.at(-1).file===file,own);
+  await page.waitForTimeout(120);
+  await btn('我读好了').click();
+  await btn('翻到下一页').waitFor();
+  assert.equal(await btn('翻到下一页').isEnabled(),true);
+  await page.getByLabel('我来演').selectOption('旁白');
+  await page.getByText('轮到你啦 · 旁白').waitFor();
+  await btn('逐句跟读').click();
+  await btn('重听这句').waitFor();
+  assert.equal(await btn('我读好了').count(),0);
+  assert.deepEqual(await page.evaluate(()=>[window.calls.mic,window.calls.recognize]),[0,0]);
+});
+
+test('睡前故事慢速低音量自动走完一个分支，结束不测验不发星，退出后恢复普通音量',async t=>{
+  const page=await storyPlayback(t);
+  const btn=name=>button(page,name);
+  const before=await state(page);
+  await btn('睡前故事').click();
+  await btn(/开始睡前故事/).click();
+  await page.getByText('晚安，做个好梦').waitFor({timeout:16000});
+  const clips=await page.evaluate(()=>window.clips);
+  assert.ok(clips.every(c=>c.rate<0.9&&c.volume<0.8));
+  const book=BUILTIN_STORIES[0];
+  assert.deepEqual(clips.map(c=>c.file),[narration(book.title),...book.pages.filter(p=>p.id!=='p3b').flatMap(p=>storyLines(book,p))].map(clipFor));
+  assert.equal((await state(page)).stars,before.stars);
+  assert.deepEqual((await state(page)).completedStories,before.completedStories);
+  await btn('返回故事书架').click();
+  await btn('听故事').click();
+  await btn(/开始听故事/).click();
+  assert.equal(await page.evaluate(()=>window.clips.at(-1).volume),1);
+});
+
+test('睡前故事无音频和系统语音时给出重试提示，不跳页',async t=>{
+  const page=await storyPlayback(t);
+  await page.evaluate(()=>{
+    Object.defineProperty(window,'speechSynthesis',{value:undefined,configurable:true});
+    HTMLMediaElement.prototype.play = async function(){throw new Error('blocked')};
+  });
+  await button(page,'睡前故事').click();
+  await button(page,/开始睡前故事/).click();
+  await page.getByText(/暂时听不到声音/).waitFor();
+  await page.waitForTimeout(2050);
+  await page.locator('button[title*="早"]').first().waitFor();
+  await button(page,'朗读这一页').waitFor();
+});
+
+test('经典书架组合筛选，四个场景随翻页更新，读后问答与返回书架', async t=>{
+  const page=await storyPlayback(t);
+  const btn=name=>button(page,name);
+  const search=page.getByRole('searchbox',{name:'搜索书名'});
+  const books=page.getByRole('button',{name:/开始听故事/});
+  assert.equal(await books.count(),32);
+  await btn('童话').click();
+  assert.equal(await books.count(),11);
+  await btn('5 岁档').click();
+  await search.fill('乌鸦');
+  await btn('查看全部绘本').click();
+  assert.equal(await books.count(),32);
+  await btn('寓言').click();
+  await btn('5 岁档').click();
+  await search.fill('喝水');
+  assert.equal(await books.count(),1);
+  await btn(/乌鸦喝水/).click();
+  for (let i=1;i<=4;i++) {
+    const img=page.locator('.book-sheet img[alt="乌鸦喝水"]');
+    await img.evaluate(el=>el.decode());
+    assert.ok((await img.getAttribute('src')).endsWith('/story-crow-'+i+'.jpg'));
+    await btn(i<4?'翻到下一页':'进入故事小问答').click();
+  }
+  await btn(/升高了/).click();
+  await page.getByText(/每本故事首次/).waitFor();
+  assert.ok((await state(page)).completedStories.includes('story-crow'));
+  await btn('返回故事书架').click();
+  assert.equal(await search.inputValue(),'喝水');
+  assert.equal(await books.count(),1);
+  assert.equal(await btn('寓言').getAttribute('aria-pressed'),'true');
 });

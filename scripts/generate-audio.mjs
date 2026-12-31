@@ -1,3 +1,5 @@
+import { BUILTIN_STORIES } from '../src/data/storyData.ts';
+import { bookAudio, cast, storyKey } from '../src/data/storyVoices.ts';
 import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
@@ -5,19 +7,17 @@ import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 
 const execFileAsync = promisify(execFile);
-const root = '/Users/wps/Documents/Github/ronger-island';
+const root = path.resolve(import.meta.dirname, '..');
 const outDir = path.join(root, 'public/audio');
 fs.mkdirSync(outDir, { recursive: true });
 
 const FORCE_REGEN = process.argv.includes('--force');
-const EDGE_TTS_BIN =
-  process.env.EDGE_TTS_BIN ||
-  '/Users/wps/.gemini/antigravity/brain/fb456f3d-0703-470d-b682-ca8670580c1a/scratch/tts_venv/bin/edge-tts';
-const FFMPEG_BIN = process.env.FFMPEG_BIN || '/usr/local/bin/ffmpeg';
+const EDGE_TTS_BIN = process.env.EDGE_TTS_BIN || 'edge-tts';
+const FFMPEG_BIN = process.env.FFMPEG_BIN || 'ffmpeg';
 
 // Voice profiles:
 // - Chinese (Hanzi precision): zh-CN-YunxiaNeural at clear standard pace (0%, +0Hz)
-// - Chinese (Story/Encyclopedia/3D Island/Math/Pet): zh-CN-YunxiaNeural lively kid tone (+4%, +2Hz)
+// - Chinese (Encyclopedia/3D Island/Math/Pet): zh-CN-YunxiaNeural lively kid tone (+4%, +2Hz)
 // - English (Phonics/Words/Sentences): en-US-AriaNeural clear kid-friendly pace (-6%, +0Hz)
 const VOICE_PROFILES = {
   'zh-hanzi': { voice: 'zh-CN-YunxiaNeural', rate: '+0%', pitch: '+0Hz' },
@@ -28,7 +28,7 @@ const VOICE_PROFILES = {
 // Read all TS data & component sources so manifest keys match runtime speakZh / speakEn 1:1
 const read = (rel) => fs.readFileSync(path.join(root, rel), 'utf8');
 const hanziSrc = read('src/data/hanziData.ts');
-const storySrc = read('src/data/storyData.ts');
+
 const englishSrc = read('src/data/englishData.ts');
 const mathSrc = read('src/data/mathData.ts');
 const petSrc = read('src/data/petData.ts');
@@ -90,24 +90,13 @@ for (const m of hanziPageSrc.matchAll(/\['([^']+)',\s*'([^']+)',\s*'[^']+'\]/g))
 // =========================================================================
 // 2. STORY HOUSE (4 illustrated interactive storybooks)
 // =========================================================================
-const storyTitles = [...storySrc.matchAll(/title:\s*'([^']+)'/g)].map((m) => m[1]);
-const storyTexts = [...storySrc.matchAll(/text:\s*'([^']+)'/g)].map((m) => m[1]);
-const storyFeedbacks = [...storySrc.matchAll(/feedback:\s*'([^']+)'/g)].map((m) => m[1]);
-const storyQuestions = [...storySrc.matchAll(/question:\s*'([^']+)'/g)].map((m) => m[1]);
-const storyEncs = [...storySrc.matchAll(/encouragement:\s*'([^']+)'/g)].map((m) => m[1]);
-
-storyTitles.forEach((title, idx) => {
-  const firstText = storyTexts[idx * 5];
-  if (firstText) add('zh-CN', `${title}。${firstText}`, 'zh-lively');
-});
-for (const t of storyTexts) add('zh-CN', t, 'zh-lively');
-for (const f of storyFeedbacks) add('zh-CN', f, 'zh-lively');
-for (const q of storyQuestions) {
-  add('zh-CN', q, 'zh-lively');
-  add('zh-CN', `故事听完啦！来回答一个有趣的小问题吧：${q}`, 'zh-lively');
+for (const book of BUILTIN_STORIES) {
+  for (const line of bookAudio(book)) {
+    const name = cast[line.speaker];
+    VOICE_PROFILES[name] = {voice:'zh-CN-'+name+'Neural',rate:name==='Xiaoxiao'?'-8%':'-4%',pitch:'+0Hz'};
+    entries.set(storyKey(line), {lang:'zh-CN',text:line.text,profile:name});
+  }
 }
-for (const e of storyEncs) add('zh-CN', e, 'zh-lively');
-add('zh-CN', '差一点点哦，再想一想刚才的故事吧！', 'zh-lively');
 
 // =========================================================================
 // 3. ENGLISH CORNER (26 Phonics + 76 Theme Words + CVC + Letters -> AriaNeural)
@@ -305,16 +294,24 @@ for (const m of englishSrc.matchAll(/zh:\s*'([^']+)'/g)) {
 }
 void speakingTheaterSrc;
 
-const list = [...entries.entries()];
+add('zh-CN','欢迎来到积木工坊岛！在这里可以 360 度旋转，跟着步骤搭火箭、小黄鸭和童话城堡！');
+const storyOnly = process.argv.includes('--stories-only');
+const list = [...entries.entries()].filter(([key])=>!storyOnly || key.startsWith('story|'));
 const zhCount = list.filter(([, v]) => v.lang === 'zh-CN').length;
 const enCount = list.filter(([, v]) => v.lang === 'en-US').length;
 console.log(
-  `Total clips: ${list.length} (zh-CN Yunxia: ${zhCount}, en-US Aria: ${enCount}), force=${FORCE_REGEN}`
+  `Total clips: ${list.length} (zh-CN: ${zhCount}, en-US Aria: ${enCount}), force=${FORCE_REGEN}`
 );
 
 const manifest = {};
-const activeFilenames = new Set();
-const CONCURRENCY = 6;
+if (storyOnly) {
+  const {AUDIO_MANIFEST} = await import('../src/data/audioManifest.ts');
+  for (const [key,file] of Object.entries(AUDIO_MANIFEST)) {
+    if (!key.startsWith('story|')) manifest[key] = file;
+  }
+}
+const activeFilenames = new Set(Object.values(manifest));
+const CONCURRENCY = 4;
 let nextIndex = 0;
 let generatedCount = 0;
 let skippedCount = 0;
@@ -390,20 +387,26 @@ async function worker() {
 
 await Promise.all(Array.from({ length: CONCURRENCY }, () => worker()));
 
+if (failedCount) throw new Error("Incomplete generation, keeping existing audio index");
 // Clean up any orphaned .m4a files no longer referenced by manifest
 let removedOrphans = 0;
 for (const f of fs.readdirSync(outDir)) {
-  if (f.endsWith('.m4a') && !activeFilenames.has(f)) {
+  if (process.argv.includes('--prune') && f.endsWith('.m4a') && !activeFilenames.has(f)) {
     fs.unlinkSync(path.join(outDir, f));
     removedOrphans++;
   }
 }
 
-const manifestTs = `// Auto-generated static Neural TTS audio manifest (zh-CN: YunxiaNeural, en-US: AriaNeural)
-// Universal offline-first playback for WeChat, iOS Safari, Android Chrome & Desktop
-export const AUDIO_MANIFEST: Record<string, string> = ${JSON.stringify(manifest, null, 2)};
-`;
-fs.writeFileSync(path.join(root, 'src/data/audioManifest.ts'), manifestTs);
+// Only the reader needs the story index. Keep it out of the offline startup bundle.
+for (const [file, name, story] of [
+  ['audioManifest.ts', 'AUDIO_MANIFEST', false],
+  ['storyAudio.ts', 'STORY_AUDIO', true],
+]) {
+  const subset = Object.fromEntries(Object.entries(manifest).filter(([key])=>key.startsWith('story|') === story));
+  const source = '// Generated by scripts/generate-audio.mjs\nexport const ' + name +
+    ': Record<string, string> = ' + JSON.stringify(subset, null, 2) + ';\n';
+  fs.writeFileSync(path.join(root, 'src/data', file), source);
+}
 
 const files = fs.readdirSync(outDir).filter((f) => f.endsWith('.m4a'));
 const totalBytes = files.reduce((acc, f) => acc + fs.statSync(path.join(outDir, f)).size, 0);

@@ -6,6 +6,12 @@ let masterGain: GainNode | null = null;
 let loopTimer: number | null = null;
 let isBgmEnabled = false;
 let isDucked = false;
+let quietReading = false;
+
+export function setQuietReading(quiet: boolean) {
+  quietReading = quiet;
+  setBgmDucked(isDucked);
+}
 let stepIdx = 0;
 
 // Warm, soothing C-major pentatonic music-box melody (Hz)
@@ -72,7 +78,7 @@ function playKalimbaNote(freq: number, duration: number, gainScale = 1) {
 }
 
 function tickNote() {
-  if (!isBgmEnabled || document.visibilityState !== 'visible') return;
+  if (quietReading || !isBgmEnabled || document.visibilityState !== 'visible') return;
   const ctx = ensureContext();
   if (!ctx) return;
 
@@ -110,7 +116,7 @@ export function setBgmDucked(ducked: boolean) {
   isDucked = ducked;
   if (!bgmCtx || !masterGain) return;
   const now = bgmCtx.currentTime;
-  const target = isDucked ? 0.011 : 0.036;
+  const target = quietReading ? 0 : isDucked ? 0.011 : 0.036;
   masterGain.gain.cancelScheduledValues(now);
   masterGain.gain.setTargetAtTime(target, now, 0.12);
 }

@@ -11,6 +11,7 @@
     "test": "node --experimental-strip-types --test tests/learning.test.mjs tests/storage.test.mjs tests/plan.test.mjs tests/story.test.mjs tests/performance.test.mjs tests/offline.test.mjs && npm run content:check",
     "test:devices": "node scripts/check-devices.mjs",
     "test:e2e": "node --experimental-strip-types --test tests/browser.test.mjs",
+    "audio:stories": "node --experimental-strip-types scripts/generate-audio.mjs --stories-only",
     "content:update": "node --experimental-strip-types scripts/content-audit.mjs --write",
     "content:check": "node --experimental-strip-types scripts/content-audit.mjs",
     "perf:home": "node scripts/benchmark-home.mjs",
