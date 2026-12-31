@@ -1,3 +1,4 @@
+import { daytimeZone } from './daytime.mjs';
 import { chromium, webkit, firefox, devices } from 'playwright-core';
 import { preview } from 'vite';
 import assert from 'node:assert/strict';
@@ -14,7 +15,7 @@ try {
   for (const name of (process.env.ENGINES || 'chrome').split(',')) {
     const browser = await ({chrome:chromium,webkit,firefox})[name].launch(name==='chrome'?{channel:'chrome'}:{});
     try {
-      const page = await browser.newPage({reducedMotion:'reduce',hasTouch:true});
+      const page = await browser.newPage({timezoneId:daytimeZone,reducedMotion:'reduce',hasTouch:true});
       page.setDefaultTimeout(10000);
       page.on('pageerror',error=>issues.push(error.message));
       await page.addInitScript(()=>Object.defineProperty(window,'WebGLRenderingContext',{value:undefined}));
@@ -70,7 +71,7 @@ assert.deepEqual(issues,[]);
 
 async function touchCourse(browser,model) {
   assert.ok(devices[model],model);
-  const page = await browser.newPage({...devices[model],reducedMotion:'reduce'});
+  const page = await browser.newPage({timezoneId:daytimeZone,...devices[model],reducedMotion:'reduce'});
   page.on('pageerror',error=>issues.push(model+' '+error.message));
   page.setDefaultTimeout(9000);
   await page.goto(server.resolvedUrls.local[0]);

@@ -17,6 +17,7 @@
  *   npm run demo:video -- --headed --out demo/custom.mp4
  */
 
+import { daytimeZone } from './daytime.mjs';
 import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
@@ -527,6 +528,7 @@ async function recordAllScenes(url, scenes, viewport, cacheDir) {
   const recordedScenes = [];
   try {
     const context = await browser.newContext({
+      timezoneId: daytimeZone,
       viewport: { width: viewport.width, height: viewport.height },
       deviceScaleFactor: viewport.deviceScaleFactor,
       hasTouch: true,

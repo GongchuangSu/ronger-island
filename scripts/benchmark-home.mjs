@@ -1,4 +1,5 @@
 // Cold browser contexts, no service worker or cached course data. Timing is diagnostic.
+import { daytimeZone } from './daytime.mjs';
 import { chromium } from 'playwright-core';
 import { preview } from 'vite';
 import assert from 'node:assert/strict';
@@ -9,7 +10,7 @@ try {
   browser = await chromium.launch({channel:'chrome'});
   const samples = [];
   for (let i=0; i<5; i++) {
-    const page = await browser.newPage({viewport:{width:390,height:844},deviceScaleFactor:2,serviceWorkers:'block'});
+    const page = await browser.newPage({timezoneId:daytimeZone,viewport:{width:390,height:844},deviceScaleFactor:2,serviceWorkers:'block'});
     const cdp = await page.context().newCDPSession(page);
     await cdp.send('Emulation.setCPUThrottlingRate',{rate:4});
     await page.addInitScript(()=>{

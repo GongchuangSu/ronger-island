@@ -297,3 +297,20 @@ test('切换后旧标签的延迟写入仍留在原档案，所有扩展存档�
   records.set('ronger_active_profile_v1','invalid');
   assert.equal((await import('../src/store/storage.ts?invalid')).profile,1);
 });
+
+import { isBedtime, nextBedtimeChange } from '../src/utils/bedtime.ts';
+
+test('按本地时间在 21 点至次日 7 点休息，边界跨年且不修改传入的时间',()=>{
+  for(const [time, locked, next] of [
+    ['2026-12-31T20:59:59.999',false,'2026-12-31T21:00:00'],
+    ['2026-12-31T21:00:00',true,'2027-01-01T07:00:00'],
+    ['2027-01-01T00:00:00',true,'2027-01-01T07:00:00'],
+    ['2027-01-01T06:59:59.999',true,'2027-01-01T07:00:00'],
+    ['2027-01-01T07:00:00',false,'2027-01-01T21:00:00'],
+  ]) {
+    const now=new Date(time);
+    assert.equal(isBedtime(now),locked);
+    assert.equal(nextBedtimeChange(now), Date.parse(next)-Date.parse(time));
+    assert.equal(now.getTime(),Date.parse(time));
+  }
+});

@@ -1,4 +1,7 @@
 import { setPaused } from '../utils/activity';
+import { useBedtime } from './useBedtime';
+import { isBedtime } from '../utils/bedtime';
+import { Bedtime } from '../components/Bedtime';
 import { useCareClock } from './useCareClock';
 import { completeLesson, markReviewMiss, reviewCharacter } from '../utils/hanziProgress';
 import React, { createContext, useContext, useEffect, useMemo, useRef, useState, useCallback } from 'react';
@@ -146,7 +149,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   }, [state.dailyQuest.date]);
   const [immersiveMode, setImmersiveMode] = useState(false);
   const [confettiSeq, setConfettiSeq] = useState(0);
-  const { eyeCareLocked, restUntil, unlockEyeCare } = useCareClock(state.settings, setState);
+  const asleep = useBedtime();
+  const { eyeCareLocked, restUntil, unlockEyeCare } = useCareClock(state.settings, setState, asleep);
   const [celebrationToast, setCelebrationToast] = useState<{ message: string; stars: number } | null>(null);
 
   const triggerConfetti = useCallback(() => {
@@ -167,9 +171,15 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   }, [state]);
 
   React.useLayoutEffect(() => {
+    if (asleep) {
+      setActiveTab('home');
+      setImmersiveMode(false);
+      setCelebrationToast(null);
+      try { sessionStorage.removeItem('island:retry'); } catch { /* Storage is optional. */ }
+    }
     setGlobalSpeechRate(state.settings.speechRate);
     function sync(hidden = document.hidden) {
-      const paused = hidden || eyeCareLocked;
+      const paused = hidden || asleep || isBedtime() || eyeCareLocked;
       setPaused(paused);
       setSoundEnabled(!paused && state.settings.soundEnabled);
       setBgmEnabled(!paused && state.settings.bgmEnabled);
@@ -189,7 +199,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       window.removeEventListener('pagehide',hide);
       window.removeEventListener('pageshow',change);
     };
-  }, [eyeCareLocked, state.settings.soundEnabled, state.settings.speechRate, state.settings.bgmEnabled]);
+  }, [asleep, eyeCareLocked, state.settings.soundEnabled, state.settings.speechRate, state.settings.bgmEnabled]);
 
   useEffect(() => {
     const onPointer = () => unlockBgmOnGesture();
@@ -645,7 +655,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     ]
   );
 
-  return <AppContext.Provider value={value}>{children}</AppContext.Provider>;
+  return <AppContext.Provider value={value}>{asleep ? <Bedtime /> : children}</AppContext.Provider>;
 };
 
 export function useApp() {

@@ -15,7 +15,7 @@ function loadClock() {
   return parseClock(raw,legacy);
 }
 
-export function useCareClock(settings: AppSettings, setState: Dispatch<SetStateAction<PersistedState>>) {
+export function useCareClock(settings: AppSettings, setState: Dispatch<SetStateAction<PersistedState>>, asleep: boolean) {
   const {eyeCareMinutes: limit, restMinutes = 0} = settings;
   const [initial] = useState(loadClock);
   const clock = useRef(initial);
@@ -29,6 +29,7 @@ export function useCareClock(settings: AppSettings, setState: Dispatch<SetStateA
   }, []);
 
   useEffect(() => {
+    if (asleep) return;
     let visible = !document.hidden;
     let lastSave = elapsed();
     last.current = lastSave;
@@ -80,12 +81,13 @@ export function useCareClock(settings: AppSettings, setState: Dispatch<SetStateA
     window.addEventListener('pageshow',resume);
     window.addEventListener('storage',sync);
     return () => {
+      hide();
       window.clearInterval(timer);
       document.removeEventListener('visibilitychange',visibility);
       window.removeEventListener('pagehide',hide);
       window.removeEventListener('pageshow',resume);
       window.removeEventListener('storage',sync);
     };
-  },[limit,restMinutes,setState]);
+  },[limit,restMinutes,setState,asleep]);
   return {restUntil, eyeCareLocked: restUntil !== null, unlockEyeCare};
 }

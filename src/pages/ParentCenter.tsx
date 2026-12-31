@@ -489,6 +489,10 @@ export const ParentCenter: React.FC = () => {
       {/* Child Profile, Eye-care & Audio Controls */}
       <section id="preferences" tabIndex={-1} className="bg-white rounded-[2rem] p-6 sm:p-7 border border-[#E6DFD1] space-y-6">
         <h2 className="text-xl font-extrabold text-[#1F2D3A]">宝贝昵称、护眼定时与语音</h2>
+        <p className="rounded-2xl bg-[#eff3fa] p-4 text-[#334965]">
+          <strong>夜间休息 · 21:00 至次日 7:00</strong><br/>
+          按设备本地时间，所有岛屿和故事屋都会休息。关闭护眼提醒也不会取消夜间休息。
+        </p>
 
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-5">
           <div>

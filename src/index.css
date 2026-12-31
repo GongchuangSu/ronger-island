@@ -351,3 +351,20 @@ main:focus { outline: none !important; }
   .follow-controls button { padding-inline:.25rem; }
   .follow-controls [role=status] { font-size:.875rem; }
 }
+
+.bedtime-screen {
+  min-height: 100vh;
+  min-height: 100dvh;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  padding: 2rem 1rem;
+  text-align: center;
+  color: #d7e2ef;
+  background: radial-gradient(ellipse at 50% 35%, #233958, #101e33 65%, #0c1729);
+}
+.bedtime-screen svg { width: min(85vw, 21rem, 55vh); }
+.bedtime-screen h1 { color: #ffe6b6; font-size: clamp(1.6rem, 6vw, 2.2rem); font-weight: 800; margin: 1.4rem 0 .8rem; outline: none; }
+.bedtime-screen p { font-size: 1.075rem; line-height: 1.9; }
+.bedtime-screen small { margin-top: 2rem; font-size: .94rem; color: #b4c7e2; }

@@ -1,3 +1,4 @@
+import { daytimeZone } from '../scripts/daytime.mjs';
 import { before, after, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { chromium } from 'playwright-core';
@@ -17,8 +18,10 @@ const button = (page, name) => page.getByRole('button', { name, exact: typeof na
 const state = page => page.evaluate(() => JSON.parse(localStorage.ronger_island_state_v1));
 const day = 86_400_000;
 
-async function openApp(t, chars = [], gpu = false) {
-  const page = await browser.newPage({ viewport: { width: 390, height: 844 } });
+async function openApp(t, chars = [], gpu = false, {measureResources = false} = {}) {
+  const page = await browser.newPage({ viewport: { width: 390, height: 844 }, timezoneId: measureResources ? daytimeZone : undefined });
+  // Keep review dates aligned with the test runner. Resource tests need native performance entries.
+  if (!measureResources) await page.clock.install({time: new Date(new Date().setHours(12, 0, 0, 0))});
   const errors = [];
   page.on('console', message => {
     if (message.type() === 'error') errors.push(message.text());
@@ -215,7 +218,7 @@ async function parents(page) {
 }
 
 test('首页按需加载，WebGL 不可用时可阅读图纸、切换步骤并返回', async t => {
-  const page = await openApp(t);
+  const page = await openApp(t, [], false, {measureResources:true});
   if (process.env.QA_SCREENSHOTS) {
     await page.screenshot({ path: process.env.QA_SCREENSHOTS + '/home2d.jpg', animations: 'disabled' });
   }
@@ -647,7 +650,7 @@ test('可缩放，窄屏导航触控区域和各尺寸首页无横向溢出',asy
 });
 
 test('首屏只下载匹配的地图和首页脚本，首页与课程点读首击可用',async t=>{
-  const page = await openApp(t);
+  const page = await openApp(t, [], false, {measureResources:true});
   const map = page.getByAltText('绒耳奇幻岛全景互动地图');
   await map.evaluate(img=>img.decode());
   const entries = await page.evaluate(()=>performance.getEntriesByType('resource')
@@ -723,7 +726,7 @@ function simulateVisibility(page, hidden) {
 }
 
 test('家长启用轻量模式后刷新和离线打开图纸均不探测或下载 3D 引擎',async t=>{
-  const page=await openApp(t,[],true);
+  const page=await openApp(t, [], true, {measureResources:true});
   const btn=name=>button(page,name);
   await parents(page);
   await page.getByLabel('轻量平面模式').check();
@@ -812,10 +815,9 @@ test('前台累计、后台暂停、休息截止跨刷新且到期恢复，锁�
   await parents(page);
   await page.getByLabel('休息结束方式').selectOption('5');
   await button(page,'奇幻岛').click();
-  await page.clock.install();
   await page.reload();
   await button(page,'开启今天的岛屿探险').waitFor();
-  await page.clock.pauseAt(new Date(Date.now()+2000));
+  await page.clock.pauseAt(new Date(await page.evaluate(()=>Date.now())+2000));
   await simulateVisibility(page,true);
   const read=()=>page.evaluate(()=>JSON.parse(localStorage.ronger_care_clock_v2));
   const saved=await read();
@@ -1218,7 +1220,7 @@ test('薄弱学科排在首站，地图同步选中，主按钮优先进入复�
 });
 
 test('慢网切换岛屿显示当前目的地，可随时切走，旧请求完成不抢回页面',{timeout:20000},async t=>{
-  const page=await browser.newPage({serviceWorkers:'block',viewport:{width:390,height:844}});
+  const page=await browser.newPage({timezoneId:daytimeZone,serviceWorkers:'block',viewport:{width:390,height:844}});
   t.after(()=>page.close());
   page.setDefaultTimeout(7000);
   const math=Promise.withResolvers();
@@ -1359,7 +1361,7 @@ test('离线检查能发现被清理的启动文件，修复后重新断网可�
 });
 
 test('旧版汉字岛脚本失效时，手动重载激活等待中的版本并只恢复一次原岛',{timeout:45000},async t=>{
-  const context=await browser.newContext();
+  const context=await browser.newContext({timezoneId:daytimeZone});
   t.after(()=>context.close());
   const page=await context.newPage();
   page.setDefaultTimeout(10000);
@@ -1463,8 +1465,7 @@ test('七个到期字分成六加一，首组无奖励，整批完成只发四�
 
 test('保持汉字岛打开，到期时自动从自由练习切换到复习泡泡',async t=>{
   const page=await openApp(t);
-  const now=Date.now();
-  await page.clock.install({time:new Date(now)});
+  const now=await page.evaluate(()=>Date.now());
   await seedPractice(page,s=>{
     s.hanziProgress.月={char:'月',mastered:true,practiceCount:1,stars:3,lastPracticedAt:now-day+60000,nextReviewAt:now+60000};
   });
@@ -1729,4 +1730,78 @@ test('经典书架组合筛选，四个场景随翻页更新，读后问答与�
   assert.equal(await search.inputValue(),'喝水');
   assert.equal(await books.count(),1);
   assert.equal(await btn('寓言').getAttribute('aria-pressed'),'true');
+});
+
+const goodnight = page => page.getByRole('heading',{name:'晚安，早点睡吧'});
+
+test('夜间休息在 21 点中断睡前故事，跨午夜不计时、不发星，7 点回首页',async t=>{
+  const page=await openApp(t);
+  await page.clock.setSystemTime(new Date(new Date().setHours(20,59,50,0)));
+  await seedPractice(page,s=>{s.settings.eyeCareMinutes=0});
+  await button(page,'故事屋').click();
+  await button(page,'睡前故事').click();
+  await page.clock.pauseAt(new Date(new Date().setHours(20,59,59,0)));
+  await page.evaluate(()=>{
+    window.played=[];
+    HTMLMediaElement.prototype.play=async function(){ window.played.push(this); };
+    HTMLMediaElement.prototype.pause=function(){this.wasPaused=true};
+  });
+  await button(page,/开始睡前故事/).click();
+  await button(page,'停止朗读').waitFor();
+  const initial=await state(page);
+  await page.clock.fastForward(1000);
+  await goodnight(page).waitFor();
+  assert.equal(await page.getByRole('button').count(),0);
+  assert.equal(await page.locator('.app-shell').count(),0);
+  assert.ok(await page.evaluate(()=>window.played.at(-1)?.wasPaused));
+  const locked=await state(page);
+  assert.equal(locked.stars,initial.stars);
+  assert.deepEqual(locked.completedStories,initial.completedStories);
+  await page.clock.fastForward(3*3600000);
+  await goodnight(page).waitFor();
+  await page.clock.fastForward(7*3600000-1);
+  await goodnight(page).waitFor();
+  await page.clock.fastForward(1);
+  await button(page,'开启今天的岛屿探险').waitFor();
+  assert.deepEqual((await state(page)).dailyMinutes,locked.dailyMinutes);
+  assert.equal(await page.evaluate(()=>window.played.length),1);
+});
+
+test('夜间休息覆盖护眼解锁，刷新和恢复旧页面也没有游戏入口',async t=>{
+  const page=await openApp(t);
+  await page.waitForFunction(()=>!!navigator.serviceWorker.controller);
+  // Finish the live session's page-hide save before seeding a prior lock.
+  await simulateVisibility(page,true);
+  await page.evaluate(()=>{
+    localStorage.ronger_care_clock_v2=JSON.stringify({usedMs:1200000,restUntil:0});
+    sessionStorage.setItem('island:retry','math');
+  });
+  await page.clock.setFixedTime(new Date(2027,0,3,23,30));
+  await page.context().setOffline(true);
+  await page.reload();
+  await goodnight(page).waitFor();
+  assert.equal(await page.evaluate(()=>navigator.onLine),false);
+  assert.equal(await page.getByRole('button').count(),0);
+  assert.equal(await page.evaluate(()=>sessionStorage.getItem('island:retry')),null);
+  await page.setViewportSize({width:320,height:480});
+  assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
+  await page.keyboard.press('Escape');
+  await page.keyboard.press('Enter');
+  await goodnight(page).waitFor();
+  await page.clock.setFixedTime(new Date(2027,0,4,7));
+  await page.evaluate(()=>window.dispatchEvent(new Event('pageshow')));
+  await page.getByRole('dialog',{name:'护眼休息'}).waitFor();
+});
+
+test('夜间休息在后台跨过 21 点后立即拦截游戏，恢复时不重开原游戏',async t=>{
+  const page=await openApp(t);
+  await button(page,'数学岛').click();
+  await page.getByRole('heading',{name:/思维数学岛/}).waitFor();
+  await simulateVisibility(page,true);
+  await page.clock.setFixedTime(new Date(2027,0,3,21));
+  await simulateVisibility(page,false);
+  await goodnight(page).waitFor();
+  await page.clock.setFixedTime(new Date(2027,0,4,7));
+  await page.evaluate(()=>window.dispatchEvent(new Event('focus')));
+  await button(page,'开启今天的岛屿探险').waitFor();
 });
