@@ -144,11 +144,66 @@ ruby.pinyin-ruby.pinyin-accent rt {
     linear-gradient(-45deg, transparent 49.6%, rgba(224, 109, 20, 0.14) 49.6%, rgba(224, 109, 20, 0.14) 50.4%, transparent 50.4%);
 }
 
+/* Rongrong Animated Bunny Puppet Moods (Speaking Theater) */
+@keyframes rongrongFloat {
+  0%, 100% { transform: translateY(0px); }
+  50% { transform: translateY(-4px); }
+}
+
+@keyframes rongrongEarPerk {
+  0%, 100% { transform: rotate(0deg); }
+  50% { transform: rotate(-6deg); }
+}
+
+@keyframes rongrongEarPerkRight {
+  0%, 100% { transform: rotate(0deg); }
+  50% { transform: rotate(6deg); }
+}
+
+@keyframes rongrongTalk {
+  0%, 100% { transform: scaleY(0.55); }
+  50% { transform: scaleY(1.25); }
+}
+
+@keyframes rongrongHop {
+  0%, 100% { transform: translateY(0) scale(1); }
+  35% { transform: translateY(-10px) scale(1.04); }
+  70% { transform: translateY(-2px) scale(0.98); }
+}
+
+@keyframes rongrongWave {
+  0%, 100% { transform: rotate(0deg); }
+  25% { transform: rotate(-22deg); }
+  65% { transform: rotate(12deg); }
+}
+
+@keyframes rongrongBlink {
+  0%, 92%, 100% { transform: scaleY(1); }
+  96% { transform: scaleY(0.12); }
+}
+
+.rongrong-idle { animation: rongrongFloat 2.8s ease-in-out infinite; }
+.rongrong-celebrate { animation: rongrongHop 0.72s ease-in-out infinite; }
+.rongrong-ear-l { transform-origin: 48px 54px; }
+.rongrong-ear-r { transform-origin: 72px 54px; }
+.rongrong-listening .rongrong-ear-l { animation: rongrongEarPerk 0.75s ease-in-out infinite; }
+.rongrong-listening .rongrong-ear-r { animation: rongrongEarPerkRight 0.75s ease-in-out infinite; }
+.rongrong-speaking .rongrong-mouth { transform-origin: 60px 88px; animation: rongrongTalk 0.24s ease-in-out infinite; }
+.rongrong-wave .rongrong-paw-r { transform-origin: 86px 104px; animation: rongrongWave 0.65s ease-in-out infinite; }
+.rongrong-eye { transform-origin: center; transform-box: fill-box; animation: rongrongBlink 4.2s ease-in-out infinite; }
+
 /* Respect user reduced motion preference */
 @media (prefers-reduced-motion: reduce) {
   .btn-tactile,
   .animate-pop-in,
-  .animate-gentle-shake {
+  .animate-gentle-shake,
+  .rongrong-idle,
+  .rongrong-celebrate,
+  .rongrong-listening .rongrong-ear-l,
+  .rongrong-listening .rongrong-ear-r,
+  .rongrong-speaking .rongrong-mouth,
+  .rongrong-wave .rongrong-paw-r,
+  .rongrong-eye {
     animation: none !important;
     transition: none !important;
     transform: none !important;

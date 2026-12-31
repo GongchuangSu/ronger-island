@@ -1,12 +1,14 @@
 import React, { useMemo, useState } from 'react';
 import { ArrowRight, CheckCircle2, Gamepad2, Mic, RefreshCw, RotateCcw, Sparkles, Volume2 } from 'lucide-react';
 import { CVC_SPELLING_LIST, ENGLISH_CATEGORIES, ENGLISH_WORDS, PHONICS_LIST } from '../data/englishData';
+import { judgeSingleEnglishWord } from '../data/speakingTheaterData';
+import { SpeakingTheater } from '../components/SpeakingTheater';
 import { useApp } from '../store/AppContext';
 import type { EnglishWord, PhonicsItem } from '../types';
 import { playCelebration, playSuccess, playTap, playTryAgain } from '../utils/sound';
-import { speakEn } from '../utils/speech';
+import { speakEn, speakEnZhEn } from '../utils/speech';
 
-type EnglishSubTab = 'phonics' | 'words' | 'spell' | 'listen-game' | 'memory-game';
+type EnglishSubTab = 'theater' | 'phonics' | 'words' | 'spell' | 'listen-game' | 'memory-game';
 
 function shuffle<T>(arr: T[]): T[] {
   const copy = [...arr];
@@ -27,7 +29,7 @@ interface MemoryCard {
 
 export const EnglishCorner: React.FC = () => {
   const { state, recordPhonicsLearned, recordEnglishWordLearned, awardStars } = useApp();
-  const [subTab, setSubTab] = useState<EnglishSubTab>('phonics');
+  const [subTab, setSubTab] = useState<EnglishSubTab>('theater');
 
   // Phonics active item
   const [activePhonics, setActivePhonics] = useState<PhonicsItem>(PHONICS_LIST[0]);
@@ -167,9 +169,16 @@ export const EnglishCorner: React.FC = () => {
       setSpeakResult('正在认真听你读英语...');
       rec.onresult = (e: SpeechRecognitionEvent) => {
         const heard = e.results?.[0]?.[0]?.transcript || '';
-        playSuccess();
-        setSpeakResult(`Awesome! 听到你读得真响亮：“${heard}”`);
-        awardStars(1, `英语跟读真棒！`);
+        const judged = judgeSingleEnglishWord(expectedWord, heard);
+        if (judged.passed) {
+          playSuccess();
+          setSpeakResult(judged.feedbackZh);
+          awardStars(1, `准确开口读英语 "${expectedWord}"！`);
+        } else {
+          playTryAgain();
+          setSpeakResult(judged.feedbackZh);
+          speakEn(expectedWord);
+        }
       };
       rec.onerror = () => {
         playSuccess();
@@ -255,9 +264,10 @@ export const EnglishCorner: React.FC = () => {
           </p>
         </div>
 
-        {/* Connected Segmented Mode Switcher (5 modes including CVC Spelling!) */}
+        {/* Connected Segmented Mode Switcher (6 balanced modes including Speaking Theater!) */}
         <div className="grid grid-cols-3 sm:inline-flex gap-1 bg-[#EFEAE0] p-1.5 rounded-2xl w-full sm:w-auto">
           {[
+            { id: 'theater', label: '🧺 情景开口' },
             { id: 'phonics', label: '🔤 自然拼读' },
             { id: 'words', label: '🍎 主题单词' },
             { id: 'spell', label: '🚂 拼词工坊' },
@@ -280,6 +290,9 @@ export const EnglishCorner: React.FC = () => {
           })}
         </div>
       </div>
+
+      {/* SUBTAB 0: RONGRONG SPEAKING THEATER (Picnic & Toy Shop 3-Step Tasks) */}
+      {subTab === 'theater' && <SpeakingTheater />}
 
       {/* SUBTAB 1: PHONICS A-Z */}
       {subTab === 'phonics' && (
@@ -419,14 +432,24 @@ export const EnglishCorner: React.FC = () => {
                   <p className="text-sm text-[#526475]">{activeWord.sentenceZh}</p>
                 </div>
               </div>
-              <button
-                type="button"
-                onClick={() => speakEn(`${activeWord.word}. ${activeWord.sentence}`)}
-                className="btn-tactile shrink-0 inline-flex items-center gap-2 px-5 py-3 rounded-full bg-[#2B72B8] text-white font-bold text-sm cursor-pointer"
-              >
-                <Volume2 className="w-4 h-4" />
-                <span>读单词和句子</span>
-              </button>
+              <div className="flex flex-wrap items-center gap-2 shrink-0">
+                <button
+                  type="button"
+                  onClick={() => speakEnZhEn(activeWord.word, activeWord.zh, { sandwich: true })}
+                  className="btn-tactile inline-flex items-center gap-1.5 px-4 py-3 rounded-full bg-[#FFF4E6] border border-[#F5D3A0] text-[#B85408] font-extrabold text-sm cursor-pointer"
+                >
+                  <Volume2 className="w-4 h-4" />
+                  <span>英→中→英磨耳朵</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => speakEn(`${activeWord.word}. ${activeWord.sentence}`)}
+                  className="btn-tactile inline-flex items-center gap-2 px-5 py-3 rounded-full bg-[#2B72B8] text-white font-bold text-sm cursor-pointer"
+                >
+                  <Volume2 className="w-4 h-4" />
+                  <span>读单词和句子</span>
+                </button>
+              </div>
             </div>
           )}
 

@@ -125,7 +125,7 @@ function speakViaWebSpeech(
   cleanText: string,
   lang: 'zh-CN' | 'en-US',
   mySeq: number,
-  options?: { rate?: number; pitch?: number; onEnd?: () => void }
+  options?: { rate?: number; pitch?: number; onStart?: () => void; onEnd?: () => void }
 ) {
   if (typeof window === 'undefined' || !('speechSynthesis' in window)) {
     setBgmDucked(false);
@@ -166,6 +166,9 @@ function speakViaWebSpeech(
       }
     };
 
+    utterance.onstart = () => {
+      if (mySeq === speakSeq) options?.onStart?.();
+    };
     utterance.onend = () => done(true);
     utterance.onerror = (ev) => {
       const err = ev.error;
@@ -213,7 +216,7 @@ function speakViaWebSpeech(
 export function speak(
   text: string,
   lang: 'zh-CN' | 'en-US' = 'zh-CN',
-  options?: { rate?: number; pitch?: number; onEnd?: () => void }
+  options?: { rate?: number; pitch?: number; onStart?: () => void; onEnd?: () => void }
 ) {
   const cleanText = text.trim();
   if (!cleanText || typeof window === 'undefined') {
@@ -265,6 +268,9 @@ export function speak(
 
     audio.src = assetUrl(`/audio/${manifestFile}`);
     audio.playbackRate = (options?.rate ?? globalSpeechRate) < 0.85 ? 0.88 : 1.0;
+    audio.onplaying = () => {
+      if (mySeq === speakSeq) options?.onStart?.();
+    };
     audio.onended = () => done(true);
     audio.onerror = () => {
       // Fallback to Web Speech API if static file fails to load
@@ -293,14 +299,67 @@ export function speak(
   speakViaWebSpeech(cleanText, lang, mySeq, options);
 }
 
-export function speakZh(text: string, options?: { rate?: number; onEnd?: () => void }) {
+export function speakZh(text: string, options?: { rate?: number; onStart?: () => void; onEnd?: () => void }) {
   speak(text, 'zh-CN', options);
 }
 
-export function speakEn(text: string, options?: { rate?: number; onEnd?: () => void }) {
+export function speakEn(text: string, options?: { rate?: number; onStart?: () => void; onEnd?: () => void }) {
   speak(text, 'en-US', {
     rate: options?.rate ?? Math.max(0.75, globalSpeechRate - 0.05),
+    onStart: options?.onStart,
     onEnd: options?.onEnd,
+  });
+}
+
+/**
+ * EN -> brief ZH meaning -> EN sandwich immersion cadence (0.9x English + Yunxia Chinese hint).
+ * Automatically aborts cleanly if stopSpeaking() or another speak() is called mid-sequence!
+ */
+export function speakEnZhEn(
+  enText: string,
+  zhHint?: string,
+  options?: { sandwich?: boolean; onStart?: () => void; onEnd?: () => void }
+) {
+  const sandwich = options?.sandwich ?? true;
+  if (!sandwich || !zhHint?.trim()) {
+    speakEn(enText, { rate: 0.86, onStart: options?.onStart, onEnd: options?.onEnd });
+    return;
+  }
+
+  let cancelled = false;
+  let stepTimer: number | null = null;
+  const startToken = speakSeq + 1;
+
+  const isStillCurrent = () => !cancelled && speakSeq >= startToken;
+
+  speakEn(enText, {
+    rate: 0.86,
+    onStart: options?.onStart,
+    onEnd: () => {
+      if (!isStillCurrent() || speakSeq !== startToken) {
+        cancelled = true;
+        return;
+      }
+      stepTimer = window.setTimeout(() => {
+        if (cancelled || speakSeq !== startToken) return;
+        const zhSeq = speakSeq + 1;
+        speakZh(zhHint, {
+          onEnd: () => {
+            if (cancelled || speakSeq !== zhSeq) return;
+            stepTimer = window.setTimeout(() => {
+              if (cancelled || speakSeq !== zhSeq) return;
+              speakEn(enText, {
+                rate: 0.86,
+                onEnd: () => {
+                  if (stepTimer) window.clearTimeout(stepTimer);
+                  options?.onEnd?.();
+                },
+              });
+            }, 160);
+          },
+        });
+      }, 160);
+    },
   });
 }
 

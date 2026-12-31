@@ -1,5 +1,5 @@
-import React, { useMemo, useState } from 'react';
-import { Download, Lock, Printer, RotateCcw, ShieldCheck, Upload, Volume2 } from 'lucide-react';
+import React, { useEffect, useMemo, useState } from 'react';
+import { Download, Headphones, Lock, Mic, Printer, RotateCcw, ShieldCheck, Upload, Volume2 } from 'lucide-react';
 import { useApp } from '../store/AppContext';
 import { HANZI_LIST } from '../data/hanziData';
 import { ENGLISH_WORDS } from '../data/englishData';
@@ -8,6 +8,12 @@ import { playSuccess, playTap, playTryAgain } from '../utils/sound';
 import { speakEn, speakZh } from '../utils/speech';
 import { printFlashcards, printHanziWorksheet, printSudokuSheet } from '../utils/printableSheets';
 import { assetUrl } from '../utils/asset';
+import {
+  clearSpeakingProgress,
+  getSessionSpeakingRecords,
+  getSpeakingStats,
+  subscribeSessionSpeakingRecords,
+} from '../utils/voiceRecorder';
 
 export const ParentCenter: React.FC = () => {
   const { state, sessionSeconds, updateSettings, importStateJson, resetAllProgress } = useApp();
@@ -17,6 +23,27 @@ export const ParentCenter: React.FC = () => {
   const [answer, setAnswer] = useState('');
   const [gateError, setGateError] = useState(false);
   const [importMsg, setImportMsg] = useState('');
+  const [speakingTick, setSpeakingTick] = useState(0);
+
+  useEffect(() => subscribeSessionSpeakingRecords(() => setSpeakingTick((n) => n + 1)), []);
+
+  const speakingStats = useMemo(() => getSpeakingStats(), [speakingTick]);
+  const sessionSpeakRecords = useMemo(() => getSessionSpeakingRecords(), [speakingTick]);
+
+  const handleExportSpeakingLog = () => {
+    const payload = {
+      exportedAt: new Date().toISOString(),
+      stats: speakingStats,
+      sessionRecords: sessionSpeakRecords.map(({ audioUrl: _omit, ...rest }) => rest),
+    };
+    const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `ronger-speaking-log-${new Date().toISOString().slice(0, 10)}.json`;
+    a.click();
+    URL.revokeObjectURL(url);
+  };
 
   const mathProblem = useMemo(() => {
     const a = Math.floor(Math.random() * 6) + 4;
@@ -220,6 +247,115 @@ export const ParentCenter: React.FC = () => {
               艾宾浩斯待复习建议：{dueReviewList.map((h) => h.char).join('、')}
             </p>
           </div>
+        )}
+      </section>
+
+      {/* English Speaking Theater Stats & Local Voice Playback (Privacy-First) */}
+      <section className="bg-white rounded-[2rem] p-6 sm:p-7 border border-[#E6DFD1] space-y-4">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div className="flex items-center gap-2.5">
+            <div className="w-10 h-10 rounded-2xl bg-[#EBF6FF] text-[#2B72B8] flex items-center justify-center shrink-0">
+              <Mic className="w-5 h-5" />
+            </div>
+            <div>
+              <h2 className="text-xl font-extrabold text-[#1F2D3A]">英语情景开口与原声回听</h2>
+              <p className="text-sm text-[#526475]">
+                语音过关与图卡过关分开统计；录音仅暂存当前页面内存，绝不上传服务器，刷新自动清除。
+              </p>
+            </div>
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={handleExportSpeakingLog}
+              disabled={speakingStats.totalSteps === 0 && sessionSpeakRecords.length === 0}
+              className="btn-tactile inline-flex items-center gap-1.5 px-3.5 py-2 rounded-full bg-[#F8F5EE] border border-[#E6DFD1] text-[#334656] text-xs font-extrabold disabled:opacity-45 cursor-pointer"
+            >
+              <Download className="w-3.5 h-3.5" />
+              <span>导出开口记录</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                playTap();
+                clearSpeakingProgress();
+              }}
+              disabled={speakingStats.totalSteps === 0 && sessionSpeakRecords.length === 0}
+              className="btn-tactile inline-flex items-center gap-1.5 px-3.5 py-2 rounded-full bg-[#FEF2F2] border border-[#FECACA] text-[#DC2626] text-xs font-extrabold disabled:opacity-45 cursor-pointer"
+            >
+              <RotateCcw className="w-3.5 h-3.5" />
+              <span>清除开口记录</span>
+            </button>
+          </div>
+        </div>
+
+        <div className="grid grid-cols-3 gap-3">
+          <div className="rounded-2xl bg-[#ECF9F2] border border-[#BFE6D0] p-3.5 text-center">
+            <p className="text-xs font-bold text-[#1C754D]">🎙️ 语音开口完成</p>
+            <p className="mt-1 text-2xl font-black text-[#1C754D] tabular-nums">
+              {speakingStats.voiceSteps} <span className="text-xs font-bold">步</span>
+            </p>
+          </div>
+          <div className="rounded-2xl bg-[#EBF6FF] border border-[#C3E0FA] p-3.5 text-center">
+            <p className="text-xs font-bold text-[#1D5B99]">🖼️ 图卡辅助完成</p>
+            <p className="mt-1 text-2xl font-black text-[#1D5B99] tabular-nums">
+              {speakingStats.pictureSteps} <span className="text-xs font-bold">步</span>
+            </p>
+          </div>
+          <div className="rounded-2xl bg-[#FFF4E6] border border-[#F5D3A0] p-3.5 text-center">
+            <p className="text-xs font-bold text-[#B85408]">🏆 完整通关轮次</p>
+            <p className="mt-1 text-2xl font-black text-[#B85408] tabular-nums">
+              {speakingStats.completedRounds} <span className="text-xs font-bold">轮</span>
+            </p>
+          </div>
+        </div>
+
+        {sessionSpeakRecords.length > 0 ? (
+          <div className="space-y-2.5 pt-1">
+            <p className="text-xs font-extrabold text-[#526475] flex items-center gap-1.5">
+              <Headphones className="w-3.5 h-3.5 text-[#7C3AED]" />
+              <span>本次会话最近开口记录（共 {sessionSpeakRecords.length} 条）：</span>
+            </p>
+            <div className="space-y-2">
+              {sessionSpeakRecords.slice(0, 6).map((rec) => (
+                <div
+                  key={rec.id}
+                  className="rounded-2xl bg-[#FFFDF7] border border-[#EDE6D6] p-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5"
+                >
+                  <div className="min-w-0">
+                    <div className="flex items-center gap-2 flex-wrap">
+                      <span className="text-xs font-black text-[#1F2D3A]">
+                        {rec.sceneName} · {rec.stepLabel}
+                      </span>
+                      <span
+                        className={`px-2 py-0.5 rounded-full text-[10px] font-black ${
+                          rec.verdict === 'complete'
+                            ? 'bg-[#ECF9F2] text-[#1C754D]'
+                            : 'bg-[#FFF4E6] text-[#B85408]'
+                        }`}
+                      >
+                        {rec.method === 'picture'
+                          ? '图卡完成'
+                          : rec.verdict === 'complete'
+                            ? '语音达标'
+                            : '继续鼓励'}
+                      </span>
+                    </div>
+                    <p className="text-xs text-[#526475] mt-0.5 truncate">
+                      目标：<strong className="text-[#1F2D3A]">{rec.targetEnglish}</strong> · 记录：{rec.transcript}
+                    </p>
+                  </div>
+                  {rec.audioUrl && (
+                    <audio controls src={rec.audioUrl} className="h-8 w-full sm:w-52 shrink-0" />
+                  )}
+                </div>
+              ))}
+            </div>
+          </div>
+        ) : (
+          <p className="text-sm text-[#64748B]">
+            本次打开页面暂无开口录音记录。带宝宝去「英语角 → 🧺 情景开口」录几句，回到这里就能回听宝宝可爱的英文原声啦！
+          </p>
         )}
       </section>
 

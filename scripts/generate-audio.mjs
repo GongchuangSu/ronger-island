@@ -38,6 +38,7 @@ const islandQuestsSrc = read('src/data/islandQuestsData.ts');
 const interactiveMapSrc = read('src/components/InteractiveIslandMap.tsx');
 const brickBpSrc = read('src/data/brickBlueprintsData.ts');
 const hanziPageSrc = read('src/pages/HanziIsland.tsx');
+const speakingTheaterSrc = read('src/data/speakingTheaterData.ts');
 
 const entries = new Map(); // key: `${lang}|${text}` -> { lang, text, profile }
 
@@ -251,6 +252,58 @@ add('zh-CN', '哇，你真是我最棒的探险好朋友！');
 add('zh-CN', '再多收集一点小星星，我们就可以换新帽子和脆甜胡萝卜啦！');
 add('zh-CN', '每天认几个新汉字、听听绘本，上小学一定超轻松！');
 add('zh-CN', '这是一幅超棒的画！');
+
+// =========================================================================
+// 9. ENGLISH SPEAKING THEATER (Picnic & Toy Shop EN + ZH Sandwich Hints!)
+// =========================================================================
+const theaterItems = [
+  { id: 'apple', en: 'Apple', zh: '苹果', article: 'An apple' },
+  { id: 'banana', en: 'Banana', zh: '香蕉', article: 'A banana' },
+  { id: 'orange', en: 'Orange', zh: '橙子', article: 'An orange' },
+  { id: 'pear', en: 'Pear', zh: '梨子', article: 'A pear' },
+  { id: 'grapes', en: 'Grapes', zh: '葡萄', article: 'Some grapes' },
+  { id: 'strawberry', en: 'Strawberry', zh: '草莓', article: 'A strawberry' },
+  { id: 'ball', en: 'Ball', zh: '皮球', article: 'A ball' },
+  { id: 'car', en: 'Car', zh: '小汽车', article: 'A car' },
+  { id: 'bear', en: 'Bear', zh: '小熊', article: 'A bear' },
+  { id: 'duck', en: 'Duck', zh: '小鸭子', article: 'A duck' },
+  { id: 'kite', en: 'Kite', zh: '风筝', article: 'A kite' },
+  { id: 'robot', en: 'Robot', zh: '机器人', article: 'A robot' },
+];
+const theaterColors = [
+  { en: 'Red', zh: '红色' },
+  { en: 'Yellow', zh: '黄色' },
+  { en: 'Orange', zh: '橙色' },
+  { en: 'Green', zh: '绿色' },
+  { en: 'Purple', zh: '紫色' },
+  { en: 'Blue', zh: '蓝色' },
+];
+for (const it of theaterItems) {
+  add('en-US', it.en);
+  add('zh-CN', it.zh, 'zh-lively');
+  add('en-US', `${it.article}, please.`);
+  add('zh-CN', `请给我${it.zh}`, 'zh-lively');
+}
+for (const c of theaterColors) {
+  add('en-US', c.en);
+  add('zh-CN', c.zh, 'zh-lively');
+  add('en-US', `${c.en} cup`);
+  add('zh-CN', `${c.zh}杯子`, 'zh-lively');
+  add('en-US', `${c.en} box`);
+  add('zh-CN', `${c.zh}礼盒`, 'zh-lively');
+}
+add('en-US', "Hello, little friend! Let's have a picnic!");
+add('en-US', "Hooray! Our picnic is ready! You're awesome!");
+add('en-US', 'Welcome to my toy shop! What do you like?');
+add('en-US', 'Hooray! Your gift box is ready! Great job!');
+add('en-US', 'Great job! You helped me!');
+add('en-US', "Let's listen again and try together!");
+add('en-US', "I couldn't hear you. Try again!");
+// Ensure Chinese hints for Theme Words EN->ZH->EN sandwich mode are pre-generated too
+for (const m of englishSrc.matchAll(/zh:\s*'([^']+)'/g)) {
+  add('zh-CN', m[1], 'zh-lively');
+}
+void speakingTheaterSrc;
 
 const list = [...entries.entries()];
 const zhCount = list.filter(([, v]) => v.lang === 'zh-CN').length;
