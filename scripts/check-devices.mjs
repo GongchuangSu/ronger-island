@@ -105,10 +105,14 @@ async function touchCourse(browser,model) {
   await tap('5 岁档');
   await tap(/开始听故事/);
   await tap('逐句跟读');
+  const currentLine = page.locator('.reading-line');
+  const firstLine = await currentLine.textContent();
+  assert.ok(firstLine && await currentLine.locator('button').count() > 0);
   await tap('下一句');
-  await inspect('跟读',page.locator('.reading-line'));
+  await inspect('跟读',currentLine);
+  assert.notEqual(await currentLine.textContent(),firstLine);
   await tap('上一句');
-  assert.equal(await page.locator('.reading-line button').count(),3);
+  assert.equal(await currentLine.textContent(),firstLine);
   assert.ok(await page.getByRole('button',{name:'上一句'}).isDisabled());
   await tap('返回故事书架');
   await tap('萌宠屋');
