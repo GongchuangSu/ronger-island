@@ -313,13 +313,6 @@ main:focus { outline: none !important; }
   .lesson-trail button { margin-left:0; padding-inline:.75rem; }
   .course-modes button { padding-inline:.125rem; }
 }
-.reading-line {
-  background:#d9f3e5;
-  box-shadow:0 0 0 .18em #d9f3e5;
-  box-decoration-break:clone;
-  -webkit-box-decoration-break:clone;
-  border-radius:.15em;
-}
 .lesson-trail button:disabled { opacity:.65; cursor:default; }
 
 #island-content button.btn-tactile:not(.aspect-square),

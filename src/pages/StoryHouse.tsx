@@ -21,12 +21,27 @@ import { classicGuides } from '../data/classicStories';
 import { HANZI_MAP } from '../data/hanziData';
 import { useApp } from '../store/AppContext';
 import type { HanziItem, StoryBook, StoryChoice } from '../types';
-import { getPinyinTokens, PinyinText } from '../components/PinyinText';
+import { getPinyinTokens, PinyinText, type PinyinToken } from '../components/PinyinText';
 import { CreativeStudio } from '../components/CreativeStudio';
 import { validStory } from '../utils/storyValidation';
 import { assetUrl } from '../utils/asset';
 import { playCelebration, playPageFlip, playSuccess, playTap, playTryAgain } from '../utils/sound';
 import { isWeChatBrowser, speakZh, stopSpeaking } from '../utils/speech';
+
+// Keep opening quotes with the next character and stops with the previous one.
+function readingCells(text: string) {
+  const cells: PinyinToken[][] = [];
+  for (const token of getPinyinTokens(text)) {
+    const last = cells.at(-1);
+    if (last && (/^[，。！？、：；”’）》」…]/u.test(token.origin) ||
+      /[“‘（《「]$/u.test(last[last.length - 1].origin))) {
+      last.push(token);
+    } else {
+      cells.push([token]);
+    }
+  }
+  return cells;
+}
 
 const bookGuides = new Map<string,readonly [number,string,string]>([
   ...classicGuides,
@@ -206,15 +221,25 @@ export const StoryHouse: React.FC = () => {
     }
   };
 
+  const lines = useMemo(() => activeStory && currentPage
+    ? storyLines(activeStory,currentPage).map(line=>({...line,cells:readingCells(line.text)}))
+    : [], [activeStory,currentPage]);
+  const activeLine = useRef<HTMLSpanElement>(null);
   const cue = useRef<HTMLElement>(null);
   useEffect(()=>{
     if (waiting) cue.current?.scrollIntoView({block:'nearest'});
-  },[waiting,sentence]);
+    else if (isReading && mode==='listen' && activeLine.current) {
+      const rect = activeLine.current.getBoundingClientRect();
+      if (rect.bottom > window.innerHeight || rect.top < 0) {
+        activeLine.current.scrollIntoView({block:'nearest'});
+      }
+    }
+  },[waiting,sentence,isReading,mode]);
 
   // Interactive Storybook Reader View
   if (activeStory && currentPage) {
     const guide = bookGuides.get(activeStory.id);
-    const lines=storyLines(activeStory,currentPage);
+
     const roles=Array.from(new Set(activeStory.pages.flatMap(p=>storyLines(activeStory,p).map(l=>l.speaker))));
     const changeMode=(value:ReadingMode,role:Speaker=reader.role)=>{
       reader.stop();
@@ -398,47 +423,56 @@ export const StoryHouse: React.FC = () => {
               {/* Clickable Story Text with Highlighted Vocabulary Characters & Toggleable Ruby Pinyin */}
               <div
                 className={`book-prose text-2xl sm:text-[1.75rem] font-semibold text-[#1F2D3A] tracking-wide select-none ${
-                  state.settings.showPinyin ? 'leading-[2.45]' : 'leading-[1.9]'
+                  state.settings.showPinyin ? 'with-pinyin' : ''
                 }`}
               >
-                {lines.map(({text:line},i)=><span key={i} aria-current={sentence===i ? 'step' : undefined} className={sentence===i?(waiting?'reading-line my-turn':'reading-line'):''}>
-                {getPinyinTokens(line).map((tok, idx) => {
-                  const ch = tok.origin;
-                  const isKnownHanzi = Boolean(HANZI_MAP[ch]);
-                  const isTarget = activeStory.targetChars.includes(ch);
+                {lines.map(({cells},i) => (
+                  <span
+                    key={i}
+                    ref={sentence===i ? activeLine : null}
+                    aria-current={sentence===i ? 'step' : undefined}
+                    className={sentence===i ? (waiting ? 'reading-line my-turn' : 'reading-line') : ''}
+                  >
+                    {cells.map((cell,j) => <span className="reading-cell" key={j}>
+                      {cell.map((tok, idx) => {
+                        const ch = tok.origin;
+                        const isKnownHanzi = Boolean(HANZI_MAP[ch]);
+                        const isTarget = activeStory.targetChars.includes(ch);
 
-                  if (!tok.isZh) {
-                    return <span key={idx}>{ch}</span>;
-                  }
+                        if (!tok.isZh) {
+                          return <span key={idx}>{ch}</span>;
+                        }
 
-                  return (
-                    <button
-                      key={idx}
-                      type="button"
-                      disabled={night || !!choiceFeedback || waiting} onClick={() => handleCharClick(ch)}
-                      className={`inline-block rounded-lg px-0.5 mx-[2px] cursor-pointer transition-colors duration-150 ${
-                        isTarget
-                          ? 'text-[#C45B0B] bg-[#FFF4E4] hover:bg-[#FDE4BF] font-extrabold underline decoration-[#F5B971] decoration-2 underline-offset-4'
-                          : isKnownHanzi
-                            ? 'hover:bg-[#ECF9F2] hover:text-[#1C754D]'
-                            : 'hover:bg-[#F3EFE6]'
-                      }`}
-                      title={isKnownHanzi ? `点击查看「${ch}」的读音与图解` : `点击朗读「${ch}」`}
-                    >
-                      {state.settings.showPinyin && tok.pinyin ? (
-                        <ruby className={`pinyin-ruby ${isTarget ? 'pinyin-accent' : ''}`}>
-                          {ch}
-                          <rp>(</rp>
-                          <rt>{tok.pinyin}</rt>
-                          <rp>)</rp>
-                        </ruby>
-                      ) : (
-                        ch
-                      )}
-                    </button>
-                  );
-                })}
-                </span>)}
+                        return (
+                          <button
+                            key={idx}
+                            type="button"
+                            disabled={night || !!choiceFeedback || waiting} onClick={() => handleCharClick(ch)}
+                            className={`cursor-pointer ${
+                              isTarget
+                                ? 'text-[#C45B0B] bg-[#FFF4E4] hover:bg-[#FDE4BF] font-extrabold underline decoration-[#F5B971] decoration-2 underline-offset-4'
+                                : isKnownHanzi
+                                  ? 'hover:bg-[#ECF9F2] hover:text-[#1C754D]'
+                                  : 'hover:bg-[#F3EFE6]'
+                            }`}
+                            title={isKnownHanzi ? `点击查看「${ch}」的读音与图解` : `点击朗读「${ch}」`}
+                          >
+                            {state.settings.showPinyin && tok.pinyin ? (
+                              <ruby className={`pinyin-ruby ${isTarget ? 'pinyin-accent' : ''}`}>
+                                {ch}
+                                <rp>(</rp>
+                                <rt>{tok.pinyin}</rt>
+                                <rp>)</rp>
+                              </ruby>
+                            ) : (
+                              ch
+                            )}
+                          </button>
+                        );
+                      })}
+                    </span>)}
+                  </span>
+                ))}
               </div>
               {!night && guide && !currentPage.nextPageId && !currentPage.choices?.length &&
                 <p className="mt-4 font-bold text-[#19543e]">一起说说 · {guide[2]}</p>}
@@ -643,10 +677,10 @@ export const StoryHouse: React.FC = () => {
                 </div>
 
                 <div className="mt-2 sm:mt-5 pt-2 sm:pt-4 border-t border-[#F2EDE2] flex items-center justify-between gap-2">
-                  <span className="hidden md:inline text-sm font-bold text-[#B85408] truncate">
+                  <span className="hidden md:inline min-w-0 text-sm font-bold text-[#B85408] truncate">
                     包含汉字：{story.targetChars.slice(0, 6).join(' · ')}
                   </span>
-                  <span className="inline-flex items-center gap-1 text-sm font-extrabold text-[#18754e]">
+                  <span className="book-start inline-flex shrink-0 whitespace-nowrap items-center gap-1 text-sm font-extrabold text-[#18754e]">
                     <BookOpen className="w-4 h-4" />
                     {{listen:'开始听故事',follow:'开始跟读',role:'开始扮演',night:'开始睡前故事'}[mode]}
                   </span>

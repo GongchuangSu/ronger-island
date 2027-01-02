@@ -1546,7 +1546,7 @@ test('绘本分档、逐句跟读与点字中断，重读故事不重复发星',
   await btn(/开始听故事/).click();
   await btn('逐句跟读').click();
   const line=page.locator('.reading-line');
-  assert.equal(await line.locator('button').count(),3);
+  assert.equal(await line.locator('button').count(),storyLines(BUILTIN_STORIES[0],BUILTIN_STORIES[0].pages[0])[0].text.match(/\p{Script=Han}/gu).length);
   await btn('下一句').click();
   await line.locator('button').first().click();
   assert.equal(await line.count(),0);
@@ -1906,4 +1906,106 @@ test('夜间家长键盘长按可选 30 分钟，能提前休息，刷新不保�
   await answerBedtimeQuiz(page);
   await page.reload();
   await checkBedtimeGate(page);
+});
+
+test('绘本书架入口单行显示，跨行跟读底色覆盖拼音、识字按钮和标点', async t=>{
+  const page=await storyPlayback(t);
+  for (const width of [1292,390,320]) {
+    await page.setViewportSize({width,height:844});
+    assert.ok(await page.locator('.book-start').evaluateAll(items=>items.length===32 && items.every(el=>{
+      const box=el.getBoundingClientRect();
+      return box.height<=parseFloat(getComputedStyle(el).lineHeight)+1 &&
+        box.right<=el.closest('button').getBoundingClientRect().right;
+    })));
+  }
+  await button(page,'逐句跟读').click();
+  await page.getByRole('heading',{name:'三只小猪',exact:true}).click();
+  const line=page.locator('.reading-line');
+  await line.waitFor();
+  for (const pinyin of [true,false]) {
+    if (!pinyin) await button(page,'切换汉字拼音显示').click();
+    for (const width of [390,897]) {
+      await page.setViewportSize({width,height:844});
+      assert.equal(await line.locator('rt').count()>0,pinyin);
+      const result=await line.evaluate(el=>{
+        const cells=[...el.children];
+        const boxes=cells.map(cell=>cell.getBoundingClientRect());
+        return {
+          colors:[...new Set(cells.map(cell=>getComputedStyle(cell).backgroundColor))],
+          rows:new Set(boxes.map(box=>Math.round(box.top))).size,
+          covered:cells.every((cell,i)=>[...cell.querySelectorAll('ruby,rt')].every(part=>{
+            const rect=part.getBoundingClientRect();
+            return rect.top>=boxes[i].top-1 && rect.bottom<=boxes[i].bottom+1;
+          })),
+          uniform:boxes.every(box=>box.height===boxes[0].height),
+          punctuationAttached:cells.every(cell=>!/^([，。！？])/u.test(cell.textContent)),
+        };
+      });
+      assert.deepEqual(result.colors,['rgb(217, 243, 229)']);
+      assert.ok(result.uniform && result.covered && result.punctuationAttached);
+      if(width===390) assert.ok(result.rows>1);
+    }
+  }
+});
+
+test('夜间验证从长按结束计时，答错不延时，满十秒须重新长按并换题',async t=>{
+  const page=await atBedtime(t);
+  await holdFor(page,3000);
+  const timer=page.getByRole('timer');
+  const equation=page.getByText(/^\d+ × \d+ = \?$/);
+  const result=async()=> (await equation.innerText()).match(/\d+/g).map(Number).reduce((a,b)=>a*b);
+  const first=await result();
+  assert.equal(await timer.innerText(),'剩余 10 秒');
+  await page.clock.fastForward(9000);
+  await page.getByRole('textbox').fill('0');
+  await button(page,'确认解锁').click();
+  await page.getByText(/答案不对/).waitFor();
+  await page.getByRole('textbox').fill(String(first));
+  await page.clock.fastForward(999);
+  assert.equal(await timer.innerText(),'剩余 1 秒');
+  await page.clock.fastForward(1);
+  await checkBedtimeGate(page);
+  await page.getByText(/验证超时/).waitFor();
+  await holdFor(page,3000);
+  assert.notEqual(await result(),first);
+  assert.equal(await page.getByRole('textbox').inputValue(),'');
+  await simulateVisibility(page,true);
+  await simulateVisibility(page,false);
+  await checkBedtimeGate(page);
+  await page.getByText(/验证已中断/).waitFor();
+  await holdFor(page,3000);
+  await page.clock.fastForward(9999);
+  await answerBedtimeQuiz(page);
+});
+
+test('家长中心验证超时清空答案，计时器延迟时也拒绝正确答案，重新出题可进入',async t=>{
+  const page=await openApp(t);
+  await button(page,'家长中心').click();
+  const input=page.getByPlaceholder('请输入正确答案');
+  const submit=button(page,'验证并进入家长中心');
+  const fill=async()=>{
+    const [a,b]=(await page.locator('#parent-equation').innerText()).match(/\d+/g).map(Number);
+    await input.fill(String(a*b));
+  };
+  await fill();
+  await page.clock.fastForward(10000);
+  await page.getByText(/验证超时/).waitFor();
+  await button(page,'重新出题').click();
+  assert.equal(await input.inputValue(),'');
+  await fill();
+  await page.evaluate(()=>{
+    const now=Date.now;
+    Date.now=()=>now()+11000;
+    try { document.querySelector('#parent-equation').closest('form').requestSubmit(); }
+    finally { Date.now=now; }
+  });
+  await page.getByText(/验证超时/).waitFor();
+  await button(page,'重新出题').click();
+  await simulateVisibility(page,true);
+  await simulateVisibility(page,false);
+  await page.getByText(/验证已中断/).waitFor();
+  await button(page,'重新出题').click();
+  await fill();
+  await submit.click();
+  await button(page,'导出进度 JSON').waitFor();
 });

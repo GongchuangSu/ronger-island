@@ -1,5 +1,5 @@
 import { profile,profileName,slots,switchProfile } from '../store/storage';
-import { parentQuiz } from '../utils/parentQuiz';
+import { answerSeconds, useParentQuiz } from '../utils/useParentQuiz';
 import { StorageManager } from '../components/StorageManager';
 import { clearCategory } from '../store/cleanup';
 import { validStory } from '../utils/storyValidation';
@@ -15,7 +15,7 @@ import { Download, Headphones, Lock, Mic, Printer, RotateCcw, ShieldCheck, Uploa
 import { useApp } from '../store/AppContext';
 import { HANZI_LIST } from '../data/hanziData';
 import { ENGLISH_WORDS } from '../data/englishData';
-import { BUILTIN_STORIES } from '../data/storyData';
+import { totals } from '../data/courseIndex';
 import { playSuccess, playTap, playTryAgain } from '../utils/sound';
 import { speakEn, speakZh } from '../utils/speech';
 import { printFlashcards, printHanziWorksheet, printSudokuSheet } from '../utils/printableSheets';
@@ -34,8 +34,7 @@ export const ParentCenter: React.FC = () => {
   // Math parent gate
   const [unlocked, setUnlocked] = useState(false);
   const otherNames = useMemo(()=>unlocked ? slots.map(id=>id===profile?'':profileName(id)) : [],[unlocked]);
-  const [answer, setAnswer] = useState('');
-  const [gateError, setGateError] = useState(false);
+  const gate = useParentQuiz(true);
   const [workshopId, resetWorkshop] = useState(0);
   const [importMsg, setImportMsg] = useState('');
   const [speakingTick, setSpeakingTick] = useState(0);
@@ -60,17 +59,13 @@ export const ParentCenter: React.FC = () => {
     URL.revokeObjectURL(url);
   };
 
-  const mathProblem = useMemo(parentQuiz, []);
-
   const handleUnlock = (e: React.FormEvent) => {
     e.preventDefault();
-    if (Number(answer.trim()) === mathProblem.result) {
+    if (gate.verify()) {
       playSuccess();
       setUnlocked(true);
-      setGateError(false);
     } else {
       playTryAgain();
-      setGateError(true);
     }
   };
 
@@ -151,33 +146,39 @@ export const ParentCenter: React.FC = () => {
           </div>
           <h1 className="text-2xl font-extrabold text-[#1F2D3A]">家长中心安全锁</h1>
           <p className="mt-2 text-[17px] text-[#526475]">
-            为防止宝宝误改护眼计时与学习设置，请爸爸妈妈先算一题：
+            为防止宝宝误改护眼计时与学习设置，请家长在 {answerSeconds} 秒内答对并提交。
           </p>
 
-          <form onSubmit={handleUnlock} className="mt-6 space-y-4">
+          {gate.quiz ? <form onSubmit={handleUnlock} className="mt-6 space-y-4">
+            <div role="timer" className="font-bold tabular-nums text-[#92520F]">剩余 {gate.seconds} 秒</div>
             <div id="parent-equation" className="text-3xl font-extrabold text-[#1F2D3A] tabular-nums">
-              {mathProblem.a} × {mathProblem.b} = ?
+              {gate.quiz.a} × {gate.quiz.b} = ?
             </div>
             <input
               type="number"
               inputMode="numeric"
-              value={answer}
-              onChange={(e) => {
-                setAnswer(e.target.value);
-                setGateError(false);
-              }}
-              aria-labelledby="parent-equation" aria-invalid={gateError}
+              value={gate.answer}
+              autoFocus autoComplete="off" required
+              onChange={e=>gate.edit(e.target.value)}
+              aria-labelledby="parent-equation" aria-invalid={gate.error}
               placeholder="请输入正确答案"
               className="w-full px-4 py-3.5 rounded-2xl bg-[#FFFDF7] border border-[#D8CFC0] text-center text-xl font-bold text-[#1F2D3A] focus:outline-none focus:border-[#248F5F]"
             />
-            {gateError && <p role="alert" className="text-sm font-bold text-[#C94440]">答案不对哦，请再试一次。</p>}
+            {gate.error && <p role="alert" className="text-sm font-bold text-[#C94440]">答案不对哦，请再试一次。</p>}
             <button
               type="submit"
               className="btn-tactile w-full py-3.5 rounded-full bg-[#1F2D3A] hover:bg-[#334656] text-white font-extrabold text-[17px] cursor-pointer"
             >
               验证并进入家长中心
             </button>
-          </form>
+          </form> : (
+            <div className="mt-6 space-y-4">
+              <p role="alert">{gate.notice}，请重新答题。</p>
+              <button type="button" onClick={gate.start} className="btn-tactile w-full py-3.5 rounded-full bg-[#1F2D3A] text-white font-bold">
+                重新出题
+              </button>
+            </div>
+          )}
         </div>
       </div>
     );
@@ -236,7 +237,7 @@ export const ParentCenter: React.FC = () => {
           <p className="mt-2 text-3xl font-extrabold text-[#248F5F] tabular-nums">
             {state.completedStories.length}{' '}
             <span className="text-base font-bold text-[#526475]">
-              / {BUILTIN_STORIES.length + readableStories.length}
+              / {totals.stories + readableStories.length}
             </span>
           </p>
         </div>
@@ -488,7 +489,7 @@ export const ParentCenter: React.FC = () => {
         <h2 className="text-xl font-extrabold text-[#1F2D3A]">宝贝昵称、护眼定时与语音</h2>
         <p className="rounded-2xl bg-[#eff3fa] p-4 text-[#334965]">
           <strong>夜间休息 · 21:00 至次日 7:00</strong><br/>
-          所有岛屿按设备时间休息。长按晚安页的「家长解锁」3 秒，答对乘法题可临时使用 10 或 30 分钟。护眼休息仍单独计时。
+          所有岛屿按设备时间休息。长按晚安页的「家长解锁」3 秒，在 {answerSeconds} 秒内答对乘法题并提交，可临时使用 10 或 30 分钟。护眼休息仍单独计时。
         </p>
 
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-5">

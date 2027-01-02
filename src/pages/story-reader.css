@@ -37,8 +37,32 @@
 .reader-actions button,.read-along select { flex:1; border:1px solid #badac9; background:#fff; }
 .read-along select { padding-inline:.6rem; }
 .reader-actions .read-done { background:#176744; color:white; }
-.read-along:has(.read-done), .my-turn { background:#fff0cd; color:#844410; border-color:#ecd099; }
-.my-turn { box-shadow:0 0 0 .18em #fff0cd; }
+.read-along:has(.read-done) { background:#fff0cd; color:#844410; border-color:#ecd099; }
+/* Paint the whole token box, including ruby, even across wrapped lines. */
+.book-prose { --cell-height:1.8em; line-height:1; }
+.book-prose.with-pinyin { --cell-height:2.25em; }
+.reading-cell {
+  display:inline-flex;
+  vertical-align:middle;
+  align-items:center;
+  justify-content:center;
+  height:var(--cell-height);
+  margin-block:.1em;
+  line-height:1.1;
+}
+.reading-cell > * {
+  display:inline-flex;
+  align-items:center;
+  height:100%;
+  padding-inline:.12em;
+}
+.with-pinyin .reading-cell > span { padding-top:.62em; }
+.book-prose .reading-line button { background:transparent; }
+.book-prose .reading-line > * { background-color:var(--highlight,#d9f3e5); }
+.book-prose .reading-line > :first-child { border-radius:.25em 0 0 .25em; }
+.book-prose .reading-line > :last-child { border-radius:0 .25em .25em 0; }
+.book-prose .my-turn { --highlight:#fff0cd; color:#844410; }
+.book-prose button:hover:not(:disabled) { box-shadow:inset 0 -3px #268558; }
 .book-reader button[title]:disabled { cursor:default; }
 .app-shell:has(.bedtime),.bedtime .book-sheet,.app-shell:has(.bedtime) .app-header {
   background:#172637; color:#f3e4c9; border-color:#425367;
@@ -51,7 +75,7 @@
 .bedtime .book-modes button[aria-pressed=true] { background:#f1d9aa; color:#26394d; }
 .bedtime img { filter:brightness(.65) saturate(.8); }
 .bedtime .book-prose button { background:transparent; text-decoration:none; }
-.bedtime .reading-line { background:#3d5067; box-shadow:0 0 0 .18em #3d5067; }
+.bedtime .reading-line { --highlight:#3d5067; }
 .bedtime .book-prose rt { opacity:.82; }
 .bedtime * { transition:none!important; animation:none!important; transform:none!important; }
 .night-end { text-align:center; padding:10vh 1rem; }

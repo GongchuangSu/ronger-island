@@ -134,3 +134,19 @@ test('同文不同角色分开索引，自创书不借用原书角色，分句�
   assert.ok(lines.every(l=>l.speaker==='旁白'));
   assert.equal(lines.map(l=>l.text).join(''),text);
 });
+
+test('每条内置绘本路径都有展开的情节，分句可独立跟读',()=>{
+  for (const book of BUILTIN_STORIES) {
+    function visit(page, length) {
+      const lines = storyLines(book,page);
+      assert.ok(lines.length >= 3,book.title+' '+page.id);
+      assert.ok(lines.every(line=>line.text.length <= 60), book.title+' '+page.id);
+      const total = length + page.text.match(/\p{Script=Han}/gu).length;
+      const targets = page.choices?.map(c=>c.nextPageId) ?? (page.nextPageId ? [page.nextPageId] : []);
+      if (!targets.length) assert.ok(total>=280,book.title+' '+total);
+      for (const id of targets) visit(book.pages.find(p=>p.id===id),total);
+    }
+    assert.ok(validStory(book));
+    visit(book.pages[0],0);
+  }
+});
