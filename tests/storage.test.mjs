@@ -323,3 +323,12 @@ test('按本地时间在 21 点至次日 7 点休息，边界跨年且不修改�
     assert.equal(now.getTime(),Date.parse(time));
   }
 });
+
+test('护眼 40 分钟边界和跨刷新计时',()=>{
+  const limit=DEFAULT_STATE.settings.eyeCareMinutes;
+  assert.equal(limit,40);
+  const saved=advanceClock(freshClock(),2399999,0,limit).clock;
+  assert.equal(saved.restUntil,null);
+  assert.equal(advanceClock(parseClock(JSON.stringify(saved),null),1,1,limit).clock.restUntil,0);
+  assert.equal(parseClock(null,'2399').usedMs,2399000);
+});

@@ -34,6 +34,11 @@ function loadInitialState(): PersistedState {
         ai: DEFAULT_STATE.settings.ai,
       },
     };
+    // Old profiles stored the 20-minute default even when never edited.
+    // Settings saved after this upgrade can explicitly select 20 again.
+    if (parsed.settings?.careIntervalVersion === undefined && parsed.settings?.eyeCareMinutes === 20) {
+      next.settings.eyeCareMinutes = DEFAULT_STATE.settings.eyeCareMinutes;
+    }
     validateMain(next);
     normalizeMath(next);
     return next;

@@ -371,6 +371,12 @@ test('护眼锁同一标签页刷新后保留', async t => {
   await page.setViewportSize({width:320,height:480});
   await button(page,'家长解锁继续使用').click();
   const dialog = page.getByRole('dialog',{name:'护眼休息'});
+  const timer = dialog.getByRole('timer',{name:'答题倒计时'});
+  assert.equal(await timer.innerText(),'剩余 10 秒');
+  await page.clock.fastForward(10000);
+  await dialog.getByText(/验证超时/).waitFor();
+  assert.equal(await dialog.getByRole('spinbutton').count(),0);
+  await button(page,'家长解锁继续使用').click();
   const [,a,b] = (await dialog.innerText()).match(/(\d+) × (\d+)/);
   const input = dialog.getByRole('spinbutton');
   await input.fill('0');
@@ -824,13 +830,15 @@ test('前台累计、后台暂停、休息截止跨刷新且到期恢复，锁�
   await page.clock.fastForward(30*60000);
   assert.deepEqual(await read(),saved);
   await simulateVisibility(page,false);
-  await page.clock.fastForward(20*60000);
   const dialog=page.getByRole('dialog',{name:'护眼休息'});
+  await page.clock.fastForward(20*60000);
+  assert.equal(await dialog.count(),0);
+  await page.clock.fastForward(20*60000);
   await dialog.waitFor();
   assert.equal(await page.locator('main').evaluate(el=>!!el.closest('[inert]')),true);
   const lock=await read();
   assert.ok(lock.restUntil>0);
-  assert.equal(Object.values((await state(page)).dailyMinutes).reduce((n,m)=>n+m,0),20);
+  assert.equal(Object.values((await state(page)).dailyMinutes).reduce((n,m)=>n+m,0),40);
   await page.reload();
   await dialog.waitFor();
   assert.equal((await read()).restUntil,lock.restUntil);
@@ -2008,4 +2016,24 @@ test('家长中心验证超时清空答案，计时器延迟时也拒绝正确�
   await fill();
   await submit.click();
   await button(page,'导出进度 JSON').waitFor();
+});
+
+test('护眼默认 40 分钟，旧版 20 分钟随升级调整，家长重新选 20 分钟可保留', async t=>{
+  const page=await openApp(t);
+  const setting=page.getByLabel('单次护眼休息提醒');
+  await parents(page);
+  assert.equal(await setting.inputValue(),'40');
+  await page.evaluate(()=>{
+    const save=JSON.parse(localStorage.ronger_island_state_v1);
+    save.settings={eyeCareMinutes:20};
+    localStorage.ronger_island_state_v1=JSON.stringify(save);
+  });
+  await page.reload();
+  await parents(page);
+  assert.equal(await setting.inputValue(),'40');
+  await setting.selectOption('20');
+  await page.waitForFunction(()=>JSON.parse(localStorage.ronger_island_state_v1).settings.careIntervalVersion===2);
+  await page.reload();
+  await parents(page);
+  assert.equal(await setting.inputValue(),'20');
 });

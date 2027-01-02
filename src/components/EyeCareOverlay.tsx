@@ -1,5 +1,6 @@
-import React, { useMemo, useState } from 'react';
+import React, { useState } from 'react';
 import { MoonStar, Unlock } from 'lucide-react';
+import { useParentQuiz } from '../utils/useParentQuiz';
 import { useApp } from '../store/AppContext';
 import { playSuccess, playTryAgain } from '../utils/sound';
 import { assetUrl } from '../utils/asset';
@@ -17,29 +18,18 @@ export const EyeCareOverlay: React.FC = () => {
     return () => window.clearInterval(timer);
   }, [eyeCareLocked,restUntil]);
   const left = Math.max(0,Math.ceil(((restUntil || 0)-now)/1000));
-  const [showUnlock, setShowUnlock] = useState(false);
-  const [answer, setAnswer] = useState('');
-  const [error, setError] = useState(false);
-
-  const mathQuiz = useMemo(() => {
-    const a = Math.floor(Math.random() * 6) + 4; // 4..9
-    const b = Math.floor(Math.random() * 5) + 3; // 3..7
-    return { a, b, result: a * b };
-  }, [eyeCareLocked]);
+  const gate = useParentQuiz(false);
+  const {quiz:mathQuiz, answer, error} = gate;
 
   if (!eyeCareLocked) return null;
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    if (Number(answer.trim()) === mathQuiz.result) {
+    if (gate.verify()) {
       playSuccess();
-      setAnswer('');
-      setShowUnlock(false);
-      setError(false);
       unlockEyeCare();
     } else {
       playTryAgain();
-      setError(true);
     }
   };
 
@@ -65,10 +55,11 @@ export const EyeCareOverlay: React.FC = () => {
         {!!restUntil && <p className="font-bold mb-4 tabular-nums" role="timer">
           {Math.floor(left/60)} 分 {String(left%60).padStart(2,'0')} 秒后自动结束休息
         </p>}
-        {!showUnlock ? (
+        {gate.notice && <p role="alert" className="mb-3 font-bold text-[#92520F]">{gate.notice}，请重新验证。</p>}
+        {!mathQuiz ? (
           <button
             type="button"
-            onClick={() => setShowUnlock(true)}
+            onClick={gate.start}
             className="btn-tactile inline-flex items-center gap-2 px-6 py-3 rounded-full bg-[#ECF9F2] text-[#1C754D] font-bold text-sm cursor-pointer border border-[#B9E6D0]"
           >
             <Unlock className="w-4 h-4" />
@@ -76,6 +67,7 @@ export const EyeCareOverlay: React.FC = () => {
           </button>
         ) : (
           <form onSubmit={handleSubmit} className="space-y-4 text-left bg-[#F7F4EC] p-5 rounded-2xl">
+            <div role="timer" aria-label="答题倒计时" className="text-center font-bold tabular-nums text-[#92520F]">剩余 {gate.seconds} 秒</div>
             <label htmlFor="care-answer" className="block text-sm font-bold text-[#1F2D3A]">
               家长验证：请问 {mathQuiz.a} × {mathQuiz.b} = ？
             </label>
@@ -85,10 +77,8 @@ export const EyeCareOverlay: React.FC = () => {
                 id="care-answer" autoFocus aria-invalid={error}
                 inputMode="numeric"
                 value={answer}
-                onChange={(e) => {
-                  setAnswer(e.target.value);
-                  setError(false);
-                }}
+                required autoComplete="off"
+                onChange={e=>gate.edit(e.target.value)}
                 placeholder="输入答案"
                 className="min-w-0 flex-1 px-4 py-2.5 rounded-xl bg-white border border-[#D8CFC0] text-[#1F2D3A] font-bold focus:outline-none focus:border-[#248F5F]"
               />

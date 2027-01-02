@@ -108,7 +108,8 @@ export function validateMain(s: PersistedState) {
     (settings.flatMode === undefined || typeof settings.flatMode === 'boolean') &&
     (settings.restMinutes === undefined || [0,5,10].includes(settings.restMinutes)) &&
     (settings.adaptive === undefined || typeof settings.adaptive === 'boolean') && str(settings.childName) && Number.isFinite(settings.speechRate) &&
-    settings.speechRate > 0 && settings.speechRate <= 2 && [0,15,20,30].includes(settings.eyeCareMinutes) &&
+    settings.speechRate > 0 && settings.speechRate <= 2 && [0,15,20,30,40].includes(settings.eyeCareMinutes) &&
+    (settings.careIntervalVersion === undefined || settings.careIntervalVersion === 2) &&
     [settings.soundEnabled,settings.bgmEnabled,settings.showPinyin].every(v => typeof v === 'boolean'));
 }
 

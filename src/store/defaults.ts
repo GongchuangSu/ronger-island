@@ -43,7 +43,8 @@ export const DEFAULT_STATE: PersistedState = {
     soundEnabled: true,
     bgmEnabled: false,
     showPinyin: true,
-    eyeCareMinutes: 20,
+    eyeCareMinutes: 40,
+    careIntervalVersion: 2,
     childName: '小探险家',
     ai: {
       provider: 'openai',

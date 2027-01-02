@@ -514,6 +514,7 @@ export const ParentCenter: React.FC = () => {
               <option value={15}>每 15 分钟温柔提醒（推荐）</option>
               <option value={20}>每 20 分钟温柔提醒</option>
               <option value={30}>每 30 分钟温柔提醒</option>
+              <option value={40}>每 40 分钟温柔提醒（默认）</option>
               <option value={0}>暂不开启定时锁</option>
             </select>
           </div>

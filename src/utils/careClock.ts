@@ -9,7 +9,7 @@ export const freshClock = (): CareClock => ({ usedMs: 0, restUntil: null });
 export function parseClock(raw: string | null, legacy: string | null): CareClock {
   if (raw === null) {
     const seconds = Number(legacy);
-    return {usedMs: Number.isSafeInteger(seconds) && seconds > 0 ? Math.min(seconds,1800)*1000 : 0, restUntil:null};
+    return {usedMs: Number.isSafeInteger(seconds) && seconds > 0 ? Math.min(seconds,40*60)*1000 : 0, restUntil:null};
   }
   try {
     const v = JSON.parse(raw);
